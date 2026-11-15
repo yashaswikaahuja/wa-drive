@@ -41,6 +41,10 @@ export type MediaViewerFile = {
   /** Ready-to-display URL (blob: or authenticated download). */
   url: string;
   kind: MediaKind;
+  /** Drive thumb JPEG for instant paint. Used while `ready` is false. */
+  placeholderUrl?: string;
+  /** False until the full file blob is in `url`. Default true. */
+  ready?: boolean;
 };
 
 export type MediaViewerStripItem = {
@@ -237,7 +241,7 @@ export default function MediaViewer({
     pinchActive.current = false;
     dragRef.current = null;
     lastTapRef.current = null;
-  }, [file?.id, resetZoomPan]);
+  }, [file?.id, file?.ready, resetZoomPan]);
 
   useEffect(() => {
     if (!file?.id) return;
@@ -303,7 +307,13 @@ export default function MediaViewer({
   }, [moreOpen]);
 
   const kind = file?.kind ?? 'image';
-  kindRef.current = kind;
+  const ready = !file || file.ready !== false;
+  const showPdfEmbed = kind === 'pdf' && ready && !!file?.url;
+  const showImageStage = !!file && !showPdfEmbed;
+  const stageSrc = file
+    ? (showPdfEmbed ? file.url : (kind === 'pdf' ? (file.placeholderUrl || file.url) : file.url))
+    : '';
+  kindRef.current = showImageStage ? 'image' : kind;
 
   /**
    * Desktop trackpad pinch arrives as ctrl/meta + wheel. React onWheel is passive,
@@ -311,7 +321,7 @@ export default function MediaViewer({
    * Zoom toward the cursor (clientX/Y), not the image center.
    */
   useEffect(() => {
-    if (!file || file.kind !== 'image') return;
+    if (!file || !showImageStage) return;
     const onWheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
@@ -328,7 +338,7 @@ export default function MediaViewer({
       window.removeEventListener('keyup', clearPinching);
       setPinching(false);
     };
-  }, [file?.id, file?.kind]);
+  }, [file?.id, file?.kind, showImageStage]);
 
   /** Bind pinch / pan / swipe on the stage node as soon as it mounts. */
   const bindPinchSurface = useCallback((el: HTMLDivElement | null) => {
@@ -636,22 +646,23 @@ export default function MediaViewer({
   return (
     <div
       className={`fixed inset-0 ${zIndexClass} bg-[#0a0a0a] flex flex-col overscroll-none`}
-      style={{ touchAction: kind === 'pdf' ? 'auto' : 'none' }}
+      style={{ touchAction: showPdfEmbed ? 'auto' : 'none' }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={displayName(file.fileName)}
-      data-mv-chrome={kind === 'image' ? CHROME_VER : undefined}
+      data-mv-chrome={showImageStage ? CHROME_VER : undefined}
+      data-mv-ready={ready ? '1' : '0'}
     >
       <div
         ref={bindPinchSurface}
         className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         style={{
-          touchAction: kind === 'pdf' ? 'auto' : 'none',
-          cursor: kind === 'image' && zoomed ? (panning ? 'grabbing' : 'grab') : undefined,
+          touchAction: showPdfEmbed ? 'auto' : 'none',
+          cursor: showImageStage && zoomed ? (panning ? 'grabbing' : 'grab') : undefined,
         }}
-        data-pinch-surface={kind === 'image' ? '1' : undefined}
+        data-pinch-surface={showImageStage ? '1' : undefined}
       >
         <div
           className="pointer-events-none absolute inset-0"
@@ -662,7 +673,7 @@ export default function MediaViewer({
         />
 
         {/* Top app bar — photos only (replaces floating white pills). */}
-        {kind === 'image' && (
+        {showImageStage && (
           <header
             className={`relative z-30 flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 border-b border-white/10 bg-black/75 backdrop-blur-md transition-opacity ${
               chromeDim ? 'opacity-35' : 'opacity-100'
@@ -814,7 +825,7 @@ export default function MediaViewer({
 
         {/* Stage */}
         <div className="relative flex-1 min-h-0 overflow-hidden">
-          {kind === 'image' && canNavigate && !zoomed && (
+          {showImageStage && canNavigate && !zoomed && (
             <>
               <button
                 type="button"
@@ -841,7 +852,7 @@ export default function MediaViewer({
             </>
           )}
 
-          {kind === 'pdf' && canNavigate && (
+          {showPdfEmbed && canNavigate && (
             <>
               <div
                 className="absolute left-0 top-10 bottom-0 w-10 sm:w-6 z-40 md:hidden"
@@ -867,11 +878,11 @@ export default function MediaViewer({
           )}
 
           <div className="absolute inset-0 z-[5] overflow-hidden">
-            {kind === 'image' ? (
+            {showImageStage ? (
               <div className="w-full h-full flex items-center justify-center overflow-hidden px-12 sm:px-16 py-3">
                 <img
                   ref={imgRef}
-                  src={file.url}
+                  src={stageSrc}
                   alt={file.fileName}
                   className={`max-w-full max-h-full object-contain object-center shadow-[0_0_80px_rgba(0,0,0,0.65)] origin-center select-none ${
                     pinching || panning ? '' : 'transition-transform duration-150'
@@ -898,7 +909,7 @@ export default function MediaViewer({
         </div>
 
         {/* Bottom dock with filmstrip — solid bar, not floating thumbs. */}
-        {kind === 'image' && items.length > 0 && (
+        {showImageStage && items.length > 0 && (
           <footer
             className={`relative z-30 border-t border-white/10 bg-black/80 backdrop-blur-md transition-opacity ${
               chromeDim ? 'opacity-40' : 'opacity-100'

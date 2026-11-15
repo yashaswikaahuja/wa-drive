@@ -6,7 +6,7 @@ import { isCardType as isCardTag } from '@cybercontrol/media-tools';
 import { DocTypePickerModal } from '../../shared/DocTypePicker';
 import { ExtractProfileTarget, type ExtractSaveTarget } from '../../shared/ExtractProfileTarget';
 import { toast } from '../../shared/toast';
-import { getCachedBlob, printBlob } from '../../shared/fileCache';
+import { getCachedBlob, prefetchDriveFile, printBlob } from '../../shared/fileCache';
 import { formatPhoneDisplay, phonesMatch } from '../../shared/phone';
 import { useReveal } from '../../shared/useReveal';
 import {
@@ -146,6 +146,15 @@ function authDownloadUrl(fileUrl?: string, fileId?: string) {
   if (!driveId) return undefined;
   const token = useAuthStore.getState().accessToken || '';
   return `${API_URL}/drive/download/${driveId}?token=${encodeURIComponent(token)}`;
+}
+
+function messageDriveId(msg: { driveFileId?: string; fileUrl?: string; id: string }) {
+  return msg.driveFileId || driveIdFromUrl(msg.fileUrl) || msg.id;
+}
+
+async function fetchDriveBlob(driveId: string) {
+  const res = await api.get(`/drive/download/${driveId}`, { responseType: 'blob' });
+  return new Blob([res.data], { type: String(res.headers['content-type'] ?? 'application/octet-stream') });
 }
 
 const KindGlyph = ({ kind, size = 28 }: { kind: string; size?: number }) => {
@@ -912,15 +921,30 @@ export default function WhatsApp() {
     } catch { toast.error('Failed to send request'); }
   }, []);
 
+  const paintViewer = useCallback((msg: Message) => {
+    const kind = mediaKindOf(msg.fileName);
+    if (!kind) return false;
+    const driveId = messageDriveId(msg);
+    const placeholder = authThumbUrl(msg.fileUrl, driveId);
+    setViewerResolved({
+      id: msg.id,
+      fileName: msg.fileName || 'file',
+      url: placeholder || '',
+      kind,
+      placeholderUrl: placeholder,
+      ready: false,
+    });
+    setViewerFile(msg);
+    setViewerOpening(true);
+    return true;
+  }, []);
+
   const handleOpenFile = useCallback(async (msg: Message) => {
     const kind = mediaKindOf(msg.fileName);
+    const driveId = messageDriveId(msg);
     if (!kind) {
-      const driveId = driveIdFromUrl(msg.fileUrl) || msg.id;
       try {
-        const blob = await getCachedBlob(driveId, async () => {
-          const res = await api.get(`/drive/download/${driveId}`, { responseType: 'blob' });
-          return new Blob([res.data], { type: String(res.headers['content-type'] ?? 'application/octet-stream') });
-        });
+        const blob = await getCachedBlob(driveId, () => fetchDriveBlob(driveId));
         const url = URL.createObjectURL(blob);
         window.open(url, '_blank', 'noopener');
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -929,8 +953,8 @@ export default function WhatsApp() {
       }
       return;
     }
-    setViewerFile(msg);
-  }, []);
+    paintViewer(msg);
+  }, [paintViewer]);
   const handleCloseViewer = useCallback(() => {
     setViewerFile(null);
     setViewerResolved(null);
@@ -954,12 +978,10 @@ export default function WhatsApp() {
       return;
     }
     let cancelled = false;
-    const driveId = driveIdFromUrl(viewerFile.fileUrl) || viewerFile.id;
+    const driveId = messageDriveId(viewerFile);
+    const placeholder = authThumbUrl(viewerFile.fileUrl, driveId);
     setViewerOpening(true);
-    getCachedBlob(driveId, async () => {
-      const res = await api.get(`/drive/download/${driveId}`, { responseType: 'blob' });
-      return new Blob([res.data], { type: String(res.headers['content-type'] ?? 'application/octet-stream') });
-    })
+    getCachedBlob(driveId, () => fetchDriveBlob(driveId))
       .then((blob) => {
         if (cancelled) return;
         if (viewerBlobUrlRef.current) URL.revokeObjectURL(viewerBlobUrlRef.current);
@@ -970,6 +992,8 @@ export default function WhatsApp() {
           fileName: viewerFile.fileName || 'file',
           url,
           kind,
+          placeholderUrl: placeholder,
+          ready: true,
         });
       })
       .catch((err: any) => {
@@ -1248,14 +1272,13 @@ export default function WhatsApp() {
     const token = useAuthStore.getState().accessToken || '';
     return viewerMessages.map((m) => {
       const kind = mediaKindOf(m.fileName) || 'other';
-      const driveId = driveIdFromUrl(m.fileUrl) || m.id;
       return {
         id: m.id,
         fileName: m.fileName || 'file',
         kind,
         thumbUrl:
-          kind === 'image'
-            ? `${API_URL}/drive/thumb/${driveId}?token=${encodeURIComponent(token)}`
+          kind === 'image' || kind === 'pdf'
+            ? `${API_URL}/drive/thumb/${messageDriveId(m)}?token=${encodeURIComponent(token)}`
             : undefined,
       };
     });
@@ -1264,13 +1287,24 @@ export default function WhatsApp() {
     if (!viewerFile || !viewerMessages.length) return;
     const idx = viewerMessages.findIndex((msg) => msg.id === viewerFile.id);
     if (idx <= 0) return;
-    setViewerFile(viewerMessages[idx - 1]);
-  }, [viewerFile, viewerMessages]);
+    paintViewer(viewerMessages[idx - 1]);
+  }, [viewerFile, viewerMessages, paintViewer]);
   const handleNextViewer = useCallback(() => {
     if (!viewerFile || !viewerMessages.length) return;
     const idx = viewerMessages.findIndex((msg) => msg.id === viewerFile.id);
     if (idx < 0 || idx >= viewerMessages.length - 1) return;
-    setViewerFile(viewerMessages[idx + 1]);
+    paintViewer(viewerMessages[idx + 1]);
+  }, [viewerFile, viewerMessages, paintViewer]);
+
+  useEffect(() => {
+    if (!viewerFile) return;
+    const idx = viewerMessages.findIndex((m) => m.id === viewerFile.id);
+    if (idx < 0) return;
+    for (const n of [viewerMessages[idx - 1], viewerMessages[idx + 1]]) {
+      if (!n || !mediaKindOf(n.fileName)) continue;
+      const nid = messageDriveId(n);
+      prefetchDriveFile(nid, () => fetchDriveBlob(nid));
+    }
   }, [viewerFile, viewerMessages]);
   const reversedMessages = useMemo(() => {
     if (!activeChat) return [];
@@ -1647,13 +1681,13 @@ export default function WhatsApp() {
         file={viewerResolved}
         items={viewerStripItems}
         index={viewerIndex}
-        opening={!!viewerFile && (!viewerResolved || viewerOpening)}
+        opening={!!viewerFile && viewerResolved?.ready === false}
         onClose={handleCloseViewer}
         onPrev={handlePrevViewer}
         onNext={handleNextViewer}
         onSelectItem={(id) => {
           const msg = viewerMessages.find((m) => m.id === id);
-          if (msg) setViewerFile(msg);
+          if (msg) paintViewer(msg);
         }}
         onPrint={() => {
           const driveId = driveIdFromUrl(viewerFile?.fileUrl) || viewerFile?.id;

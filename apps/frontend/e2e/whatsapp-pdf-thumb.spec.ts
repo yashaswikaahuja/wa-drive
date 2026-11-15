@@ -31,7 +31,7 @@ async function makePdf(): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-async function setup(page: Page, opts: { thumb?: Buffer; pdf?: Buffer }) {
+async function setup(page: Page, opts: { thumb?: Buffer; pdf?: Buffer; downloadDelayMs?: number }) {
   await page.addInitScript((auth) => {
     localStorage.setItem('cc-auth', JSON.stringify(auth));
     localStorage.setItem('cc-wa-connected', 'true');
@@ -75,6 +75,9 @@ async function setup(page: Page, opts: { thumb?: Buffer; pdf?: Buffer }) {
       return;
     }
     if (url.includes('/drive/download/')) {
+      if (opts.downloadDelayMs) {
+        await new Promise((r) => setTimeout(r, opts.downloadDelayMs));
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/pdf',
@@ -109,4 +112,16 @@ test('Documents chat tile rasters page-1 when Drive has no thumbnail', async ({ 
   expect(box).toBeTruthy();
   expect(box!.width).toBeGreaterThan(40);
   expect(box!.height).toBeGreaterThan(40);
+});
+
+test('Documents Open shows the tile before the full PDF download finishes', async ({ page }) => {
+  await setup(page, { thumb: TINY_JPEG, downloadDelayMs: 2500 });
+  await page.goto('/app/whatsapp', { waitUntil: 'domcontentloaded' });
+  await page.getByText('Shubham Kumar').first().click();
+  await expect(page.locator('[data-pdf-thumb="pdf1"]')).toBeVisible({ timeout: 8000 });
+  await page.locator('button[title="Open"]').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible({ timeout: 3000 });
+  await expect(dialog.getByRole('img', { name: /aadhaar\.pdf$/i })).toBeVisible({ timeout: 2000 });
+  await expect(dialog).toHaveAttribute('data-mv-ready', '0');
 });

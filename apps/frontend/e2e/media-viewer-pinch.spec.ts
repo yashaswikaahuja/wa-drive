@@ -35,6 +35,7 @@ function mockDriveRoutes(
   page: import('@playwright/test').Page,
   body: Buffer,
   contentType: string,
+  opts: { downloadDelayMs?: number } = {},
 ) {
   return page.route('**/api/**', async (route) => {
     const url = route.request().url();
@@ -57,7 +58,14 @@ function mockDriveRoutes(
       });
       return;
     }
+    if (url.includes('/drive/thumb/')) {
+      await route.fulfill({ status: 200, contentType, body });
+      return;
+    }
     if (url.includes('/drive/download/')) {
+      if (opts.downloadDelayMs) {
+        await new Promise((r) => setTimeout(r, opts.downloadDelayMs));
+      }
       await route.fulfill({ status: 200, contentType, body });
       return;
     }
@@ -458,5 +466,22 @@ test.describe('Media viewer desktop trackpad pinch', () => {
         });
       })
       .toBeLessThanOrEqual(1.05);
+  });
+});
+
+test.describe('Media viewer instant open', () => {
+  test('opens on the tile thumbnail before the full download finishes', async ({ page }) => {
+    await page.addInitScript((auth) => {
+      localStorage.setItem('cc-auth', JSON.stringify(auth));
+    }, AUTH);
+    await page.route('**/socket.io/**', (route) => route.abort());
+    await mockDriveRoutes(page, TINY_JPEG, 'image/jpeg', { downloadDelayMs: 2500 });
+    await page.goto('/app/files?view=recent', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByText(/aadhaar/i).first()).toBeVisible({ timeout: 10000 });
+    await page.getByText(/aadhaar/i).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 2000 });
+    await expect(dialog.locator('img[alt="aadhaar_front.jpg"]')).toBeVisible({ timeout: 2000 });
+    await expect(dialog).toHaveAttribute('data-mv-ready', '0');
   });
 });
