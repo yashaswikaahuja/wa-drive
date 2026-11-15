@@ -5,7 +5,7 @@ Use this copy in the Developer Dashboard. Upload `release/cybercontrol-extension
 ## Item
 
 - **Name:** CyberControl AutoFill
-- **Version:** see `manifest.json` (currently 5.92.43)
+- **Version:** see `manifest.json` (currently 5.92.48)
 - **Homepage:** https://app.cybercontrol.fun/app
 - **Privacy policy:** https://cybercontrol.fun/privacy
 - **Category:** Productivity
@@ -63,9 +63,11 @@ The operator UI is a Chrome side panel (`popup.html`), not a toolbar popup.
 
 Talks to the CyberControl API, Hub, and fill WebSocket. Profiles are loaded over HTTPS; fill planning uses the authenticated WebSocket.
 
-### Host access (`http://*/*`, `https://*/*`)
+### Host access (`http://*/*`, `https://*/*`, `<all_urls>`)
 
-Cafe operators fill many government portals. After the operator taps Fill this form, bundled scripts run on that page only. The extension does not inject a content script on every website. File pages are not accessed.
+Cafe operators fill many government portals. After the operator taps Fill this form, bundled scripts run on that page only. The extension does not inject a content script on every website.
+
+`<all_urls>` is required for MCP snapshot: Chrome's `captureVisibleTab` rejects `http://*/*` / `https://*/*` unless the operator just clicked the extension. Snapshot is triggered by a signed-in MCP client, so it is not a user gesture. File pages and `chrome://` pages are not captured.
 
 The Hub bridge content script is limited to `https://app.cybercontrol.fun/*`. Store packages do not include localhost.
 

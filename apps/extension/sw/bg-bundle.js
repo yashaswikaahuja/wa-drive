@@ -151,7 +151,8 @@ globalThis.getSemanticKeyResolved = getSemanticKeyResolved;
 globalThis.calcConfidence = calcConfidence;
 
 /* ==== wss-manager/src/wss-manager.ts ==== */
-function handleWssMessage(msg, sendResponse) {
+function handleWssMessage(msg, sendResponse, sender) {
+  var _a, _b, _c;
   if (msg.type === "GET_WSS_STATE") {
     if (typeof CcWssSession !== "undefined" && CcWssSession.getState) {
       CcWssSession.getState().then((st) => sendResponse({ ok: true, wss: st })).catch((e) => sendResponse({ ok: false, error: e.message }));
@@ -171,17 +172,17 @@ function handleWssMessage(msg, sendResponse) {
   }
   if (msg.type === "WSS_FILL_REQUEST") {
     (async () => {
-      var _a, _b, _c, _d;
+      var _a2, _b2, _c2, _d;
       try {
         await ccEnsureWss("WSS_FILL_REQUEST");
         const deadline = Date.now() + 8e3;
         while (Date.now() < deadline) {
-          const st = (_b = (_a = CcWssSession == null ? void 0 : CcWssSession.getClient) == null ? void 0 : _a.call(CcWssSession)) == null ? void 0 : _b.state;
+          const st = (_b2 = (_a2 = CcWssSession == null ? void 0 : CcWssSession.getClient) == null ? void 0 : _a2.call(CcWssSession)) == null ? void 0 : _b2.state;
           if (st === "connected") break;
           await new Promise((r) => setTimeout(r, 200));
         }
         if (!(CcWssSession == null ? void 0 : CcWssSession.requestFillPlan)) throw new Error("wss_session_missing");
-        if (((_d = (_c = CcWssSession.getClient) == null ? void 0 : _c.call(CcWssSession)) == null ? void 0 : _d.state) !== "connected") throw new Error("wss_not_connected");
+        if (((_d = (_c2 = CcWssSession.getClient) == null ? void 0 : _c2.call(CcWssSession)) == null ? void 0 : _d.state) !== "connected") throw new Error("wss_not_connected");
         const resp = await CcWssSession.requestFillPlan({
           formKey: msg.formKey,
           semanticFormKey: msg.semanticFormKey || msg.formKey,
@@ -202,12 +203,12 @@ function handleWssMessage(msg, sendResponse) {
   }
   if (msg.type === "WSS_FILL_SESSION") {
     (async () => {
-      var _a, _b;
+      var _a2, _b2;
       try {
         await ccEnsureWss("WSS_FILL_SESSION");
         const deadline = Date.now() + 5e3;
         while (Date.now() < deadline) {
-          if (((_b = (_a = CcWssSession == null ? void 0 : CcWssSession.getClient) == null ? void 0 : _a.call(CcWssSession)) == null ? void 0 : _b.state) === "connected") break;
+          if (((_b2 = (_a2 = CcWssSession == null ? void 0 : CcWssSession.getClient) == null ? void 0 : _a2.call(CcWssSession)) == null ? void 0 : _b2.state) === "connected") break;
           await new Promise((r) => setTimeout(r, 200));
         }
         if (!(CcWssSession == null ? void 0 : CcWssSession.postFillSession)) throw new Error("wss_session_missing");
@@ -245,6 +246,60 @@ function handleWssMessage(msg, sendResponse) {
         sendResponse({ ok: false, error: e.message || String(e), transport: "wss_failed" });
       }
     })();
+    return true;
+  }
+  if (msg.type === "cc_file_drag_start") {
+    if (!(CcWssSession == null ? void 0 : CcWssSession.armFileDrop)) {
+      sendResponse({ ok: false, error: "wss_session_missing" });
+      return true;
+    }
+    CcWssSession.armFileDrop({
+      tabId: msg.tabId || ((_a = sender == null ? void 0 : sender.tab) == null ? void 0 : _a.id) || null,
+      fileId: msg.fileId,
+      fileName: msg.fileName,
+      mimeType: msg.mimeType,
+      autoPlace: !!msg.autoPlace
+    }).then((r) => sendResponse(r || { ok: true })).catch((e) => sendResponse({ ok: false, error: e.message || String(e) }));
+    return true;
+  }
+  if (msg.type === "cc_file_drag_end") {
+    if (!(CcWssSession == null ? void 0 : CcWssSession.disarmFileDrop)) {
+      sendResponse({ ok: true });
+      return true;
+    }
+    CcWssSession.disarmFileDrop(msg.tabId || ((_b = sender == null ? void 0 : sender.tab) == null ? void 0 : _b.id) || null).then((r) => sendResponse(r || { ok: true })).catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === "cc_file_drop" || msg.type === "cc_place_file") {
+    if (!(CcWssSession == null ? void 0 : CcWssSession.placeFile)) {
+      sendResponse({ ok: false, error: "wss_session_missing" });
+      return true;
+    }
+    const tabId = msg.tabId || ((_c = sender == null ? void 0 : sender.tab) == null ? void 0 : _c.id) || null;
+    const frameId = Number.isFinite(Number(msg.frameId)) ? Number(msg.frameId) : sender && Number.isFinite(Number(sender.frameId)) ? Number(sender.frameId) : null;
+    CcWssSession.placeFile({
+      task: "upload_file",
+      tabId,
+      selector: msg.selector,
+      frameId,
+      fileId: msg.fileId,
+      mimeType: msg.mimeType,
+      filename: msg.fileName
+    }).then((r) => {
+      sendResponse(r || { ok: false, error: "no_result" });
+      try {
+        chrome.runtime.sendMessage({
+          type: "cc_file_placed",
+          ok: !!(r && r.ok),
+          fileName: r && r.fileName || msg.fileName || "",
+          error: r && r.error || null,
+          selector: r && r.selector || msg.selector || ""
+        });
+      } catch (eNotify) {
+      }
+      if (CcWssSession.disarmFileDrop) CcWssSession.disarmFileDrop(tabId).catch(() => {
+      });
+    }).catch((e) => sendResponse({ ok: false, error: e.message || String(e) }));
     return true;
   }
   return false;
@@ -1343,7 +1398,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (typeof handleWssMessage === "function") {
-    if (handleWssMessage(msg, sendResponse)) return true;
+    if (handleWssMessage(msg, sendResponse, sender)) return true;
   }
   return true;
 });

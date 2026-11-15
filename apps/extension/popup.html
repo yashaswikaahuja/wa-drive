@@ -152,11 +152,26 @@
       font-weight: 500;
       line-height: 1.25;
     }
+    .hub-head {
+      flex-shrink: 0;
+      height: 28px;
+      padding: 0 10px;
+      border: 1px solid hsl(var(--pt-border));
+      border-radius: 999px;
+      background: hsl(var(--pt-card));
+      color: hsl(var(--pt-marigold-deep));
+      font-size: 11px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .hub-head:hover { background: hsl(var(--pt-secondary)); }
+    body.is-locked .hub-head { display: none; }
     .conn {
       display: flex;
       align-items: center;
       gap: 6px;
-      max-width: 42%;
+      max-width: 34%;
       padding: 4px 8px;
       border-radius: 999px;
       background: hsl(var(--pt-secondary) / 0.75);
@@ -377,54 +392,26 @@
       color: hsl(var(--pt-danger));
       background: hsl(0 65% 48% / 0.1);
     }
-    .profile-check {
-      width: 18px;
-      height: 18px;
-      border-radius: 999px;
-      border: 1.5px solid hsl(var(--pt-border));
-      flex-shrink: 0;
-      display: none;
-      place-items: center;
-      font-size: 11px;
-      color: #fff;
-      background: hsl(var(--pt-marigold-deep));
-      border-color: hsl(var(--pt-marigold-deep));
-    }
-    .profile-item.selected .profile-check { display: grid; }
-
-    .profile-detail-btn {
-      flex-shrink: 0;
-      width: 28px;
-      height: 28px;
-      border: 1px solid hsl(var(--pt-border));
-      border-radius: 8px;
-      background: hsl(var(--pt-card));
-      color: hsl(var(--pt-muted));
-      font-size: 12px;
-      font-weight: 700;
-      font-family: inherit;
-      font-style: italic;
-      cursor: pointer;
-      display: grid;
-      place-items: center;
-      padding: 0;
-    }
-    .profile-detail-btn:hover,
-    .profile-item.selected .profile-detail-btn {
-      color: hsl(var(--pt-marigold-deep));
-      border-color: hsl(var(--pt-marigold) / 0.45);
-      background: hsl(var(--pt-marigold) / 0.1);
-    }
-
-    #profile-detail {
+    #customer-pane {
       display: none;
       flex: 1 1 auto;
       min-height: 0;
       flex-direction: column;
     }
-    body.showing-detail .search-block { display: none; }
-    body.showing-detail #profiles { display: none; }
-    body.showing-detail #profile-detail { display: flex; }
+    body.showing-detail .search-block,
+    body.showing-files .search-block { display: none; }
+    body.showing-detail #profiles,
+    body.showing-files #profiles { display: none; }
+    body.showing-detail #customer-pane,
+    body.showing-files #customer-pane { display: flex; }
+    body.showing-files #detail-body { display: none; }
+    body.showing-detail #files-body,
+    body.showing-detail #files-caption { display: none; }
+    body.showing-files #files-caption { display: block; }
+    body.showing-detail #results,
+    body.showing-files #results { display: none !important; }
+    body.showing-detail .fill-hint,
+    body.showing-files .fill-hint { display: none; }
 
     .detail-head {
       flex-shrink: 0;
@@ -451,6 +438,33 @@
       flex-shrink: 0;
     }
     .detail-back:hover { background: hsl(var(--pt-paper-deep)); }
+    .pane-tabs {
+      flex-shrink: 0;
+      display: flex;
+      gap: 0;
+      margin: 8px 10px 0;
+      padding: 3px;
+      border-radius: 10px;
+      background: hsl(var(--pt-secondary));
+      border: 1px solid hsl(var(--pt-border-soft));
+    }
+    .pane-tab {
+      flex: 1;
+      height: 28px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: hsl(var(--pt-muted));
+      font-size: 12px;
+      font-weight: 650;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .pane-tab.on {
+      background: hsl(var(--pt-card));
+      color: hsl(var(--pt-ink));
+      box-shadow: 0 1px 0 hsl(35 18% 82% / 0.7);
+    }
     .detail-head-copy { min-width: 0; flex: 1; }
     .detail-name {
       font-size: 13px;
@@ -535,6 +549,79 @@
       cursor: pointer;
     }
     .detail-hub:hover { background: hsl(var(--pt-secondary)); }
+
+    .files-caption {
+      display: none;
+      flex-shrink: 0;
+      margin: 0 10px 8px;
+      font-size: 11px;
+      color: hsl(var(--pt-muted));
+      line-height: 1.35;
+    }
+    .file-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+    }
+    .file-tile {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px;
+      border: 1px solid hsl(var(--pt-border));
+      border-radius: 10px;
+      background: hsl(var(--pt-card));
+      cursor: grab;
+      min-width: 0;
+      text-align: left;
+      font-family: inherit;
+    }
+    .file-tile:hover {
+      border-color: hsl(var(--pt-marigold) / 0.45);
+      background: hsl(var(--pt-marigold) / 0.08);
+    }
+    .file-tile.armed {
+      border-color: hsl(var(--pt-marigold));
+      box-shadow: 0 0 0 2px hsl(var(--pt-marigold) / 0.25);
+    }
+    .file-thumb {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 8px;
+      background: hsl(var(--pt-secondary));
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      font-size: 10px;
+      font-weight: 700;
+      color: hsl(var(--pt-muted));
+      letter-spacing: 0.04em;
+    }
+    .file-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .file-thumb.is-loading {
+      color: hsl(var(--pt-muted) / 0.7);
+    }
+    .file-name {
+      font-size: 10px;
+      font-weight: 650;
+      color: hsl(var(--pt-ink));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.25;
+    }
+    .file-kind {
+      font-size: 9px;
+      color: hsl(var(--pt-muted));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
 
     .empty {
       padding: 32px 18px;
@@ -734,6 +821,23 @@
       background: hsl(var(--pt-card));
       font-weight: 500;
     }
+    .place-files-cta {
+      display: none;
+      width: 100%;
+      margin-top: 10px;
+      height: 36px;
+      border: 1px solid hsl(var(--pt-marigold) / 0.4);
+      border-radius: 999px;
+      background: hsl(var(--pt-marigold) / 0.12);
+      color: hsl(var(--pt-marigold-deep));
+      font-size: 12px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+    }
+    .place-files-cta:hover { background: hsl(var(--pt-marigold) / 0.18); }
     .complete-link {
       display: inline-block;
       margin-top: 10px;
@@ -819,40 +923,41 @@
       transform: none;
       filter: none;
     }
-
-    .icon-btn {
-      width: 42px;
-      height: 42px;
-      padding: 0;
-      display: grid;
-      place-items: center;
+    .footer-tools {
+      display: none;
+      gap: 8px;
+    }
+    body.has-customer:not(.is-locked):not(.showing-detail):not(.showing-files) .footer-tools { display: flex; }
+    body.showing-detail:not(.can-fill) .footer,
+    body.showing-files:not(.can-fill) .footer { display: none; }
+    .text-btn {
+      flex: 1;
+      height: 36px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       background: hsl(var(--pt-card));
-      color: hsl(var(--pt-ink) / 0.78);
+      color: hsl(var(--pt-ink));
       border: 1px solid hsl(var(--pt-border));
-      border-radius: 12px;
-      font-size: 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 650;
       cursor: pointer;
-      box-shadow: 0 1px 0 hsl(35 18% 82% / 0.5);
-      transition: background .15s, color .15s, border-color .15s;
       font-family: inherit;
     }
-    .icon-btn:hover:not(:disabled) {
-      background: hsl(var(--pt-secondary));
-      color: hsl(var(--pt-ink));
-      border-color: hsl(var(--pt-ink) / 0.2);
-    }
-    .icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-    #detail-btn {
-      font-style: italic;
-      font-weight: 700;
-      font-size: 15px;
-    }
-    body.showing-detail #detail-btn {
+    .text-btn:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
+    .text-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    body.showing-detail #detail-btn,
+    body.showing-files #files-btn {
       color: hsl(var(--pt-marigold-deep));
       border-color: hsl(var(--pt-marigold) / 0.45);
       background: hsl(var(--pt-marigold) / 0.12);
     }
     #undo-btn {
+      display: none;
+      flex: 0 0 auto;
+      min-width: 72px;
       background: hsl(35 92% 48% / 0.12);
       color: hsl(28 90% 36%);
       border-color: hsl(35 92% 48% / 0.28);
@@ -861,6 +966,7 @@
       background: hsl(35 92% 48% / 0.2);
       color: hsl(28 90% 30%);
     }
+    #open-btn { display: none; }
 
     /* Cafe operators use Auto mode; keep select in DOM for fill path, hide chrome. */
     .advanced {
@@ -986,27 +1092,34 @@
     body.is-locked #undo-btn,
     body.is-locked #agent-btn,
     body.is-locked #detail-btn,
-    body.is-locked #profile-detail {
-      display: none !important;
-    }
+    body.is-locked #files-btn,
+    body.is-locked #customer-pane,
+    body.is-locked .fill-hint,
     body.is-locked .footer-row {
-      justify-content: stretch;
+      display: none !important;
     }
     body.is-locked #open-btn {
       flex: 1;
       width: auto;
       height: 42px;
       border-radius: 999px;
-      font-size: 13px;
+      font-size: 0;
       font-weight: 700;
       gap: 8px;
       display: flex;
       align-items: center;
       justify-content: center;
+      background: hsl(var(--pt-card));
+      color: hsl(var(--pt-marigold-deep));
+      border: 1px solid hsl(var(--pt-border));
+      font-family: inherit;
+      cursor: pointer;
     }
     body.is-locked #open-btn::after {
-      content: ' Open Hub to sign in';
+      content: 'Open Hub to sign in';
+      font-size: 13px;
       font-family: inherit;
+      font-weight: 700;
     }
 
     @media (max-width: 340px) {
@@ -1016,7 +1129,6 @@
       .header { min-height: 48px; padding: 8px var(--gutter); }
       .profile-item { min-height: 48px; padding: 8px 10px; }
       #fill-btn { font-size: 12px; height: 40px; }
-      .icon-btn { width: 40px; height: 40px; }
     }
   </style>
 </head>
@@ -1036,6 +1148,7 @@
       <div class="dot" id="conn-dot"></div>
       <div class="conn-text" id="conn-text">Checking…</div>
     </div>
+    <button type="button" id="hub-head" class="hub-head" title="Open CyberControl Hub">Hub</button>
   </div>
 
   <div class="search-block">
@@ -1051,17 +1164,23 @@
 
   <div class="main">
     <div id="profiles" role="listbox" aria-label="Customers"><div class="empty">Loading customers…</div></div>
-    <div id="profile-detail" aria-label="Customer details">
+    <div id="customer-pane" aria-label="Customer">
       <div class="detail-head">
-        <button type="button" id="detail-back" class="detail-back" title="Back to customers" aria-label="Back to customers">←</button>
+        <button type="button" id="pane-back" class="detail-back" title="Back to customers" aria-label="Back to customers">←</button>
         <div class="detail-head-copy">
-          <div class="detail-name" id="detail-name"></div>
-          <div class="detail-sub" id="detail-sub"></div>
+          <div class="detail-name" id="pane-name"></div>
+          <div class="detail-sub" id="pane-sub"></div>
         </div>
-        <span class="profile-badge" id="detail-badge"></span>
+        <span class="profile-badge" id="pane-badge"></span>
       </div>
-      <div class="detail-body" id="detail-body"></div>
-      <button type="button" id="detail-hub" class="detail-hub">Open in Hub →</button>
+      <div class="pane-tabs" role="tablist" aria-label="Customer workspace">
+        <button type="button" id="tab-detail" class="pane-tab" role="tab" aria-controls="detail-body" aria-selected="false">Profile</button>
+        <button type="button" id="tab-files" class="pane-tab" role="tab" aria-controls="files-body" aria-selected="false">Files</button>
+      </div>
+      <div class="detail-body" id="detail-body" role="tabpanel" aria-labelledby="tab-detail"></div>
+      <div class="detail-body" id="files-body" role="tabpanel" aria-labelledby="tab-files"></div>
+      <div class="files-caption" id="files-caption">Tap a file, then the highlighted box on the form.</div>
+      <button type="button" id="pane-hub" class="detail-hub">Open in Hub →</button>
     </div>
   </div>
 
@@ -1083,6 +1202,7 @@
     <div id="results-detail" style="display:none"></div>
     <div id="results-filled" style="display:none"></div>
     <a id="complete-profile-link" style="display:none" class="complete-link">Complete profile in Hub →</a>
+    <button type="button" id="place-files-cta" class="place-files-cta">Place photos &amp; PDFs on this form</button>
   </div>
 
   <div id="status"></div>
@@ -1097,14 +1217,17 @@
   </details>
 
   <div class="footer">
-    <div class="fill-hint" id="fill-hint">Select a customer to fill the open form</div>
+    <div class="fill-hint" id="fill-hint">Search and tap a customer</div>
     <div class="footer-row">
       <button id="fill-btn" disabled title="Select a customer first">Fill this form</button>
-      <button id="detail-btn" class="icon-btn" disabled title="View customer details" aria-label="View customer details">i</button>
-      <button id="undo-btn" class="icon-btn" style="display:none" title="Undo last fill">↩</button>
-      <button id="agent-btn" class="icon-btn" disabled title="AI Agent">🤖</button>
-      <button id="open-btn" class="icon-btn" title="Open CyberControl Hub">⌂</button>
+      <button id="undo-btn" class="text-btn" title="Undo last fill">Undo</button>
     </div>
+    <div class="footer-row footer-tools">
+      <button id="files-btn" class="text-btn" disabled title="Place photos and PDFs">Files</button>
+      <button id="detail-btn" class="text-btn" disabled title="View customer details">Profile</button>
+    </div>
+    <button id="open-btn" class="icon-btn" title="Open CyberControl Hub">Hub</button>
+    <button id="agent-btn" class="icon-btn" disabled title="AI Agent" hidden>Agent</button>
     <details class="advanced">
       <summary>Advanced fill options</summary>
       <div class="advanced-body">

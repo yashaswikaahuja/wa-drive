@@ -43,10 +43,13 @@
     return null;
   }
 
-  function findFileInput(selector: any, doc: any) {
-    var d = doc || (typeof document !== 'undefined' ? document : null);
-    if (!d) return null;
-    var node = resolveNode(selector, d);
+  function isDocumentRoot(el: any) {
+    if (!el) return true;
+    var tag = String(el.tagName || '').toLowerCase();
+    return tag === 'body' || tag === 'html' || tag === '#document';
+  }
+
+  function fileIn(node: any) {
     if (isFileInput(node)) return node;
     if (node && typeof node.querySelector === 'function') {
       try {
@@ -54,15 +57,42 @@
         if (inner) return inner;
       } catch (e2) { /* stay */ }
     }
-    var parent = node && (node.parentElement || node.parentNode);
-    for (var hops = 0; parent && hops < 6; hops++) {
-      if (typeof parent.querySelector === 'function') {
-        try {
-          var near = parent.querySelector('input[type="file"]');
-          if (near) return near;
-        } catch (e3) { /* stay */ }
+    return null;
+  }
+
+  function siblingFile(node: any) {
+    if (!node) return null;
+    var dirs = ['previousElementSibling', 'nextElementSibling'];
+    for (var d = 0; d < dirs.length; d++) {
+      var sib = node[dirs[d]];
+      if (sib) {
+        var hit = fileIn(sib);
+        if (hit) return hit;
       }
-      parent = parent.parentElement || parent.parentNode;
+    }
+    return null;
+  }
+
+  function findFileInput(selector: any, doc: any) {
+    var d = doc || (typeof document !== 'undefined' ? document : null);
+    if (!d) return null;
+    var node = resolveNode(selector, d);
+    if (isFileInput(node)) return node;
+    if (node) {
+      var nested = fileIn(node);
+      if (nested) return nested;
+      var sib = siblingFile(node);
+      if (sib) return sib;
+      var parent = node.parentElement || node.parentNode;
+      for (var hops = 0; parent && hops < 3; hops++) {
+        if (isDocumentRoot(parent)) break;
+        try {
+          var near = parent.querySelectorAll && parent.querySelectorAll('input[type="file"]');
+          if (near && near.length === 1) return near[0];
+        } catch (e3) { /* stay */ }
+        parent = parent.parentElement || parent.parentNode;
+      }
+      return null;
     }
     try {
       var all = d.querySelectorAll('input[type="file"]');
@@ -73,15 +103,16 @@
 
   function matchesAccept(accept: any, mimeType: any, filename: any) {
     var raw = String(accept || '').trim();
-    if (!raw) return true;
+    if (!raw || raw === '*' || raw === '*.*') return true;
     var mime = String(mimeType || '').toLowerCase();
+    if (mime === 'image/jpg') mime = 'image/jpeg';
     var name = String(filename || '').toLowerCase();
     var ext = name.lastIndexOf('.') >= 0 ? name.slice(name.lastIndexOf('.')) : '';
     var parts = raw.split(',');
     for (var i = 0; i < parts.length; i++) {
       var p = String(parts[i] || '').trim().toLowerCase();
       if (!p) continue;
-      if (p === '*/*') return true;
+      if (p === '*/*' || p === '*') return true;
       if (p.charAt(p.length - 1) === '*' && p.charAt(p.length - 2) === '/') {
         if (mime.indexOf(p.slice(0, p.length - 1)) === 0) return true;
         continue;
@@ -97,6 +128,7 @@
         continue;
       }
       if (p === mime) return true;
+      if ((p === 'image/jpg' || p === 'image/jpeg') && mime === 'image/jpeg') return true;
     }
     return false;
   }

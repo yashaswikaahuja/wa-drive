@@ -107,9 +107,9 @@ message_bridge:
       - "A page-originating message MUST NOT be able to overwrite backendUrl, tokens, or user identity."
       - "CONNECT-style state changes are accepted only from trusted extension UI, not from the page bridge."
     host_permissions:
-      - "Dev/test grant is intentionally broad: http://*/*, https://*/*, file:///* so fixtures and arbitrary portals work without manifest edits."
-      - "Do not use bare <all_urls> without review; prefer the three explicit wildcards above."
-      - "Future: owner-panel will publish a domain allowlist; extension MUST refuse inject/fill off-allowlist even if host_permissions remain broad."
+      - "Product grant is intentionally broad: http://*/*, https://*/*, and <all_urls> so cafe Fill and MCP snapshot work on any portal without a per-origin prompt."
+      - "<all_urls> is required for chrome.tabs.captureVisibleTab. http/https wildcards do not satisfy that API unless the operator just invoked the extension (activeTab). MCP snapshot is not a user gesture."
+      - "Product omits file://. Future: owner-panel will publish a domain allowlist; extension MUST refuse inject/fill off-allowlist even if host_permissions remain broad."
   fail_closed: "If any inbound check cannot be satisfied, the message is dropped and a security diagnostic is recorded without the payload."
 
 # ─────────────────────────────────────────────────────────────────────
@@ -119,9 +119,9 @@ enforcement:
   architecture_status: "This threat model is frozen as of Phase 3.0.1."
   runtime_status: >
     SEC-001..SEC-003 remain hard runtime controls (bridge auth, isolated credentials,
-    trusted CONNECT origin). SEC-004 host policy is intentionally broad for development
-    and fixture testing (http/https/file wildcards). Portal-domain restriction is deferred
-    to owner-panel configuration, not a static manifest list.
+    trusted CONNECT origin). SEC-004 host policy is intentionally broad for cafe Fill
+    and MCP snapshot (http/https wildcards plus <all_urls> for captureVisibleTab).
+    Portal-domain restriction is deferred to owner-panel configuration, not a static manifest list.
   security_regression_policy:
     check_id: CHECK-011
     suite: "extension-dev/tests/security/run.ts"

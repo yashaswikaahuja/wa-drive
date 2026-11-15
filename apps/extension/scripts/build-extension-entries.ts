@@ -21,6 +21,7 @@ const ENTRIES = [
   'sw/auth-refresh',
   'sw/wss-bridge',
   'application/fill-orchestrator',
+  'autofill/file-drop',
 ];
 
 async function emitEntry(rel) {
@@ -46,3 +47,5 @@ async function emitEntry(rel) {
 for (const rel of ENTRIES) {
   await emitEntry(rel);
 }
+
+await import('./build-pdfjs-vendor.ts');

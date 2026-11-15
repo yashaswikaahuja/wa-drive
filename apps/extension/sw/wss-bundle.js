@@ -711,6 +711,7 @@ scrollRoot.CcScrollPage = { scrollPage };
   let _reconnect = null;
   let _lastToken = null;
   let _lastUrl = null;
+  let _dropPending = null;
   function deriveWsUrl(backendUrl) {
     if (!backendUrl) return null;
     try {
@@ -1982,6 +1983,238 @@ scrollRoot.CcScrollPage = { scrollPage };
     if (!api || typeof api.assignFileInput !== "function") return { ok: false, error: "upload_not_loaded" };
     return api.assignFileInput(spec);
   }
+  function mainInstallFileHook() {
+    var g = globalThis;
+    if (g.__ccFileClickHook) return { ok: true, already: true };
+    function assignPending(input) {
+      var pending = g.__ccPendingUpload;
+      if (!pending || !pending.file || !input) return false;
+      var type = String(input.type || input.getAttribute && input.getAttribute("type") || "").toLowerCase();
+      if (type !== "file") return false;
+      try {
+        var dt = new DataTransfer();
+        dt.items.add(pending.file);
+        input.files = dt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        g.__ccFileHookHit = true;
+        g.__ccPendingUpload = null;
+        return true;
+      } catch (e0) {
+        return false;
+      }
+    }
+    function patchInput(input) {
+      if (!input || input.__ccPatchedClick) return input;
+      try {
+        Object.defineProperty(input, "__ccPatchedClick", { value: true, configurable: true });
+      } catch (e1) {
+        try {
+          input.__ccPatchedClick = true;
+        } catch (e2) {
+          return input;
+        }
+      }
+      var nativeClick = g.__ccNativeInputClick;
+      input.click = function() {
+        if (assignPending(input)) return;
+        return nativeClick.apply(input, arguments);
+      };
+      if (typeof input.showPicker === "function") {
+        var nativePicker = input.showPicker;
+        input.showPicker = function() {
+          if (assignPending(input)) return;
+          return nativePicker.apply(input, arguments);
+        };
+      }
+      return input;
+    }
+    var proto = HTMLInputElement.prototype;
+    g.__ccNativeInputClick = proto.click;
+    proto.click = function() {
+      if (assignPending(this)) return;
+      return g.__ccNativeInputClick.apply(this, arguments);
+    };
+    if (typeof proto.showPicker === "function") {
+      g.__ccNativeShowPicker = proto.showPicker;
+      proto.showPicker = function() {
+        if (assignPending(this)) return;
+        return g.__ccNativeShowPicker.apply(this, arguments);
+      };
+    }
+    var origCreate = Document.prototype.createElement;
+    Document.prototype.createElement = function(tagName, options) {
+      var el = origCreate.call(this, tagName, options);
+      try {
+        if (String(tagName || "").toLowerCase() === "input") patchInput(el);
+      } catch (e3) {
+      }
+      return el;
+    };
+    try {
+      var existing = document.querySelectorAll('input[type="file"]');
+      for (var i = 0; i < existing.length; i++) patchInput(existing[i]);
+    } catch (e4) {
+    }
+    g.__ccAssignPendingFile = assignPending;
+    g.__ccFileClickHook = true;
+    return { ok: true };
+  }
+  function mainPlaceOnChooser(spec) {
+    var g = globalThis;
+    function assignPending(input) {
+      var pending = g.__ccPendingUpload;
+      if (!pending || !pending.file || !input) return false;
+      var type2 = String(input.type || input.getAttribute && input.getAttribute("type") || "").toLowerCase();
+      if (type2 !== "file") return false;
+      try {
+        var hookDt = new DataTransfer();
+        hookDt.items.add(pending.file);
+        input.files = hookDt.files;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        g.__ccFileHookHit = true;
+        g.__ccPendingUpload = null;
+        return true;
+      } catch (eHook) {
+        return false;
+      }
+    }
+    function patchInput(input) {
+      if (!input || input.__ccPatchedClick) return input;
+      try {
+        Object.defineProperty(input, "__ccPatchedClick", { value: true, configurable: true });
+      } catch (e1) {
+        try {
+          input.__ccPatchedClick = true;
+        } catch (e2) {
+          return input;
+        }
+      }
+      var nativeClick = g.__ccNativeInputClick || HTMLInputElement.prototype.click;
+      input.click = function() {
+        if (assignPending(input)) return;
+        return nativeClick.apply(input, arguments);
+      };
+      if (typeof input.showPicker === "function") {
+        var nativePicker = input.showPicker;
+        input.showPicker = function() {
+          if (assignPending(input)) return;
+          return nativePicker.apply(input, arguments);
+        };
+      }
+      return input;
+    }
+    if (!g.__ccFileClickHook) {
+      var proto = HTMLInputElement.prototype;
+      g.__ccNativeInputClick = proto.click;
+      proto.click = function() {
+        if (assignPending(this)) return;
+        return g.__ccNativeInputClick.apply(this, arguments);
+      };
+      if (typeof proto.showPicker === "function") {
+        g.__ccNativeShowPicker = proto.showPicker;
+        proto.showPicker = function() {
+          if (assignPending(this)) return;
+          return g.__ccNativeShowPicker.apply(this, arguments);
+        };
+      }
+      var origCreate = Document.prototype.createElement;
+      Document.prototype.createElement = function(tagName, options) {
+        var el2 = origCreate.call(this, tagName, options);
+        try {
+          if (String(tagName || "").toLowerCase() === "input") patchInput(el2);
+        } catch (e3) {
+        }
+        return el2;
+      };
+      try {
+        var existing = document.querySelectorAll('input[type="file"]');
+        for (var ei = 0; ei < existing.length; ei++) patchInput(existing[ei]);
+      } catch (e4) {
+      }
+      g.__ccAssignPendingFile = assignPending;
+      g.__ccFileClickHook = true;
+    }
+    var raw = String(spec && spec.data || "");
+    var comma = raw.indexOf(",");
+    if (raw.slice(0, 5) === "data:" && comma >= 0) raw = raw.slice(comma + 1);
+    raw = raw.replace(/\s+/g, "");
+    var binary = atob(raw);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var mime = String(spec && spec.mimeType || "application/octet-stream");
+    var filename = String(spec && spec.filename || "upload.bin");
+    var file = new File([bytes], filename, { type: mime, lastModified: Date.now() });
+    g.__ccPendingUpload = { file, filename, mimeType: mime };
+    g.__ccFileHookHit = false;
+    var selector = spec && spec.selector ? String(spec.selector) : "";
+    var el = null;
+    try {
+      if (selector) el = document.querySelector(selector);
+    } catch (e5) {
+      el = null;
+    }
+    if (!el) {
+      try {
+        var tagged = document.querySelector("[data-cc-file-chooser], [data-cc-file]");
+        if (tagged) el = tagged;
+      } catch (e6) {
+        el = null;
+      }
+    }
+    if (el) {
+      try {
+        var dt = new DataTransfer();
+        dt.items.add(file);
+        el.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        el.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        el.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+        if (g.__ccFileHookHit) {
+          return {
+            ok: true,
+            selector,
+            fileName: filename,
+            mimeType: mime,
+            fileCount: 1,
+            error: null
+          };
+        }
+      } catch (e7) {
+      }
+      var tag = String(el.tagName || "").toLowerCase();
+      var type = String(el.type || "").toLowerCase();
+      if (tag === "input" && type === "file") {
+        assignPending(el);
+      } else {
+        try {
+          el.click();
+        } catch (e8) {
+        }
+      }
+    }
+    function resultOf() {
+      return {
+        ok: !!g.__ccFileHookHit,
+        selector,
+        fileName: filename,
+        mimeType: mime,
+        fileCount: g.__ccFileHookHit ? 1 : 0,
+        error: g.__ccFileHookHit ? null : "chooser_not_accepted"
+      };
+    }
+    if (g.__ccFileHookHit) return resultOf();
+    return new Promise(function(resolve) {
+      var n = 0;
+      var timer = setInterval(function() {
+        n += 1;
+        if (g.__ccFileHookHit || n >= 16) {
+          clearInterval(timer);
+          resolve(resultOf());
+        }
+      }, 50);
+    });
+  }
   function fileKindOf(mime, name) {
     var m = String(mime || "").toLowerCase();
     if (m === "image/jpg") m = "image/jpeg";
@@ -2071,6 +2304,31 @@ scrollRoot.CcScrollPage = { scrollPage };
         }), 12e3, "upload_script_timeout");
         page = pickBestFrameResult(results);
       }
+      if (!page || page.ok !== true) {
+        try {
+          var mainResults;
+          try {
+            mainResults = await withTimeout(chrome.scripting.executeScript({
+              target: { tabId: tab.id, allFrames: true },
+              world: "MAIN",
+              func: mainPlaceOnChooser,
+              args: [payload],
+              injectImmediately: true
+            }), 12e3, "upload_script_timeout");
+          } catch (eAll) {
+            mainResults = await withTimeout(chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              world: "MAIN",
+              func: mainPlaceOnChooser,
+              args: [payload],
+              injectImmediately: true
+            }), 12e3, "upload_script_timeout");
+          }
+          var mainPage = pickBestFrameResult(mainResults);
+          if (mainPage && mainPage.ok) page = mainPage;
+        } catch (eMain) {
+        }
+      }
       var after = tab;
       try {
         after = await chrome.tabs.get(tab.id);
@@ -2083,6 +2341,76 @@ scrollRoot.CcScrollPage = { scrollPage };
     } catch (e3) {
       return { ok: false, error: isFrameGone(e3) ? e3 && e3.message : "page_not_readable", tabId: tab.id, selector };
     }
+  }
+  async function armFileDrop(spec) {
+    var tab = await pickWebTab(spec && spec.tabId);
+    if (!tab || !tab.id) return { ok: false, error: "no_tab" };
+    if (String(tab.url || "").indexOf("http") !== 0) return { ok: false, error: "open_a_form_page", tabId: tab.id };
+    var fileId = spec && spec.fileId ? String(spec.fileId).slice(0, 80) : "";
+    if (!fileId || looksLikeFilePath(fileId)) return { ok: false, error: "file_reference_invalid" };
+    _dropPending = {
+      fileId,
+      fileName: sanitizeUploadName(spec && spec.fileName, spec && spec.mimeType),
+      mimeType: normalizeUploadMime(spec && spec.mimeType, "", mimeFromName(spec && spec.fileName)),
+      tabId: tab.id
+    };
+    async function injectDrop(allFrames) {
+      await chrome.scripting.executeScript({
+        target: allFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
+        files: ["autofill/file-drop.js"],
+        injectImmediately: true
+      });
+      try {
+        await chrome.scripting.executeScript({
+          target: allFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
+          world: "MAIN",
+          func: mainInstallFileHook,
+          injectImmediately: true
+        });
+      } catch (eHook) {
+      }
+      await chrome.scripting.executeScript({
+        target: allFrames ? { tabId: tab.id, allFrames: true } : { tabId: tab.id },
+        func: function(payload) {
+          var api = globalThis.__ccFileDrop;
+          if (api && typeof api.arm === "function") api.arm(payload);
+        },
+        args: [{
+          fileId: _dropPending.fileId,
+          fileName: _dropPending.fileName,
+          mimeType: _dropPending.mimeType,
+          autoPlace: !!(spec && spec.autoPlace)
+        }],
+        injectImmediately: true
+      });
+    }
+    try {
+      await injectDrop(true);
+    } catch (e0) {
+      try {
+        await injectDrop(false);
+      } catch (e1) {
+        return { ok: false, error: isFrameGone(e1) ? e1 && e1.message : "page_not_readable", tabId: tab.id };
+      }
+    }
+    return { ok: true, tabId: tab.id, fileCount: 1 };
+  }
+  async function disarmFileDrop(tabId) {
+    var id = Number(tabId) || _dropPending && _dropPending.tabId;
+    _dropPending = null;
+    if (!id) return { ok: true };
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: id, allFrames: true },
+        func: function() {
+          var api = globalThis.__ccFileDrop;
+          if (api && typeof api.disarm === "function") api.disarm();
+        },
+        injectImmediately: true
+      });
+    } catch (e0) {
+    }
+    return { ok: true, tabId: id };
   }
   function runBrowserTask(msg) {
     if (!msg || !msg.task) {
@@ -2434,6 +2762,9 @@ scrollRoot.CcScrollPage = { scrollPage };
     requestFillPlan,
     postFillSession,
     requestProfilesList,
+    placeFile: runUploadFile,
+    armFileDrop,
+    disarmFileDrop,
     isConnected: () => !(!_client || _client.state !== "connected"),
     publishState
   };

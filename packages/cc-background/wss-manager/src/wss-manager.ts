@@ -2,13 +2,14 @@
  * cc-background/wss-manager — WSS message handler dispatcher for the service worker.
  *
  * Handles: GET_WSS_STATE, ENSURE_WSS, FILL_DEBUG,
- *          WSS_FILL_REQUEST, WSS_FILL_SESSION, WSS_PROFILES_LIST
+ *          WSS_FILL_REQUEST, WSS_FILL_SESSION, WSS_PROFILES_LIST,
+ *          cc_file_drag_start, cc_file_drag_end, cc_file_drop, cc_place_file
  *
  * Public API (on globalThis):
  *   handleWssMessage(msg, sendResponse) => boolean  (true = async)
  */
 
-function handleWssMessage(msg, sendResponse) {
+function handleWssMessage(msg, sendResponse, sender) {
   if (msg.type === 'GET_WSS_STATE') {
     if (typeof CcWssSession !== 'undefined' && CcWssSession.getState) {
       CcWssSession.getState()
@@ -109,6 +110,66 @@ function handleWssMessage(msg, sendResponse) {
         sendResponse({ ok: false, error: e.message || String(e), transport: 'wss_failed' });
       }
     })();
+    return true;
+  }
+
+  if (msg.type === 'cc_file_drag_start') {
+    if (!CcWssSession?.armFileDrop) {
+      sendResponse({ ok: false, error: 'wss_session_missing' });
+      return true;
+    }
+    CcWssSession.armFileDrop({
+      tabId: msg.tabId || sender?.tab?.id || null,
+      fileId: msg.fileId,
+      fileName: msg.fileName,
+      mimeType: msg.mimeType,
+      autoPlace: !!msg.autoPlace,
+    }).then((r) => sendResponse(r || { ok: true }))
+      .catch((e) => sendResponse({ ok: false, error: e.message || String(e) }));
+    return true;
+  }
+
+  if (msg.type === 'cc_file_drag_end') {
+    if (!CcWssSession?.disarmFileDrop) {
+      sendResponse({ ok: true });
+      return true;
+    }
+    CcWssSession.disarmFileDrop(msg.tabId || sender?.tab?.id || null)
+      .then((r) => sendResponse(r || { ok: true }))
+      .catch(() => sendResponse({ ok: true }));
+    return true;
+  }
+
+  if (msg.type === 'cc_file_drop' || msg.type === 'cc_place_file') {
+    if (!CcWssSession?.placeFile) {
+      sendResponse({ ok: false, error: 'wss_session_missing' });
+      return true;
+    }
+    const tabId = msg.tabId || sender?.tab?.id || null;
+    const frameId = Number.isFinite(Number(msg.frameId))
+      ? Number(msg.frameId)
+      : (sender && Number.isFinite(Number(sender.frameId)) ? Number(sender.frameId) : null);
+    CcWssSession.placeFile({
+      task: 'upload_file',
+      tabId,
+      selector: msg.selector,
+      frameId,
+      fileId: msg.fileId,
+      mimeType: msg.mimeType,
+      filename: msg.fileName,
+    }).then((r) => {
+      sendResponse(r || { ok: false, error: 'no_result' });
+      try {
+        chrome.runtime.sendMessage({
+          type: 'cc_file_placed',
+          ok: !!(r && r.ok),
+          fileName: (r && r.fileName) || msg.fileName || '',
+          error: (r && r.error) || null,
+          selector: (r && r.selector) || msg.selector || '',
+        });
+      } catch (eNotify) { /* popup may be gone */ }
+      if (CcWssSession.disarmFileDrop) CcWssSession.disarmFileDrop(tabId).catch(() => {});
+    }).catch((e) => sendResponse({ ok: false, error: e.message || String(e) }));
     return true;
   }
 

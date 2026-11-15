@@ -394,17 +394,14 @@ console.log('\n=== SEC-002: page-readable exfiltration sinks remain absent ===')
 console.log('\n=== SEC-004: host permissions allow fixture/dev access (owner-panel later) ===');
 {
   const manifest = JSON.parse(read('apps/extension/manifest.json'));
-  const approved = [
-    'http://*/*',
-    'https://*/*',
-    'file://*/*',
-  ];
   const permissions = manifest.host_permissions || [];
-  equal([...permissions].sort(), [...approved].sort(), 'host_permissions match dev/test broad grant set');
-  ok(!permissions.includes('<all_urls>'), 'prefer explicit http/https/file wildcards over <all_urls>');
+  ok(permissions.includes('http://*/*'), 'http wildcard remains for cafe Fill');
+  ok(permissions.includes('https://*/*'), 'https wildcard remains for cafe Fill');
+  ok(permissions.includes('<all_urls>'), 'captureVisibleTab for MCP snapshot requires <all_urls> (http/https wildcards are not enough without a user gesture)');
+  ok(!permissions.includes('file://*/*'), 'product manifest does not grant file pages');
   ok(new Set(permissions).size === permissions.length, 'host_permissions contains no duplicate grants');
   const matches = (manifest.content_scripts || []).flatMap((entry) => entry.matches || []);
-  equal([...matches].sort(), [...permissions].sort(), 'content-script matches do not exceed host permissions');
+  ok(matches.every((m) => permissions.includes(m) || permissions.includes('<all_urls>')), 'content-script matches stay within host permissions');
   // Still reject chrome/extension schemes smuggled into matches
   ok(!matches.some((m) => /chrome:|chrome-extension:|about:/.test(m)), 'no chrome/about schemes in content matches');
 }
