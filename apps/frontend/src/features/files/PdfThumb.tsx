@@ -1,18 +1,44 @@
 /**
- * Renders page-1 of a PDF as a thumbnail via pdf.js (lazy).
- * Uses the Hub download proxy (Bearer) and a same-origin pdf.js worker —
- * Google Drive thumbnail URLs and the jsDelivr worker both fail in the cafe Hub.
+ * PDF tile thumbnail.
+ * Fast path: Hub `/drive/thumb` (Drive's small JPEG).
+ * Fallback: pdf.js page-1 raster of the full download, queued and only when visible.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FilePdf, SpinnerGap } from '@phosphor-icons/react';
-import api from '../../shared/api';
+import api, { API_URL } from '../../shared/api';
 import { getCachedBlob } from '../../shared/fileCache';
+import { useAuthStore } from '../auth/store';
 import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 const thumbCache = new Map<string, string>();
+const RASTER_CONCURRENCY = 2;
+let rasterActive = 0;
+const rasterWait: Array<() => void> = [];
+
+function enqueueRaster<T>(fn: () => Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const kick = () => {
+      rasterActive++;
+      fn().then(resolve, reject).finally(() => {
+        rasterActive--;
+        const next = rasterWait.shift();
+        if (next) next();
+      });
+    };
+    if (rasterActive < RASTER_CONCURRENCY) kick();
+    else rasterWait.push(kick);
+  });
+}
 
 function sniffPdf(bytes: Uint8Array) {
   return bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+}
+
+function hubThumbUrl(fileId: string): string | null {
+  if (!fileId) return null;
+  const token = useAuthStore.getState().accessToken || '';
+  if (!token) return null;
+  return `${API_URL}/drive/thumb/${fileId}?token=${encodeURIComponent(token)}`;
 }
 
 async function rasterPdfPage(fileId: string): Promise<string> {
@@ -57,23 +83,57 @@ export default function PdfThumb({
   variant = 'dark',
 }: {
   fileId: string;
-  /** Optional Drive thumbnail fallback while pdf.js loads */
+  /** Optional extra URL while pdf.js loads — Google Drive thumbnail hosts 403 in-app. */
   driveThumbUrl?: string;
   className?: string;
   /** Paper tiles (Documents) vs dark wells (File Manager). */
   variant?: 'paper' | 'dark';
 }) {
+  const hubUrl = hubThumbUrl(fileId);
   const [src, setSrc] = useState<string | null>(() => thumbCache.get(fileId) || null);
   const [failed, setFailed] = useState(false);
+  const [hubBroken, setHubBroken] = useState(!hubUrl);
+  const [hubReady, setHubReady] = useState(false);
   const [driveBroken, setDriveBroken] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const wellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (thumbCache.has(fileId)) {
       setSrc(thumbCache.get(fileId)!);
       return;
     }
+    setSrc(null);
+    setFailed(false);
+    setHubBroken(!hubThumbUrl(fileId));
+    setHubReady(false);
+    setDriveBroken(false);
+    setVisible(false);
+  }, [fileId]);
+
+  useEffect(() => {
+    if (src || visible) return;
+    const el = wellRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        obs.disconnect();
+      }
+    }, { rootMargin: '140px' });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [src, visible, hubBroken, failed]);
+
+  useEffect(() => {
+    if (src || !hubBroken || !visible || failed) return;
+    if (thumbCache.has(fileId)) {
+      setSrc(thumbCache.get(fileId)!);
+      return;
+    }
     let cancelled = false;
-    (async () => {
+    enqueueRaster(async () => {
+      if (cancelled) return;
       try {
         const dataUrl = await rasterPdfPage(fileId);
         thumbCache.set(fileId, dataUrl);
@@ -81,9 +141,9 @@ export default function PdfThumb({
       } catch {
         if (!cancelled) setFailed(true);
       }
-    })();
+    });
     return () => { cancelled = true; };
-  }, [fileId]);
+  }, [fileId, hubBroken, visible, src, failed]);
 
   const well =
     variant === 'paper'
@@ -101,6 +161,20 @@ export default function PdfThumb({
     );
   }
 
+  if (hubUrl && !hubBroken) {
+    return (
+      <img
+        src={hubUrl}
+        alt=""
+        data-pdf-thumb={hubReady ? fileId : undefined}
+        className={`w-full h-full object-cover ${className}`}
+        loading="lazy"
+        onLoad={() => setHubReady(true)}
+        onError={() => setHubBroken(true)}
+      />
+    );
+  }
+
   // Google Drive thumbnail URLs 403 in-app; only use Hub-authenticated URLs.
   const usableDriveThumb = driveThumbUrl && !/drive\.google\.com\/thumbnail/i.test(driveThumbUrl);
   if (!failed && usableDriveThumb && !driveBroken) {
@@ -114,9 +188,9 @@ export default function PdfThumb({
     );
   }
 
-  if (!failed && !src) {
+  if (!failed) {
     return (
-      <div className={well} data-pdf-thumb-loading={fileId}>
+      <div ref={wellRef} className={well} data-pdf-thumb-loading={fileId}>
         <SpinnerGap
           size={22}
           className={variant === 'paper' ? 'animate-spin text-[hsl(0_65%_48%/0.7)]' : 'animate-spin text-red-300/80'}

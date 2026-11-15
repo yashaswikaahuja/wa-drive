@@ -138,6 +138,13 @@ function authThumbUrl(fileUrl?: string, fileId?: string) {
   const driveId = driveIdFromUrl(fileUrl) || fileId || '';
   if (!driveId) return undefined;
   const token = useAuthStore.getState().accessToken || '';
+  return `${API_URL}/drive/thumb/${driveId}?token=${encodeURIComponent(token)}`;
+}
+
+function authDownloadUrl(fileUrl?: string, fileId?: string) {
+  const driveId = driveIdFromUrl(fileUrl) || fileId || '';
+  if (!driveId) return undefined;
+  const token = useAuthStore.getState().accessToken || '';
   return `${API_URL}/drive/download/${driveId}?token=${encodeURIComponent(token)}`;
 }
 
@@ -149,9 +156,10 @@ const KindGlyph = ({ kind, size = 28 }: { kind: string; size?: number }) => {
   return <FileIcon size={size} weight="fill" style={{ color: 'hsl(var(--pt-muted))' }} />;
 };
 
-const LazyThumbnail = memo(({ src, ext, kind, label, fileId }: { src?: string; ext: string; kind: string; label?: string; fileId?: string }) => {
+const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId }: { src?: string; fullSrc?: string; ext: string; kind: string; label?: string; fileId?: string }) => {
   const [visible, setVisible] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [useFull, setUseFull] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ref.current || visible) return;
@@ -164,8 +172,9 @@ const LazyThumbnail = memo(({ src, ext, kind, label, fileId }: { src?: string; e
   const isImage = kind === 'image';
   const isVideo = kind === 'video';
   const isPdf = kind === 'pdf';
-  const showPdf = isPdf && !!fileId;
-  const showImg = visible && src && (isImage || isVideo) && !imgError;
+  const showPdf = visible && isPdf && !!fileId;
+  const imgSrc = useFull ? (fullSrc || src) : src;
+  const showImg = visible && imgSrc && (isImage || isVideo) && !imgError;
   return (
     <div
       ref={ref}
@@ -179,7 +188,16 @@ const LazyThumbnail = memo(({ src, ext, kind, label, fileId }: { src?: string; e
       {showPdf ? (
         <PdfThumb fileId={fileId!} variant="paper" />
       ) : showImg ? (
-        <img src={src} className="w-full h-full object-cover" loading="lazy" alt={label || ''} onError={() => setImgError(true)} />
+        <img
+          src={imgSrc}
+          className="w-full h-full object-cover"
+          loading="lazy"
+          alt={label || ''}
+          onError={() => {
+            if (!useFull && fullSrc && fullSrc !== src) setUseFull(true);
+            else setImgError(true);
+          }}
+        />
       ) : (
         <div className="flex flex-col items-center justify-center gap-1.5 px-2">
           <KindGlyph kind={kind} size={30} />
@@ -236,7 +254,10 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
   const cleanName = displayName(msg.fileName || '');
   const driveId = msg.driveFileId || driveIdFromUrl(msg.fileUrl) || msg.id;
   const thumbUrl = kind === 'image' || kind === 'video'
-    ? (authThumbUrl(msg.fileUrl, msg.id) || msg.fileUrl)
+    ? (authThumbUrl(msg.fileUrl, driveId) || msg.fileUrl)
+    : undefined;
+  const fullSrc = kind === 'image' || kind === 'video'
+    ? authDownloadUrl(msg.fileUrl, driveId)
     : undefined;
   const showCheck = selectUiActive || selected;
   const ID_TAGS = ['Aadhaar','PAN','Passport','Voter ID','Driving License','Ration Card','Ayushman','10th Marksheet','12th Marksheet','Graduation','Post-Grad','Admit Card','Certificate','Bank'];
@@ -386,7 +407,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
             className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] select-none"
             title="Open · double-click or long-press to select"
           >
-            <LazyThumbnail src={thumbUrl} ext={ext} kind={kind} label={primaryTitle} fileId={kind === 'pdf' ? driveId : undefined} />
+            <LazyThumbnail src={thumbUrl} fullSrc={fullSrc} ext={ext} kind={kind} label={primaryTitle} fileId={driveId} />
           </button>
           {showCheck && (
             <button
@@ -1234,7 +1255,7 @@ export default function WhatsApp() {
         kind,
         thumbUrl:
           kind === 'image'
-            ? `${API_URL}/drive/download/${driveId}?token=${encodeURIComponent(token)}`
+            ? `${API_URL}/drive/thumb/${driveId}?token=${encodeURIComponent(token)}`
             : undefined,
       };
     });

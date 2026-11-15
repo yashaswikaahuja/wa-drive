@@ -116,7 +116,13 @@ function FileGlyph({ f, size = 36 }: { f: DriveFile; size?: number }) {
   return <FileIcon size={size} weight="fill" style={{ color: 'hsl(var(--pt-muted))' }} />;
 }
 
-/** Authenticated thumbnail — Google Drive thumbnail URLs often fail in-app. */
+/** Authenticated tile thumbnail — Drive's small JPEG, not the full file. */
+function authThumbUrl(fileId: string) {
+  const token = useAuthStore.getState().accessToken || '';
+  return `${API_URL}/drive/thumb/${fileId}?token=${encodeURIComponent(token)}`;
+}
+
+/** Full-file download URL — open / print / fallback if the thumb proxy is down. */
 function authFileUrl(fileId: string) {
   const token = useAuthStore.getState().accessToken || '';
   return `${API_URL}/drive/download/${fileId}?token=${encodeURIComponent(token)}`;
@@ -127,11 +133,13 @@ function driveIdOf(f: DriveFile) {
 }
 
 function Thumb({ f }: { f: DriveFile }) {
+  const [useFull, setUseFull] = useState(false);
   const [broken, setBroken] = useState(false);
+  const id = driveIdOf(f);
   if (isPdf(f)) {
     return (
       <PdfThumb
-        fileId={driveIdOf(f)}
+        fileId={id}
         driveThumbUrl={f.fileUrl}
       />
     );
@@ -139,11 +147,14 @@ function Thumb({ f }: { f: DriveFile }) {
   if (isImage(f) && !broken) {
     return (
       <img
-        src={authFileUrl(driveIdOf(f))}
+        src={useFull ? authFileUrl(id) : authThumbUrl(id)}
         alt=""
         className="w-full h-full object-cover"
         loading="lazy"
-        onError={() => setBroken(true)}
+        onError={() => {
+          if (!useFull) setUseFull(true);
+          else setBroken(true);
+        }}
       />
     );
   }
@@ -604,10 +615,10 @@ export default function FileManager() {
       visibleFiles.map((f) => ({
         id: f.id,
         fileName: f.fileName,
-        thumbUrl: isImage(f) ? authFileUrl(driveIdOf(f)) : undefined,
+        thumbUrl: isImage(f) ? authThumbUrl(driveIdOf(f)) : undefined,
         kind: isPdf(f) ? 'pdf' : isImage(f) ? 'image' : 'other',
       })),
-    // authFileUrl reads token from store; files identity is enough for strip
+    // authThumbUrl reads token from store; files identity is enough for strip
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [visibleFiles],
   );
