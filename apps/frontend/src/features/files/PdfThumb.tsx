@@ -1,27 +1,67 @@
 /**
  * Renders page-1 of a PDF as a thumbnail via pdf.js (lazy).
+ * Uses the Hub download proxy (Bearer) and a same-origin pdf.js worker —
+ * Google Drive thumbnail URLs and the jsDelivr worker both fail in the cafe Hub.
  */
 import { useEffect, useState } from 'react';
 import { FilePdf, SpinnerGap } from '@phosphor-icons/react';
-import { API_URL } from '../../shared/api';
-import { useAuthStore } from '../auth/store';
+import api from '../../shared/api';
+import { getCachedBlob } from '../../shared/fileCache';
+import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 const thumbCache = new Map<string, string>();
 
-function authUrl(fileId: string) {
-  const token = useAuthStore.getState().accessToken || '';
-  return `${API_URL}/drive/download/${fileId}?token=${encodeURIComponent(token)}`;
+function sniffPdf(bytes: Uint8Array) {
+  return bytes.length >= 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+}
+
+async function rasterPdfPage(fileId: string): Promise<string> {
+  const pdfjs = await import('pdfjs-dist');
+  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerSrc;
+
+  const blob = await getCachedBlob(fileId, async () => {
+    const res = await api.get(`/drive/download/${fileId}`, {
+      responseType: 'blob',
+      skipErrorToast: true,
+    } as any);
+    return new Blob([res.data], { type: String(res.headers['content-type'] ?? 'application/pdf') });
+  });
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  if (!sniffPdf(bytes)) throw new Error('not_pdf');
+
+  const pdf = await pdfjs.getDocument({
+    data: bytes,
+    isEvalSupported: false,
+    useSystemFonts: true,
+    verbosity: 0,
+  }).promise;
+  try {
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 0.45 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no_canvas');
+    await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
+    return canvas.toDataURL('image/jpeg', 0.72);
+  } finally {
+    try { await pdf.destroy(); } catch { /* stay */ }
+  }
 }
 
 export default function PdfThumb({
   fileId,
   driveThumbUrl,
   className = '',
+  variant = 'dark',
 }: {
   fileId: string;
   /** Optional Drive thumbnail fallback while pdf.js loads */
   driveThumbUrl?: string;
   className?: string;
+  /** Paper tiles (Documents) vs dark wells (File Manager). */
+  variant?: 'paper' | 'dark';
 }) {
   const [src, setSrc] = useState<string | null>(() => thumbCache.get(fileId) || null);
   const [failed, setFailed] = useState(false);
@@ -35,25 +75,7 @@ export default function PdfThumb({
     let cancelled = false;
     (async () => {
       try {
-        const pdfjs = await import('pdfjs-dist');
-        // CDN worker avoids Vite bundling quirks across pdfjs versions
-        pdfjs.GlobalWorkerOptions.workerSrc =
-          `https://cdn.jsdelivr.net/npm/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
-
-        const buf = await fetch(authUrl(fileId)).then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.arrayBuffer();
-        });
-        const pdf = await pdfjs.getDocument({ data: buf }).promise;
-        const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 0.45 });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('no canvas');
-        await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        const dataUrl = await rasterPdfPage(fileId);
         thumbCache.set(fileId, dataUrl);
         if (!cancelled) setSrc(dataUrl);
       } catch {
@@ -63,12 +85,25 @@ export default function PdfThumb({
     return () => { cancelled = true; };
   }, [fileId]);
 
+  const well =
+    variant === 'paper'
+      ? 'w-full h-full flex items-center justify-center bg-[hsl(var(--pt-secondary))]'
+      : 'w-full h-full flex items-center justify-center bg-[#2a1515]';
+
   if (src) {
-    return <img src={src} alt="" className={`w-full h-full object-cover ${className}`} />;
+    return (
+      <img
+        src={src}
+        alt=""
+        data-pdf-thumb={fileId}
+        className={`w-full h-full object-cover ${className}`}
+      />
+    );
   }
 
-  // While rendering, try Drive thumbnail if available
-  if (!failed && driveThumbUrl && !driveBroken) {
+  // Google Drive thumbnail URLs 403 in-app; only use Hub-authenticated URLs.
+  const usableDriveThumb = driveThumbUrl && !/drive\.google\.com\/thumbnail/i.test(driveThumbUrl);
+  if (!failed && usableDriveThumb && !driveBroken) {
     return (
       <img
         src={driveThumbUrl}
@@ -81,15 +116,18 @@ export default function PdfThumb({
 
   if (!failed && !src) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-[#2a1515]">
-        <SpinnerGap size={22} className="animate-spin text-red-300/80" />
+      <div className={well} data-pdf-thumb-loading={fileId}>
+        <SpinnerGap
+          size={22}
+          className={variant === 'paper' ? 'animate-spin text-[hsl(0_65%_48%/0.7)]' : 'animate-spin text-red-300/80'}
+        />
       </div>
     );
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center bg-[#2a1515]">
-      <FilePdf size={36} className="text-red-400" weight="fill" />
+    <div className={well}>
+      <FilePdf size={36} className={variant === 'paper' ? 'text-[hsl(0_65%_48%)]' : 'text-red-400'} weight="fill" />
     </div>
   );
 }
