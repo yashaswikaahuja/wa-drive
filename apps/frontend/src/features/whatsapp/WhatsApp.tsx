@@ -18,6 +18,7 @@ import {
   type MediaViewerStripItem,
 } from '@cybercontrol/media-viewer';
 import { useAuthStore } from '../auth/store';
+import PdfThumb from '../files/PdfThumb';
 import {
   Printer, Camera, WhatsappLogo, Eye, Tag, DownloadSimple, Trash, UserCircle,
   PaperPlaneTilt, AddressBook, CheckSquare, ArrowClockwise, FilePdf, Image as ImageIcon,
@@ -73,7 +74,7 @@ async function resolveDocPrintPath(
 
 interface Message {
   id: string; phone: string; name: string; fileName?: string; text?: string;
-  fileUrl?: string; timestamp: string; type?: string; dpUrl?: string; tag?: string;
+  fileUrl?: string; timestamp: string; type?: string; mimeType?: string; driveFileId?: string; dpUrl?: string; tag?: string;
   needsType?: boolean;
 }
 
@@ -115,11 +116,12 @@ function docCategory(fileName: string): { category: string; color: string } | nu
   return null;
 }
 
-function docTitle(fileName: string): { title: string; badge: string; kind: 'image' | 'video' | 'pdf' | 'audio' | 'file' } {
+function docTitle(fileName: string, mimeType?: string): { title: string; badge: string; kind: 'image' | 'video' | 'pdf' | 'audio' | 'file' } {
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  if (['jpg','jpeg','png','gif','webp','bmp'].includes(ext)) return { title: 'Photo', badge: 'IMG', kind: 'image' };
-  if (['mp4','3gp','mov','avi','webm'].includes(ext)) return { title: 'Video', badge: 'VID', kind: 'video' };
-  if (ext === 'pdf') return { title: 'PDF', badge: 'PDF', kind: 'pdf' };
+  const mime = (mimeType || '').toLowerCase();
+  if (['jpg','jpeg','png','gif','webp','bmp'].includes(ext) || mime.startsWith('image/')) return { title: 'Photo', badge: 'IMG', kind: 'image' };
+  if (['mp4','3gp','mov','avi','webm'].includes(ext) || mime.startsWith('video/')) return { title: 'Video', badge: 'VID', kind: 'video' };
+  if (ext === 'pdf' || mime.includes('pdf')) return { title: 'PDF', badge: 'PDF', kind: 'pdf' };
   if (['mp3','ogg','wav','aac','opus'].includes(ext)) return { title: 'Audio', badge: 'AUD', kind: 'audio' };
   return { title: 'Document', badge: ext.toUpperCase() || 'FILE', kind: 'file' };
 }
@@ -147,7 +149,7 @@ const KindGlyph = ({ kind, size = 28 }: { kind: string; size?: number }) => {
   return <FileIcon size={size} weight="fill" style={{ color: 'hsl(var(--pt-muted))' }} />;
 };
 
-const LazyThumbnail = memo(({ src, ext, kind, label }: { src?: string; ext: string; kind: string; label?: string }) => {
+const LazyThumbnail = memo(({ src, ext, kind, label, fileId }: { src?: string; ext: string; kind: string; label?: string; fileId?: string }) => {
   const [visible, setVisible] = useState(false);
   const [imgError, setImgError] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -161,6 +163,8 @@ const LazyThumbnail = memo(({ src, ext, kind, label }: { src?: string; ext: stri
   }, [visible]);
   const isImage = kind === 'image';
   const isVideo = kind === 'video';
+  const isPdf = kind === 'pdf';
+  const showPdf = isPdf && !!fileId;
   const showImg = visible && src && (isImage || isVideo) && !imgError;
   return (
     <div
@@ -172,7 +176,9 @@ const LazyThumbnail = memo(({ src, ext, kind, label }: { src?: string; ext: stri
         boxShadow: 'inset 0 1px 0 hsl(var(--ink) / 0.03)',
       }}
     >
-      {showImg ? (
+      {showPdf ? (
+        <PdfThumb fileId={fileId!} variant="paper" />
+      ) : showImg ? (
         <img src={src} className="w-full h-full object-cover" loading="lazy" alt={label || ''} onError={() => setImgError(true)} />
       ) : (
         <div className="flex flex-col items-center justify-center gap-1.5 px-2">
@@ -226,9 +232,9 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
   const longPressFired = useRef(false);
   const openClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ext = msg.fileName?.split('.').pop()?.toLowerCase() || '';
-  const { title, kind } = docTitle(msg.fileName || '');
+  const { title, kind } = docTitle(msg.fileName || '', msg.mimeType || msg.type);
   const cleanName = displayName(msg.fileName || '');
-  const driveId = driveIdFromUrl(msg.fileUrl) || msg.id;
+  const driveId = msg.driveFileId || driveIdFromUrl(msg.fileUrl) || msg.id;
   const thumbUrl = kind === 'image' || kind === 'video'
     ? (authThumbUrl(msg.fileUrl, msg.id) || msg.fileUrl)
     : undefined;
@@ -380,7 +386,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
             className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] select-none"
             title="Open · double-click or long-press to select"
           >
-            <LazyThumbnail src={thumbUrl} ext={ext} kind={kind} label={primaryTitle} />
+            <LazyThumbnail src={thumbUrl} ext={ext} kind={kind} label={primaryTitle} fileId={kind === 'pdf' ? driveId : undefined} />
           </button>
           {showCheck && (
             <button
@@ -640,7 +646,8 @@ export default function WhatsApp() {
     api.get('/drive/files/ws', { params: { source: 'whatsapp' } }).then(r => {
       const msgs: Message[] = r.data.map((f: any) => ({
         id: f.id, phone: f.customerId || 'unknown', name: f.customerName || f.customerId || 'Unknown',
-        fileName: f.fileName, fileUrl: f.fileUrl, timestamp: f.timestamp, dpUrl: f.dpUrl, tag: f.tag
+        fileName: f.fileName, fileUrl: f.fileUrl, timestamp: f.timestamp, dpUrl: f.dpUrl, tag: f.tag,
+        mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId,
       }));
       localStorage.setItem(`cc-drive-files:${useAuthStore.getState().user?.workspaceId || ''}`, JSON.stringify(msgs));
       groupMessages(msgs);
@@ -731,7 +738,8 @@ export default function WhatsApp() {
       const phone = file.phoneNumber || file.customerId || 'unknown';
       const name = file.customerName || file.phoneNumber || 'Unknown';
       addMessage({ id: file.id || Date.now().toString(), phone, name, fileName: file.fileName,
-        fileUrl: file.fileUrl, timestamp: file.timestamp || new Date().toISOString(), dpUrl: file.dpUrl || file.profilePicUrl });
+        fileUrl: file.fileUrl, timestamp: file.timestamp || new Date().toISOString(), dpUrl: file.dpUrl || file.profilePicUrl,
+        mimeType: file.mimeType || file.mimetype, driveFileId: file.driveFileId });
       // Browser notification
       if (Notification.permission === 'granted') {
         new Notification(`📄 ${name}`, { body: file.fileName || 'New document received', icon: '/favicon.ico' });
@@ -820,6 +828,7 @@ export default function WhatsApp() {
         const msgs: Message[] = fr.data.map((f: any) => ({
           id: f.id, phone: f.customerId || 'unknown', name: f.customerName || f.customerId || 'Unknown',
           fileName: f.fileName, fileUrl: f.fileUrl, timestamp: f.timestamp, dpUrl: f.dpUrl, tag: f.tag,
+          mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId,
         }));
         if (msgs.length > 0) {
           localStorage.setItem(`cc-drive-files:${useAuthStore.getState().user?.workspaceId || ''}`, JSON.stringify(msgs));
