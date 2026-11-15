@@ -22,8 +22,15 @@ import { cloneCanvas, makeId } from './documentPrintLayout';
 import { savePdfToDrive } from './pdfDriveIo';
 import CleanupModal from './CleanupModal';
 
-const ACCENT = '#2563eb';
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563eb]';
+/** Hub tokens so light paper and Settings dark mode both apply. */
+const ACCENT = 'hsl(var(--marigold))';
+const ACCENT_INK = 'hsl(var(--marigold-deep))';
+const ACCENT_SOFT = 'hsl(var(--marigold) / 0.16)';
+const SURFACE = 'hsl(var(--pt-card))';
+const STAGE = 'hsl(var(--pt-secondary))';
+const WELL = 'hsl(var(--pt-secondary))';
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))]';
+const PRIMARY = { background: 'var(--gradient-marigold)', color: '#fff' } as const;
 const MAX_EDGE = 1400;
 const ZOOMS = [50, 75, 100, 125, 150, 200];
 
@@ -231,7 +238,7 @@ function CropOverlay({ quad, onChange }: { quad: Pt[]; onChange: (next: Pt[]) =>
       <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none">
         <polygon
           points={quad.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')}
-          fill="rgba(37,99,235,0.06)"
+          fill="hsl(var(--marigold) / 0.18)"
           stroke={ACCENT}
           strokeWidth="0.8"
         />
@@ -539,14 +546,14 @@ export default function PdfWorkspace() {
   return (
     <div
       className={`flex flex-col h-full min-h-0 w-full max-w-full ${narrow ? 'overflow-y-auto overflow-x-hidden' : 'overflow-hidden'}`}
-      style={{ background: '#fff', color: 'hsl(var(--ink))' }}
+      style={{ background: 'hsl(var(--paper))', color: 'hsl(var(--ink))' }}
       data-pdf-workspace="1"
     >
       <header className="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b shrink-0" style={{ borderColor: 'hsl(var(--pt-border))' }}>
         <Link to={`/app/photos${suffix}`} aria-label="Photos" className={`grid place-items-center w-9 h-9 rounded-lg shrink-0 ${FOCUS}`} style={{ color: 'hsl(var(--pt-muted))' }}>
           <ArrowLeft size={18} />
         </Link>
-        <span className="grid place-items-center w-10 h-10 rounded-lg text-white shrink-0" style={{ background: '#e11d48' }} aria-hidden>
+        <span className="grid place-items-center w-10 h-10 rounded-lg text-white shrink-0" style={PRIMARY} aria-hidden>
           <FilePdf size={22} weight="fill" />
         </span>
         <div className="min-w-0 mr-auto">
@@ -562,23 +569,23 @@ export default function PdfWorkspace() {
           <button type="button" onClick={() => fileRef.current?.click()} className={`btn-secondary text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 ${FOCUS}`}>
             <UploadSimple size={15} /> Upload Files
           </button>
-          <button type="button" onClick={() => camRef.current?.click()} className={`text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg text-white ${FOCUS}`} style={{ background: ACCENT }}>
+          <button type="button" onClick={() => camRef.current?.click()} className={`text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg font-semibold ${FOCUS}`} style={PRIMARY}>
             <Camera size={15} weight="fill" /> Scan with Camera
           </button>
           <button type="button" onClick={latestWhatsApp} className={`text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg border ${FOCUS}`} style={{ borderColor: 'hsl(var(--whatsapp))', color: 'hsl(var(--whatsapp))' }}>
             <WhatsappLogo size={15} weight="fill" /> Latest from WhatsApp
           </button>
-          <button type="button" onClick={doSave} className={`text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg text-white ${FOCUS}`} style={{ background: ACCENT }}>
+          <button type="button" onClick={doSave} className={`text-xs px-2.5 py-1.5 inline-flex items-center gap-1.5 rounded-lg font-semibold ${FOCUS}`} style={PRIMARY}>
             <FloppyDisk size={15} weight="fill" /> Save to Drive
           </button>
         </div>
       </header>
 
       <div className="flex items-center gap-1 px-2 py-1.5 border-b shrink-0 overflow-x-auto" style={{ borderColor: 'hsl(var(--pt-border))' }} data-pdf-modes="1">
-        <button type="button" className={modeCls(desk === 'edit')} style={{ background: desk === 'edit' ? '#eff6ff' : 'transparent', color: desk === 'edit' ? ACCENT : 'hsl(var(--pt-muted))' }} onClick={() => setDesk('edit')}>
+        <button type="button" className={modeCls(desk === 'edit')} style={{ background: desk === 'edit' ? ACCENT_SOFT : 'transparent', color: desk === 'edit' ? ACCENT_INK : 'hsl(var(--pt-muted))' }} onClick={() => setDesk('edit')}>
           Edit
         </button>
-        <button type="button" className={modeCls(desk === 'scan')} style={{ background: desk === 'scan' ? '#eff6ff' : 'transparent', color: desk === 'scan' ? ACCENT : 'hsl(var(--pt-muted))' }} onClick={goScan}>
+        <button type="button" className={modeCls(desk === 'scan')} style={{ background: desk === 'scan' ? ACCENT_SOFT : 'transparent', color: desk === 'scan' ? ACCENT_INK : 'hsl(var(--pt-muted))' }} onClick={goScan}>
           <Camera size={14} /> Scan
         </button>
         <Link to={`/app/photos/pdf/merge${suffix}`} data-pdf-tool-card="merge" className={modeCls(false)} style={{ color: 'hsl(var(--pt-muted))' }}>Merge</Link>
@@ -591,7 +598,7 @@ export default function PdfWorkspace() {
             More <CaretDown size={12} />
           </button>
           {moreOpen && (
-            <div className="absolute right-0 top-full z-30 mt-1 min-w-[10rem] rounded-lg border bg-white p-1 shadow-lg" style={{ borderColor: 'hsl(var(--pt-border))' }}>
+            <div className="absolute right-0 top-full z-30 mt-1 min-w-[10rem] rounded-lg border p-1 shadow-lg" style={{ borderColor: 'hsl(var(--pt-border))', background: SURFACE, boxShadow: 'var(--shadow-lift)' }}>
               <Link to={`/app/photos/pdf/organize${suffix}`} data-pdf-tool-card="organize" className={`block rounded-md px-2.5 py-2 text-xs ${FOCUS}`} onClick={() => setMoreOpen(false)}>
                 Organize PDF
               </Link>
@@ -629,10 +636,10 @@ export default function PdfWorkspace() {
                 type="button"
                 data-pdf-page={i}
                 onClick={() => setActive(i)}
-                className={`relative rounded-lg border-2 bg-white overflow-hidden text-left ${FOCUS} ${narrow ? 'w-16 shrink-0' : ''}`}
-                style={{ borderColor: i === active ? ACCENT : 'hsl(var(--pt-border))' }}
+                className={`relative rounded-lg border-2 overflow-hidden text-left ${FOCUS} ${narrow ? 'w-16 shrink-0' : ''}`}
+                style={{ borderColor: i === active ? ACCENT : 'hsl(var(--pt-border))', background: SURFACE }}
               >
-                <img src={p.preview} alt="" className="w-full h-14 object-contain bg-[#f8fafc]" style={i === active ? toneStyle : undefined} />
+                <img src={p.preview} alt="" className="w-full h-14 object-contain" style={{ ...(i === active ? toneStyle : {}), background: WELL }} />
                 <span className="absolute bottom-0.5 right-1 text-[10px] font-medium">{i + 1}</span>
               </button>
             ))}
@@ -642,11 +649,11 @@ export default function PdfWorkspace() {
           </button>
         </aside>
 
-        <main className={narrow ? 'min-h-[420px] flex flex-col' : 'flex-1 min-w-0 min-h-0 flex flex-col'} style={{ background: '#eef2f6' }}>
-          <div className="flex items-center gap-1 px-2 py-1.5 overflow-x-auto shrink-0" style={{ background: '#fff', borderBottom: '1px solid hsl(var(--pt-border))' }}>
+        <main className={narrow ? 'min-h-[420px] flex flex-col' : 'flex-1 min-w-0 min-h-0 flex flex-col'} style={{ background: STAGE }}>
+          <div className="flex items-center gap-1 px-2 py-1.5 overflow-x-auto shrink-0" style={{ background: SURFACE, borderBottom: '1px solid hsl(var(--pt-border))' }}>
             <IconBtn label="Zoom out" onClick={() => setZoom((z) => Math.max(50, z - 25))}><MagnifyingGlassMinus size={16} /></IconBtn>
             <IconBtn label="Zoom in" onClick={() => setZoom((z) => Math.min(200, z + 25))}><MagnifyingGlassPlus size={16} /></IconBtn>
-            <select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className={`text-xs rounded-md border px-1.5 py-1 ${FOCUS}`} style={{ borderColor: 'hsl(var(--pt-border))' }}>
+            <select aria-label="Zoom" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className={`text-xs rounded-md border px-1.5 py-1 ${FOCUS}`} style={{ borderColor: 'hsl(var(--pt-border))', background: SURFACE, color: 'hsl(var(--ink))' }}>
               {ZOOMS.map((z) => <option key={z} value={z}>{z}%</option>)}
             </select>
             <IconBtn label="Move the page" on={ !cropOn } onClick={() => setCropOn(false)}><Hand size={16} /></IconBtn>
@@ -660,7 +667,7 @@ export default function PdfWorkspace() {
             <div className="relative">
               <IconBtn label="More page actions" on={toolMenu} onClick={() => setToolMenu((v) => !v)}><CaretDown size={14} /></IconBtn>
               {toolMenu && (
-                <div className="absolute right-0 top-full z-30 mt-1 min-w-[9rem] rounded-lg border bg-white p-1 shadow-lg" style={{ borderColor: 'hsl(var(--pt-border))' }}>
+                <div className="absolute right-0 top-full z-30 mt-1 min-w-[9rem] rounded-lg border p-1" style={{ borderColor: 'hsl(var(--pt-border))', background: SURFACE, boxShadow: 'var(--shadow-lift)' }}>
                   <MenuBtn onClick={() => { flip(); setToolMenu(false); }}>Flip</MenuBtn>
                   <MenuBtn onClick={() => { duplicate(); setToolMenu(false); }}>Duplicate</MenuBtn>
                   <MenuBtn onClick={() => { applyCrop(); setToolMenu(false); }}>Apply crop</MenuBtn>
@@ -668,7 +675,7 @@ export default function PdfWorkspace() {
               )}
             </div>
             {cropOn && page && (
-              <button type="button" onClick={applyCrop} className={`ml-auto text-xs px-2.5 py-1.5 rounded-lg text-white shrink-0 ${FOCUS}`} style={{ background: ACCENT }}>
+              <button type="button" onClick={applyCrop} className={`ml-auto text-xs px-2.5 py-1.5 rounded-lg font-semibold shrink-0 ${FOCUS}`} style={PRIMARY}>
                 Apply crop
               </button>
             )}
@@ -691,7 +698,7 @@ export default function PdfWorkspace() {
             )}
           </div>
 
-          <div className="flex gap-2 px-3 py-2 overflow-x-auto shrink-0" style={{ background: '#fff', borderTop: '1px solid hsl(var(--pt-border))' }}>
+          <div className="flex gap-2 px-3 py-2 overflow-x-auto shrink-0" style={{ background: SURFACE, borderTop: '1px solid hsl(var(--pt-border))' }}>
             {DOC_SCAN_FILTERS.map((f) => {
               const on = page?.filter === f.id;
               return (
@@ -701,19 +708,19 @@ export default function PdfWorkspace() {
                   disabled={!page}
                   onClick={() => setFilter(f.id)}
                   className={`shrink-0 w-[72px] rounded-lg border p-1 text-center disabled:opacity-40 ${FOCUS}`}
-                  style={{ borderColor: on ? ACCENT : 'hsl(var(--pt-border))', background: on ? '#eff6ff' : '#fff' }}
+                  style={{ borderColor: on ? ACCENT : 'hsl(var(--pt-border))', background: on ? ACCENT_SOFT : SURFACE }}
                 >
-                  <span className="block h-10 rounded bg-[#f8fafc] overflow-hidden mb-1">
+                  <span className="block h-10 rounded overflow-hidden mb-1" style={{ background: WELL }}>
                     {presets[f.id] && <img src={presets[f.id]} alt="" className="w-full h-full object-cover" />}
                   </span>
-                  <span className="block text-[10px] leading-tight" style={{ color: on ? ACCENT : 'hsl(var(--ink))' }}>{f.label}</span>
+                  <span className="block text-[10px] leading-tight" style={{ color: on ? ACCENT_INK : 'hsl(var(--ink))' }}>{f.label}</span>
                 </button>
               );
             })}
           </div>
         </main>
 
-        <aside className={narrow ? 'border-t' : 'w-[300px] shrink-0 border-l overflow-y-auto'} style={{ borderColor: 'hsl(var(--pt-border))', background: '#fff' }}>
+        <aside className={narrow ? 'border-t' : 'w-[300px] shrink-0 border-l overflow-y-auto'} style={{ borderColor: 'hsl(var(--pt-border))', background: SURFACE }}>
           <div className="flex border-b" style={{ borderColor: 'hsl(var(--pt-border))' }} role="tablist">
             {([
               ['enhance', 'Enhance'],
@@ -727,7 +734,7 @@ export default function PdfWorkspace() {
                 role="tab"
                 aria-selected={panel === id}
                 className={`flex-1 py-2.5 text-[11px] font-medium border-b-2 ${FOCUS}`}
-                style={{ borderColor: panel === id ? ACCENT : 'transparent', color: panel === id ? ACCENT : 'hsl(var(--pt-muted))' }}
+                style={{ borderColor: panel === id ? ACCENT : 'transparent', color: panel === id ? ACCENT_INK : 'hsl(var(--pt-muted))' }}
                 onClick={() => setPanel(id)}
               >
                 {label}
@@ -751,10 +758,10 @@ export default function PdfWorkspace() {
                         className={`rounded-md border p-0.5 disabled:opacity-40 ${FOCUS}`}
                         style={{ borderColor: on ? ACCENT : 'hsl(var(--pt-border))' }}
                       >
-                        <span className="block h-9 rounded-sm overflow-hidden bg-[#f8fafc]">
+                        <span className="block h-9 rounded-sm overflow-hidden" style={{ background: WELL }}>
                           {presets[f.id] && <img src={presets[f.id]} alt="" className="w-full h-full object-cover" />}
                         </span>
-                        <span className="block text-[9px] leading-tight py-0.5 text-center" style={{ color: on ? ACCENT : 'hsl(var(--ink))' }}>{f.label}</span>
+                        <span className="block text-[9px] leading-tight py-0.5 text-center" style={{ color: on ? ACCENT_INK : 'hsl(var(--ink))' }}>{f.label}</span>
                       </button>
                     );
                   })}
@@ -768,7 +775,7 @@ export default function PdfWorkspace() {
                     aria-label="Auto-detect document edges"
                     onClick={() => setAutoEdges((v) => !v)}
                     className="w-10 h-6 rounded-full relative shrink-0"
-                    style={{ background: autoEdges ? ACCENT : '#cbd5e1' }}
+                    style={{ background: autoEdges ? ACCENT : 'hsl(var(--ink) / 0.22)' }}
                   >
                     <span className="absolute top-0.5 w-5 h-5 rounded-full bg-white" style={{ left: autoEdges ? '1.05rem' : '0.15rem' }} />
                   </button>
@@ -795,7 +802,7 @@ export default function PdfWorkspace() {
                 <button type="button" disabled={!page} onClick={() => setCleanupOpen(true)} className={`inline-flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border disabled:opacity-40 ${FOCUS}`} style={{ borderColor: 'hsl(var(--pt-border))' }}>
                   <Eraser size={14} /> Erase
                 </button>
-                <p className="mt-3 text-[11px] rounded-lg px-2.5 py-2" style={{ background: '#eff6ff', color: '#1e3a8a' }}>
+                <p className="mt-3 text-[11px] rounded-lg px-2.5 py-2" style={{ background: ACCENT_SOFT, color: 'hsl(var(--ink))' }}>
                   Auto lifts the paper toward white. Ink and a portrait stay as photographed.
                 </p>
               </div>
@@ -823,6 +830,7 @@ export default function PdfWorkspace() {
                     aria-label="Brightness"
                     onChange={(e) => patchActive((p) => ({ ...p, tone: { ...p.tone, brightness: Number(e.target.value) } }))}
                     className="w-full mt-1"
+                    style={{ accentColor: 'hsl(var(--marigold))' }}
                   />
                 </label>
                 <label className="text-xs">
@@ -835,6 +843,7 @@ export default function PdfWorkspace() {
                     aria-label="Contrast"
                     onChange={(e) => patchActive((p) => ({ ...p, tone: { ...p.tone, contrast: Number(e.target.value) } }))}
                     className="w-full mt-1"
+                    style={{ accentColor: 'hsl(var(--marigold))' }}
                   />
                 </label>
                 <button type="button" onClick={rotate} className={`text-xs py-2 rounded-lg border ${FOCUS}`} style={{ borderColor: 'hsl(var(--pt-border))' }}>Rotate</button>
@@ -891,7 +900,7 @@ export default function PdfWorkspace() {
             <button type="button" onClick={doDownload} data-pdf-download="1" className={`flex-1 text-xs py-2 rounded-lg border inline-flex items-center justify-center gap-1 ${FOCUS}`} style={{ borderColor: 'hsl(var(--pt-border))' }}>
               <DownloadSimple size={14} /> Download
             </button>
-            <button type="button" onClick={doSave} data-pdf-save="1" className={`flex-1 text-xs py-2 rounded-lg text-white inline-flex items-center justify-center gap-1 ${FOCUS}`} style={{ background: ACCENT }}>
+            <button type="button" onClick={doSave} data-pdf-save="1" className={`flex-1 text-xs py-2 rounded-lg font-semibold inline-flex items-center justify-center gap-1 ${FOCUS}`} style={PRIMARY}>
               <FloppyDisk size={14} weight="fill" /> Save
             </button>
           </div>
@@ -924,8 +933,8 @@ function ImportTile({ label, icon, onClick, ...rest }: { label: string; icon: Re
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-[11px] bg-white ${FOCUS}`}
-      style={{ borderColor: 'hsl(var(--pt-border))' }}
+      className={`flex flex-col items-center justify-center gap-1 rounded-xl border px-2 py-3 text-[11px] ${FOCUS}`}
+      style={{ borderColor: 'hsl(var(--pt-border))', background: SURFACE, color: 'hsl(var(--ink))' }}
       {...rest}
     >
       {icon}
@@ -943,7 +952,7 @@ function IconBtn({ label, on, disabled, onClick, children }: { label: string; on
       disabled={disabled}
       onClick={onClick}
       className={`grid place-items-center min-w-8 h-8 px-1.5 rounded-md disabled:opacity-40 ${FOCUS}`}
-      style={{ background: on ? '#eff6ff' : 'transparent', color: on ? ACCENT : 'hsl(var(--ink))' }}
+      style={{ background: on ? ACCENT_SOFT : 'transparent', color: on ? ACCENT_INK : 'hsl(var(--ink))' }}
     >
       {children}
     </button>
