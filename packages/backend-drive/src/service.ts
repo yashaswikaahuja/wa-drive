@@ -34,7 +34,9 @@ function driveClientFromTokens(wsId: string, accessToken?: string, refreshToken?
         await pool.query(`INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_access_token',$2,now()) ON CONFLICT(workspace_id,key) DO UPDATE SET value=$2,updated_at=now()`, [wsId, tokens.access_token]);
     } catch {}
   });
-  return google.drive({ version: 'v3', auth: wsAuth });
+  const drive: any = google.drive({ version: 'v3', auth: wsAuth });
+  drive._ccAuth = wsAuth;
+  return drive;
 }
 
 /** Drive client for one workspace. No shared token, no fallback. */
@@ -70,6 +72,63 @@ export async function downloadFileFromDrive(drive: any, fileId: string): Promise
     { responseType: 'arraybuffer' }
   );
   return Buffer.from(res.data as ArrayBuffer);
+}
+
+/** Drive thumbnailLink is typically `…=s220`. Bump the size token for Hub tiles. */
+export function sizedThumbnailLink(link: string, sizePx = 240): string {
+  if (!link) return link;
+  if (/=s\d+\b/.test(link)) return link.replace(/=s\d+\b/, `=s${sizePx}`);
+  if (/[?&]sz=/.test(link)) return link.replace(/([?&]sz=)[^&]+/, `$1s${sizePx}`);
+  const sep = link.includes('?') ? '&' : '?';
+  return `${link}${sep}sz=s${sizePx}`;
+}
+
+async function readImageBuffer(
+  url: string,
+  auth?: any,
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  if (auth?.request) {
+    try {
+      const resp = await auth.request({ url, responseType: 'arraybuffer' });
+      const contentType = String(
+        resp.headers?.['content-type'] || resp.headers?.['Content-Type'] || 'image/jpeg',
+      )
+        .split(';')[0]
+        .trim();
+      if (!contentType.startsWith('image/')) return null;
+      const buffer = Buffer.from(resp.data as ArrayBuffer);
+      if (buffer.length < 32) return null;
+      return { buffer, contentType };
+    } catch {
+      /* try an unauthenticated fetch — files are anyone-reader */
+    }
+  }
+  try {
+    const resp = await fetch(url, { redirect: 'follow' });
+    if (!resp.ok) return null;
+    const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+    if (!contentType.startsWith('image/')) return null;
+    const buffer = Buffer.from(await resp.arrayBuffer());
+    if (buffer.length < 32) return null;
+    return { buffer, contentType };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Small JPEG of page-1 / image preview from Drive's own thumbnail, not the full file.
+ * Returns null when Drive has not generated a thumbnail yet.
+ */
+export async function fetchDriveThumbnail(
+  drive: any,
+  fileId: string,
+  sizePx = 240,
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,hasThumbnail' });
+  const link = String(meta.data?.thumbnailLink || '').trim();
+  if (!link) return null;
+  return readImageBuffer(sizedThumbnailLink(link, sizePx), drive._ccAuth);
 }
 
 export async function uploadFileToDrive(drive: any, buffer: Buffer, fileName: string, mimetype: string, phone: string, senderName: string) {

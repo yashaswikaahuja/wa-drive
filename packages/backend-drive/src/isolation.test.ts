@@ -32,3 +32,21 @@ test('workspace Drive client has no shared-token fallback', () => {
   assert.doesNotMatch(fn, /claimLegacy/);
   assert.match(service, /export function getDrive\(\) \{\s*return null;/);
 });
+
+test('thumb proxy is workspace-owned and does not pull the full file', () => {
+  const thumb = sliceBetween(routes, "router.get('/thumb/:fileId'", 'export default router');
+  assert.match(thumb, /workspace_id = \$1/);
+  assert.match(thumb, /getDriveForWorkspace/);
+  assert.match(thumb, /fetchDriveThumbnail/);
+  assert.doesNotMatch(thumb, /getDrive\(/);
+  assert.doesNotMatch(thumb, /app_secrets/);
+  assert.doesNotMatch(thumb, /alt:\s*'media'/);
+});
+
+test('Drive thumbnail helper reads thumbnailLink not file media', () => {
+  const fn = sliceBetween(service, 'export async function fetchDriveThumbnail', 'export async function uploadFileToDrive');
+  assert.match(fn, /thumbnailLink/);
+  assert.doesNotMatch(fn, /alt:\s*'media'/);
+  assert.doesNotMatch(fn, /app_secrets/);
+  assert.doesNotMatch(fn, /getDrive\(/);
+});

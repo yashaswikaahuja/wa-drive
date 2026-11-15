@@ -2,8 +2,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { PDFDocument, rgb } from 'pdf-lib';
 
 /**
- * Documents (WhatsApp receive desk) should raster page-1 of a PDF
- * into the message tile — same PdfThumb path File Manager uses.
+ * Documents (WhatsApp receive desk) should show page-1 of a PDF
+ * in the message tile. Fast path is Hub `/drive/thumb` (JPEG).
+ * Raster via pdf.js is the fallback when Drive has no thumbnail.
  */
 
 const AUTH = {
@@ -16,6 +17,12 @@ const AUTH = {
   version: 0,
 };
 
+/** 1×1 JPEG — same fixture as media-viewer-pinch. */
+const TINY_JPEG = Buffer.from(
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIQAxAAAAGcP//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAQUCf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQMBAT8Bf//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQIBAT8Bf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hf//Z',
+  'base64',
+);
+
 async function makePdf(): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const page = doc.addPage([200, 280]);
@@ -24,7 +31,7 @@ async function makePdf(): Promise<Buffer> {
   return Buffer.from(await doc.save());
 }
 
-async function setup(page: Page, pdf: Buffer) {
+async function setup(page: Page, opts: { thumb?: Buffer; pdf?: Buffer }) {
   await page.addInitScript((auth) => {
     localStorage.setItem('cc-auth', JSON.stringify(auth));
     localStorage.setItem('cc-wa-connected', 'true');
@@ -59,17 +66,41 @@ async function setup(page: Page, pdf: Buffer) {
       });
       return;
     }
+    if (url.includes('/drive/thumb/')) {
+      if (opts.thumb) {
+        await route.fulfill({ status: 200, contentType: 'image/jpeg', body: opts.thumb });
+      } else {
+        await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"No thumbnail"}' });
+      }
+      return;
+    }
     if (url.includes('/drive/download/')) {
-      await route.fulfill({ status: 200, contentType: 'application/pdf', body: pdf });
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/pdf',
+        body: opts.pdf || Buffer.from([]),
+      });
       return;
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
 }
 
-test('Documents chat tile shows a raster PDF thumbnail', async ({ page }) => {
+test('Documents chat tile shows a Drive thumbnail JPEG', async ({ page }) => {
+  await setup(page, { thumb: TINY_JPEG });
+  await page.goto('/app/whatsapp', { waitUntil: 'domcontentloaded' });
+  await page.getByText('Shubham Kumar').first().click();
+  const thumb = page.locator('[data-pdf-thumb="pdf1"]');
+  await expect(thumb).toBeVisible({ timeout: 8000 });
+  const box = await thumb.boundingBox();
+  expect(box).toBeTruthy();
+  expect(box!.width).toBeGreaterThan(40);
+  expect(box!.height).toBeGreaterThan(40);
+});
+
+test('Documents chat tile rasters page-1 when Drive has no thumbnail', async ({ page }) => {
   const pdf = await makePdf();
-  await setup(page, pdf);
+  await setup(page, { pdf });
   await page.goto('/app/whatsapp', { waitUntil: 'domcontentloaded' });
   await page.getByText('Shubham Kumar').first().click();
   const thumb = page.locator('[data-pdf-thumb="pdf1"]');

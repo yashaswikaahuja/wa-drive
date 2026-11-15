@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware } from '@cybercontrol/backend-core';
-import { oauth2Client, getDriveForWorkspace } from './service.js';
+import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail } from './service.js';
 
 const router: ExpressRouter = Router();
 
@@ -110,6 +110,33 @@ router.get('/download/:fileId', (req: any, res, next) => {
     res.setHeader('Content-Disposition', `inline; filename="${metaRes.data.name || 'file'}"`);
     res.send(buffer);
   } catch (e: any) { res.status(e.code || 500).json({ error: 'Download failed: ' + e.message }); }
+});
+
+// Tile thumbnail — Drive's small JPEG (~s240), not the full file.
+router.get('/thumb/:fileId', (req: any, res, next) => {
+  if (!req.headers.authorization && req.query.token) req.headers.authorization = 'Bearer ' + req.query.token;
+  authMiddleware(req, res, next);
+}, async (req: any, res) => {
+  const { fileId } = req.params;
+  const owned = await pool.query(
+    `SELECT id, drive_file_id FROM drive_files
+     WHERE workspace_id = $1 AND (id::text = $2 OR drive_file_id = $2)
+     LIMIT 1`,
+    [req.user.workspaceId, fileId]
+  );
+  if (!owned.rows.length) return res.status(404).json({ error: 'File not found' });
+  const drive = await getDriveForWorkspace(req.user.workspaceId);
+  if (!drive) return res.status(401).json({ error: 'Drive not connected for this workspace' });
+  const googleId = owned.rows[0].drive_file_id || owned.rows[0].id;
+  try {
+    const thumb = await fetchDriveThumbnail(drive, googleId, 240);
+    if (!thumb) return res.status(404).json({ error: 'No thumbnail' });
+    res.setHeader('Content-Type', thumb.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(thumb.buffer);
+  } catch (e: any) {
+    res.status(e.code || 500).json({ error: 'Thumbnail failed: ' + e.message });
+  }
 });
 
 export default router;
