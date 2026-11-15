@@ -44,6 +44,7 @@ apps/backend/src/assets/*.js
 apps/extension/background.js
 apps/extension/content.js
 apps/extension/popup.js
+apps/extension/vendor/pdfjs/*.mjs
 apps/extension/knowledge-sync.js
 apps/extension/sw/auth-refresh.js
 apps/extension/sw/wss-bridge.js

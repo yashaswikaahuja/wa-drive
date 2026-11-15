@@ -82,6 +82,8 @@ assert('image/* rejects pdf', api.matchesAccept('image/*', 'application/pdf', 'a
 assert('.pdf allows pdf', api.matchesAccept('.pdf', 'application/pdf', 'doc.pdf'), true);
 assert('.jpg allows jpeg mime', api.matchesAccept('.jpg', 'image/jpeg', 'photo.jpg'), true);
 assert('exact mime', api.matchesAccept('application/pdf', 'application/pdf', 'x.pdf'), true);
+assert('image/jpg accept allows jpeg', api.matchesAccept('image/jpg', 'image/jpeg', 'a.jpg'), true);
+assert('star accept allows png', api.matchesAccept('*', 'image/png', 'a.png'), true);
 
 console.log('\nfindFileInput');
 const photo = fileInput('90837', { accept: 'image/*' });
@@ -98,6 +100,63 @@ assert('wrapper finds inner file input', api.findFileInput('#wrap', {
   querySelector(sel: string) { return sel === '#wrap' ? wrap : (sel === '#90837' ? photo : null); },
   querySelectorAll() { return [photo]; },
 }) === photo, true);
+
+const hidden = fileInput('hidden-file');
+const nativeOther = fileInput('native-file');
+const body: any = { tagName: 'BODY', parentElement: null };
+const chooseBtn: any = {
+  tagName: 'BUTTON',
+  id: 'choose-btn',
+  type: 'button',
+  parentElement: body,
+  previousElementSibling: hidden,
+  nextElementSibling: null,
+  querySelector() { return null; },
+};
+hidden.parentElement = body;
+hidden.previousElementSibling = null;
+hidden.nextElementSibling = chooseBtn;
+nativeOther.parentElement = body;
+nativeOther.previousElementSibling = null;
+nativeOther.nextElementSibling = null;
+const uploadBtn: any = {
+  tagName: 'BUTTON',
+  id: 'upload-files',
+  type: 'button',
+  parentElement: body,
+  previousElementSibling: null,
+  nextElementSibling: null,
+  querySelector() { return null; },
+};
+const mixedDoc: any = {
+  querySelector(sel: string) {
+    if (sel === '#choose-btn') return chooseBtn;
+    if (sel === '#hidden-file') return hidden;
+    if (sel === '#native-file') return nativeOther;
+    if (sel === '#upload-files') return uploadBtn;
+    if (sel === '#90837') return photo;
+    return null;
+  },
+  querySelectorAll(sel: string) {
+    if (sel === 'input[type="file"]') return [hidden, nativeOther];
+    return [];
+  },
+};
+body.querySelector = mixedDoc.querySelector;
+body.querySelectorAll = mixedDoc.querySelectorAll;
+assert('sibling Choose File finds hidden input', api.findFileInput('#choose-btn', mixedDoc) === hidden, true);
+assert('SPA Upload files does not steal another input', api.findFileInput('#upload-files', mixedDoc), null);
+const distantFile = fileInput('drop-file');
+distantFile.parentElement = body;
+uploadBtn.nextElementSibling = { tagName: 'SPAN', id: 'canva-name', parentElement: body, previousElementSibling: uploadBtn, nextElementSibling: distantFile, querySelector() { return null; } };
+distantFile.previousElementSibling = uploadBtn.nextElementSibling;
+distantFile.nextElementSibling = null;
+mixedDoc.querySelectorAll = function (sel: string) {
+  if (sel === 'input[type="file"]') return [hidden, nativeOther, distantFile];
+  return [];
+};
+assert('distant sibling file is not stolen', api.findFileInput('#upload-files', mixedDoc), null);
+assert('unmatched selector uses unique page input', api.findFileInput('#missing', doc) === photo, true);
 
 console.log('\nassignFileInput');
 const assigned = api.assignFileInput({

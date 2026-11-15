@@ -42,6 +42,7 @@ const INCLUDE = [
   // Synced from extension-legacy-best on build (PRODUCT_PATH_SCRIPTS)
   'perception',
   'runtime',
+  'vendor',
 ];
 
 function findChrome() {

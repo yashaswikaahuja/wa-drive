@@ -84,7 +84,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (typeof handleWssMessage === 'function') {
-    if (handleWssMessage(msg, sendResponse)) return true;
+    if (handleWssMessage(msg, sendResponse, sender)) return true;
   }
   return true;
 });

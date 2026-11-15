@@ -30,16 +30,42 @@ const listCountEl = document.getElementById('list-count');
 const listHintEl = document.getElementById('list-hint');
 const fillHintEl = document.getElementById('fill-hint');
 const detailBtn = document.getElementById('detail-btn');
-const profileDetailEl = document.getElementById('profile-detail');
-const detailNameEl = document.getElementById('detail-name');
-const detailSubEl = document.getElementById('detail-sub');
-const detailBadgeEl = document.getElementById('detail-badge');
+const customerPaneEl = document.getElementById('customer-pane');
+const paneNameEl = document.getElementById('pane-name');
+const paneSubEl = document.getElementById('pane-sub');
+const paneBadgeEl = document.getElementById('pane-badge');
+const paneBackBtn = document.getElementById('pane-back');
+const paneHubBtn = document.getElementById('pane-hub');
+const tabDetailBtn = document.getElementById('tab-detail');
+const tabFilesBtn = document.getElementById('tab-files');
 const detailBodyEl = document.getElementById('detail-body');
-const detailBackBtn = document.getElementById('detail-back');
-const detailHubBtn = document.getElementById('detail-hub');
+const filesBtn = document.getElementById('files-btn');
+const filesBodyEl = document.getElementById('files-body');
+const placeFilesCta = document.getElementById('place-files-cta');
+const hubHeadBtn = document.getElementById('hub-head');
 const FILL_BTN_LABEL = 'Fill this form';
 let _detailOpenId = null;
+let _filesOpenId = null;
 const _profileCache = new Map();
+const _filesCache = new Map();
+const _thumbUrls = new Map();
+let _filesLoadGen = 0;
+let _armedFileId = null;
+let _thumbObserver = null;
+const _thumbQueued = new Set();
+let _thumbInflight = 0;
+const _thumbWait = [];
+let _pdfjsMod = null;
+const THUMB_CONCURRENCY = 3;
+const THUMB_MAX_PX = 160;
+const FILE_TAGS = ['Aadhaar','PAN','Passport','Voter ID','Driving License','Ration Card','Ayushman','10th Marksheet','12th Marksheet','Graduation','Post-Grad','Admit Card','Certificate','Bank'];
+const FILE_MIME = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/webp': 'image',
+  'image/gif': 'image',
+  'application/pdf': 'pdf',
+};
 let _canFillPage = false;
 let _completenessResolve = null;
 versionEl.textContent = 'v' + VERSION;
@@ -154,33 +180,67 @@ function hideCompletenessWarn(cancelled = true) {
   }
 }
 
+function syncPaneTabs() {
+  const onFiles = !!_filesOpenId;
+  const onDetail = !!_detailOpenId;
+  if (tabDetailBtn) {
+    tabDetailBtn.classList.toggle('on', onDetail);
+    tabDetailBtn.setAttribute('aria-selected', onDetail ? 'true' : 'false');
+  }
+  if (tabFilesBtn) {
+    tabFilesBtn.classList.toggle('on', onFiles);
+    tabFilesBtn.setAttribute('aria-selected', onFiles ? 'true' : 'false');
+  }
+}
+
+function paintPaneHeader(profile, badgeText, badgeCls) {
+  const name = profile?.name || 'Customer';
+  const phone = getPhone(profile || {});
+  if (paneNameEl) paneNameEl.textContent = name;
+  if (paneSubEl) paneSubEl.textContent = phone || 'No phone on file';
+  if (paneBadgeEl) {
+    paneBadgeEl.className = 'profile-badge ' + (badgeCls || '');
+    paneBadgeEl.textContent = badgeText || '';
+  }
+}
+
+function closeCustomerPane() {
+  closeProfileFiles();
+  closeProfileDetail();
+}
+
 function updateFillHint() {
   if (!fillHintEl || !fillBtn) return;
   const canFill = !!(selectedProfile && _canFillPage);
   document.body.classList.toggle('can-fill', canFill);
+  document.body.classList.toggle('has-customer', !!selectedProfile);
   fillBtn.disabled = !canFill;
   if (detailBtn) detailBtn.disabled = !selectedProfile;
+  if (filesBtn) filesBtn.disabled = !selectedProfile;
   if (canFill) {
     const name = selectedProfile.name || 'customer';
-    fillHintEl.textContent = _detailOpenId
-      ? `Reviewing ${name}`
-      : `Ready to fill for ${name}`;
+    fillHintEl.textContent = _filesOpenId
+      ? `Tap a file, then the box on the form`
+      : (_detailOpenId ? `Review ${name}` : `Ready to fill for ${name}`);
     fillHintEl.classList.add('ready');
     fillBtn.title = `Fill the open form for ${name}`;
     if (detailBtn) detailBtn.title = `View details for ${name}`;
+    if (filesBtn) filesBtn.title = `Place files for ${name}`;
   } else if (selectedProfile) {
     const name = selectedProfile.name || 'customer';
-    fillHintEl.textContent = _detailOpenId
-      ? `Reviewing ${name}`
-      : `Open a form page to fill for ${name}`;
+    fillHintEl.textContent = _filesOpenId
+      ? `Open a form page to place files for ${name}`
+      : (_detailOpenId ? `Review ${name}` : `Open a form page to fill for ${name}`);
     fillHintEl.classList.remove('ready');
     fillBtn.title = 'Open a form page first';
     if (detailBtn) detailBtn.title = `View details for ${name}`;
+    if (filesBtn) filesBtn.title = `Place files for ${name}`;
   } else {
-    fillHintEl.textContent = 'Select a customer, then open a form page';
+    fillHintEl.textContent = 'Search and tap a customer';
     fillHintEl.classList.remove('ready');
     fillBtn.title = 'Select a customer first';
     if (detailBtn) detailBtn.title = 'View customer details';
+    if (filesBtn) filesBtn.title = 'Place photos and PDFs';
   }
 }
 
@@ -191,7 +251,7 @@ function updateSearchClear() {
 
 function clearSelection() {
   hideCompletenessWarn();
-  closeProfileDetail();
+  closeCustomerPane();
   selectedProfile = null;
   fillBtn.disabled = true;
   applyAgentVisibility();
@@ -228,7 +288,9 @@ function setLocked(locked) {
   document.body.classList.toggle('is-locked', !!locked);
   if (locked) {
     hideCompletenessWarn();
+    closeProfileFiles();
     closeProfileDetail();
+    revokeFileThumbs();
   }
 }
 
@@ -492,6 +554,12 @@ function showResults(filled, skipped, failed, records) {
   } else {
     cpLink.style.display = 'none';
   }
+  if (placeFilesCta) {
+    placeFilesCta.style.display = selectedProfile ? 'flex' : 'none';
+    placeFilesCta.onclick = () => {
+      if (selectedProfile?.id) openProfileFiles(selectedProfile.id);
+    };
+  }
   resultsEl.style.display = 'block';
 }
 
@@ -542,9 +610,9 @@ function updateListMeta(query, visibleCount, totalFiltered) {
   }
   if (listHintEl) {
     if (selectedProfile) {
-      listHintEl.textContent = 'Details · Enter to fill · Esc to clear';
+      listHintEl.textContent = 'Then Fill, Files, or Profile';
     } else if (totalFiltered > 0) {
-      listHintEl.textContent = '↑↓ to move · Enter to select';
+      listHintEl.textContent = 'Tap a customer';
     } else {
       listHintEl.textContent = '';
     }
@@ -606,8 +674,6 @@ function renderProfiles(query) {
         </div>
         <div class="profile-phone">${phoneLabel}</div>
       </div>
-      <button type="button" class="profile-detail-btn" data-id="${escapeHtml(p.id)}" title="View details" aria-label="View details for ${name}">i</button>
-      <div class="profile-check" aria-hidden="true">✓</div>
     </div>`;
   }).join('');
 
@@ -620,12 +686,6 @@ function renderProfiles(query) {
       if (id && !profileHasDetailFields(_profileCache.get(id) || allProfiles.find((p) => p.id === id))) {
         void prefetchProfile(id);
       }
-    });
-  });
-  profilesEl.querySelectorAll('.profile-detail-btn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openProfileDetail(btn.getAttribute('data-id'));
     });
   });
 
@@ -723,8 +783,8 @@ searchEl.addEventListener('keydown', (e) => {
     }
   } else if (e.key === 'Escape') {
     e.preventDefault();
-    if (_detailOpenId) {
-      closeProfileDetail();
+    if (_filesOpenId || _detailOpenId) {
+      closeCustomerPane();
     } else if (document.getElementById('completeness-warn')?.style.display === 'flex') {
       hideCompletenessWarn();
     } else if (String(searchEl.value || '').trim()) {
@@ -1233,21 +1293,414 @@ function flattenProfileFields(profile) {
 function closeProfileDetail() {
   _detailOpenId = null;
   document.body.classList.remove('showing-detail');
+  syncPaneTabs();
   updateFillHint();
 }
 
-function renderProfileDetail(profile) {
-  if (!profileDetailEl || !detailBodyEl) return;
-  const name = profile?.name || 'Customer';
-  const phone = getPhone(profile);
-  const { percent } = getCompleteness(profile);
-  if (detailNameEl) detailNameEl.textContent = name;
-  if (detailSubEl) detailSubEl.textContent = phone || 'No phone on file';
-  if (detailBadgeEl) {
-    const cls = percent >= 85 ? 'ok' : percent >= 50 ? 'warn' : 'low';
-    detailBadgeEl.className = 'profile-badge ' + cls;
-    detailBadgeEl.textContent = percent + '%';
+function stopFileThumbs() {
+  if (_thumbObserver) {
+    try { _thumbObserver.disconnect(); } catch { /* stay */ }
+    _thumbObserver = null;
   }
+  _thumbWait.length = 0;
+}
+
+function revokeFileThumbs() {
+  stopFileThumbs();
+  _thumbQueued.clear();
+  for (const url of _thumbUrls.values()) {
+    try { URL.revokeObjectURL(url); } catch { /* stay */ }
+  }
+  _thumbUrls.clear();
+}
+
+function sniffFileKind(bytes, fallback) {
+  if (bytes && bytes.length >= 4) {
+    if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) return 'pdf';
+    if (bytes[0] === 0xFF && bytes[1] === 0xD8) return 'image';
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) return 'image';
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image';
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return 'image';
+  }
+  return fallback || 'image';
+}
+
+function blobFromCanvas(canvas) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('thumb_blob'));
+    }, 'image/jpeg', 0.72);
+  });
+}
+
+async function rasterImageThumb(blob) {
+  const bmp = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(THUMB_MAX_PX / bmp.width, THUMB_MAX_PX / bmp.height, 1);
+    const w = Math.max(1, Math.round(bmp.width * scale));
+    const h = Math.max(1, Math.round(bmp.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no_canvas');
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const out = await blobFromCanvas(canvas);
+    return URL.createObjectURL(out);
+  } finally {
+    try { bmp.close(); } catch { /* stay */ }
+  }
+}
+
+async function loadPdfjs() {
+  if (_pdfjsMod) return _pdfjsMod;
+  const mod = await import(chrome.runtime.getURL('vendor/pdfjs/pdf.min.mjs'));
+  mod.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('vendor/pdfjs/pdf.worker.min.mjs');
+  _pdfjsMod = mod;
+  return mod;
+}
+
+async function rasterPdfThumb(data) {
+  const pdfjs = await loadPdfjs();
+  const pdf = await pdfjs.getDocument({
+    data,
+    isEvalSupported: false,
+    useSystemFonts: true,
+    verbosity: 0,
+  }).promise;
+  try {
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 0.4 });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('no_canvas');
+    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+    const out = await blobFromCanvas(canvas);
+    return URL.createObjectURL(out);
+  } finally {
+    try { await pdf.destroy(); } catch { /* stay */ }
+  }
+}
+
+(globalThis as any).CcFileThumbs = {
+  sniffKind: sniffFileKind,
+  rasterImage: rasterImageThumb,
+  rasterPdf: rasterPdfThumb,
+};
+
+function fileKindOfRow(row) {
+  let mime = String(row?.mimeType || '').toLowerCase();
+  if (mime === 'image/jpg') mime = 'image/jpeg';
+  const name = String(row?.fileName || '').toLowerCase();
+  if (FILE_MIME[mime]) return { kind: FILE_MIME[mime], mimeType: mime };
+  if (/\.pdf$/.test(name)) return { kind: 'pdf', mimeType: 'application/pdf' };
+  if (/\.jpe?g$/.test(name)) return { kind: 'image', mimeType: 'image/jpeg' };
+  if (/\.png$/.test(name)) return { kind: 'image', mimeType: 'image/png' };
+  if (/\.webp$/.test(name)) return { kind: 'image', mimeType: 'image/webp' };
+  if (/\.gif$/.test(name)) return { kind: 'image', mimeType: 'image/gif' };
+  return null;
+}
+
+function groupDriveFiles(files) {
+  const buckets = new Map();
+  for (const tag of FILE_TAGS) buckets.set(tag, []);
+  buckets.set('Other', []);
+  for (const file of files) {
+    const tag = FILE_TAGS.includes(file.tag) ? file.tag : 'Other';
+    buckets.get(tag).push(file);
+  }
+  const out = [];
+  for (const [title, items] of buckets) {
+    if (items.length) out.push({ title, items });
+  }
+  return out;
+}
+
+function closeProfileFiles() {
+  _filesOpenId = null;
+  _armedFileId = null;
+  document.body.classList.remove('showing-files');
+  try { chrome.runtime.sendMessage({ type: 'cc_file_drag_end' }, () => void chrome.runtime.lastError); } catch { /* sw gone */ }
+  syncPaneTabs();
+  updateFillHint();
+}
+
+function paintFilesHeader(profile, count) {
+  paintPaneHeader(profile, String(count), count > 0 ? 'ok' : 'warn');
+}
+
+function renderFilesList(files) {
+  if (!filesBodyEl) return;
+  if (!files.length) {
+    filesBodyEl.innerHTML = `<div class="detail-empty">No images or PDFs for this customer.</div>`;
+    return;
+  }
+  const groups = groupDriveFiles(files);
+  filesBodyEl.innerHTML = groups.map((group) =>
+    `<div class="detail-section">` +
+    `<div class="detail-section-title">${escapeHtml(group.title)}</div>` +
+    `<div class="file-grid">` +
+    group.items.map((file) => {
+      const label = escapeHtml(file.fileName || 'file');
+      const kind = file.kind === 'pdf' ? 'PDF' : (file.tag || 'Image');
+      const armed = _armedFileId === file.id ? ' armed' : '';
+      const thumb = _thumbUrls.has(file.id)
+        ? `<img alt="" src="${escapeHtml(_thumbUrls.get(file.id))}">`
+        : (file.kind === 'pdf' ? 'PDF' : 'IMG');
+      return `<button type="button" class="file-tile${armed}" draggable="true" data-file-id="${escapeHtml(file.id)}" title="Drag onto a file box, or click then click the box">` +
+        `<div class="file-thumb" data-thumb-id="${escapeHtml(file.id)}">${thumb}</div>` +
+        `<div class="file-name">${label}</div>` +
+        `<div class="file-kind">${escapeHtml(kind)}</div>` +
+        `</button>`;
+    }).join('') +
+    `</div></div>`
+  ).join('');
+  bindFileTiles(files);
+  observeFileThumbs(files);
+}
+
+function bindFileTiles(files) {
+  if (!filesBodyEl) return;
+  const byId = new Map(files.map((f) => [f.id, f]));
+  filesBodyEl.querySelectorAll('.file-tile').forEach((tile) => {
+    const file = byId.get(tile.getAttribute('data-file-id'));
+    if (!file) return;
+    tile.addEventListener('dragstart', (e: any) => {
+      try {
+        e.dataTransfer.setData('text/plain', file.id);
+        e.dataTransfer.effectAllowed = 'copy';
+      } catch { /* stay */ }
+      _armedFileId = file.id;
+      tile.classList.add('armed');
+      armFileOnPage(file, false);
+    });
+    tile.addEventListener('dragend', () => {
+      _armedFileId = null;
+      tile.classList.remove('armed');
+      try { chrome.runtime.sendMessage({ type: 'cc_file_drag_end' }, () => void chrome.runtime.lastError); } catch { /* stay */ }
+    });
+    tile.addEventListener('click', (e) => {
+      e.preventDefault();
+      _armedFileId = file.id;
+      filesBodyEl.querySelectorAll('.file-tile.armed').forEach((el) => el.classList.remove('armed'));
+      tile.classList.add('armed');
+      armFileOnPage(file, true);
+    });
+  });
+}
+
+function armFileOnPage(file, autoPlace) {
+  showStatus(autoPlace
+    ? 'Click a highlighted Choose File / Upload control'
+    : 'Drop on a highlighted Choose File / Upload control', CC.info);
+  void getActivePageTab().then((tab) => {
+    chrome.runtime.sendMessage({
+      type: 'cc_file_drag_start',
+      tabId: tab && tab.id,
+      fileId: file.id,
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      autoPlace: !!autoPlace,
+    }, (r) => {
+      if (chrome.runtime.lastError) return;
+      if (!r || r.ok) return;
+      if (r.error === 'open_a_form_page') showStatus('Open a form page to place this file', CC.danger);
+      else if (r.error === 'no_tab') showStatus('Open a form page first', CC.danger);
+      else showStatus(r.error || 'Could not arm drop', CC.danger);
+    });
+  });
+}
+
+function observeFileThumbs(files) {
+  stopFileThumbs();
+  if (!filesBodyEl || !files.length) return;
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const pending = [];
+  filesBodyEl.querySelectorAll('[data-thumb-id]').forEach((host) => {
+    const file = byId.get(host.getAttribute('data-thumb-id'));
+    if (!file || _thumbUrls.has(file.id)) return;
+    host.classList.add('is-loading');
+    pending.push(file);
+  });
+  if (!pending.length) return;
+  _thumbObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const id = entry.target.getAttribute('data-thumb-id');
+      _thumbObserver.unobserve(entry.target);
+      enqueueFileThumb(byId.get(id));
+    }
+  }, { root: filesBodyEl, rootMargin: '120px', threshold: 0.01 });
+  filesBodyEl.querySelectorAll('[data-thumb-id]').forEach((host) => {
+    if (_thumbUrls.has(host.getAttribute('data-thumb-id'))) return;
+    _thumbObserver.observe(host);
+  });
+}
+
+function enqueueFileThumb(file) {
+  if (!file || _thumbUrls.has(file.id) || _thumbQueued.has(file.id)) return;
+  _thumbQueued.add(file.id);
+  _thumbWait.push(file);
+  void pumpFileThumbs();
+}
+
+async function pumpFileThumbs() {
+  while (_thumbInflight < THUMB_CONCURRENCY && _thumbWait.length) {
+    const file = _thumbWait.shift();
+    _thumbInflight += 1;
+    void loadOneFileThumb(file).finally(() => {
+      _thumbInflight -= 1;
+      void pumpFileThumbs();
+    });
+  }
+}
+
+function paintThumbHost(fileId, url) {
+  if (!filesBodyEl || !url) return;
+  const sel = '[data-thumb-id="' + (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(fileId) : String(fileId)) + '"]';
+  const host = filesBodyEl.querySelector(sel);
+  if (!host) return;
+  host.classList.remove('is-loading');
+  host.innerHTML = '';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.src = url;
+  host.appendChild(img);
+}
+
+async function loadOneFileThumb(file) {
+  const gen = _filesLoadGen;
+  if (!file || _filesOpenId == null) return;
+  const fail = () => {
+    _thumbQueued.delete(file.id);
+    const sel = '[data-thumb-id="' + (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(file.id) : String(file.id)) + '"]';
+    const host = filesBodyEl && filesBodyEl.querySelector(sel);
+    if (host) host.classList.remove('is-loading');
+  };
+  try {
+    const data = await chrome.storage.local.get(['backendUrl', 'accessToken']);
+    if (!data.accessToken || !data.backendUrl) { fail(); return; }
+    if (gen !== _filesLoadGen || _filesOpenId == null) return;
+    const base = String(data.backendUrl).replace(/\/$/, '');
+    const res = await fetch(base + '/drive/download/' + encodeURIComponent(file.id), {
+      headers: { Authorization: 'Bearer ' + data.accessToken },
+    });
+    if (!res.ok) { fail(); return; }
+    const buf = await res.arrayBuffer();
+    if (gen !== _filesLoadGen || _filesOpenId == null) return;
+    if (!buf || !buf.byteLength) { fail(); return; }
+    const bytes = new Uint8Array(buf);
+    const kind = sniffFileKind(bytes, file.kind);
+    let url = '';
+    if (kind === 'pdf') {
+      url = await rasterPdfThumb(bytes);
+    } else {
+      const mime = file.mimeType && String(file.mimeType).indexOf('image/') === 0
+        ? file.mimeType
+        : 'image/jpeg';
+      try {
+        url = await rasterImageThumb(new Blob([bytes], { type: mime }));
+      } catch {
+        url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      }
+    }
+    if (gen !== _filesLoadGen) {
+      try { URL.revokeObjectURL(url); } catch { /* stay */ }
+      return;
+    }
+    const prev = _thumbUrls.get(file.id);
+    if (prev) URL.revokeObjectURL(prev);
+    _thumbUrls.set(file.id, url);
+    paintThumbHost(file.id, url);
+  } catch {
+    fail();
+  }
+}
+
+async function loadAndRenderFiles(profile) {
+  const id = profile?.id;
+  if (!id || !filesBodyEl) return;
+  const phone = getPhone(profile);
+  paintFilesHeader(profile, (_filesCache.get(id) || []).length);
+  if (!phone) {
+    filesBodyEl.innerHTML = `<div class="detail-empty">No phone on file — files are stored by phone number.</div>`;
+    paintPaneHeader(profile, '0', 'warn');
+    return;
+  }
+  const cached = _filesCache.get(id);
+  if (cached) renderFilesList(cached);
+  else filesBodyEl.innerHTML = `<div class="detail-empty">Loading files…</div>`;
+  const gen = ++_filesLoadGen;
+  try {
+    const data = await chrome.storage.local.get(['backendUrl', 'accessToken']);
+    if (!data.accessToken || !data.backendUrl) {
+      if (gen === _filesLoadGen) {
+        filesBodyEl.innerHTML = `<div class="detail-empty">Sign in to Hub to see this folder.</div>`;
+      }
+      return;
+    }
+    const url = String(data.backendUrl).replace(/\/$/, '') + '/drive/files/ws?customerId=' + encodeURIComponent(phone);
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + data.accessToken } });
+    if (!res.ok) throw new Error('files_fetch_' + res.status);
+    const rows = await res.json();
+    const files = [];
+    const list = Array.isArray(rows) ? rows : [];
+    for (const row of list) {
+      if (!row || !row.id) continue;
+      const typed = fileKindOfRow(row);
+      if (!typed) continue;
+      files.push({
+        id: String(row.id).slice(0, 80),
+        fileName: String(row.fileName || 'file').slice(0, 80),
+        tag: row.tag ? String(row.tag).slice(0, 40) : '',
+        kind: typed.kind,
+        mimeType: typed.mimeType,
+      });
+      if (files.length >= 200) break;
+    }
+    _filesCache.set(id, files);
+    if (gen !== _filesLoadGen || _filesOpenId !== id) return;
+    paintFilesHeader(profile, files.length);
+    renderFilesList(files);
+  } catch {
+    if (gen !== _filesLoadGen || _filesOpenId !== id) return;
+    if (!cached) filesBodyEl.innerHTML = `<div class="detail-empty">Could not load this folder.</div>`;
+  }
+}
+
+function openProfileFiles(id) {
+  if (!id) return;
+  _detailOpenId = null;
+  _filesOpenId = id;
+  document.body.classList.remove('showing-detail');
+  document.body.classList.add('showing-files');
+  syncPaneTabs();
+  const listRow = allProfiles.find((p) => p.id === id) || selectedProfile;
+  const cached = _profileCache.get(id) || (_prefetchedProfile?.id === id ? _prefetchedProfile : null);
+  const profile = cached || listRow || { id, name: 'Customer' };
+  if (selectedProfile?.id !== id) selectProfile(id, { skipRender: true });
+  else updateFillHint();
+  void loadAndRenderFiles(profile);
+}
+
+async function openSelectedFolderInHub() {
+  const profile = _prefetchedProfile?.id === selectedProfile?.id ? _prefetchedProfile : selectedProfile;
+  const phone = getPhone(profile || {});
+  if (phone) {
+    await openHub('/app/files?phone=' + encodeURIComponent(phone));
+    return;
+  }
+  await openHub('/app/files');
+}
+
+function renderProfileDetail(profile) {
+  if (!customerPaneEl || !detailBodyEl) return;
+  const { percent } = getCompleteness(profile);
+  const cls = percent >= 85 ? 'ok' : percent >= 50 ? 'warn' : 'low';
+  paintPaneHeader(profile, percent + '%', cls);
   const flat = flattenProfileFields(profile);
   const claimed = new Set<string>();
   const chunks: string[] = [];
@@ -1295,8 +1748,15 @@ function renderProfileDetail(profile) {
 
 function openProfileDetail(id) {
   if (!id) return;
+  if (_filesOpenId) {
+    _filesOpenId = null;
+    _armedFileId = null;
+    try { chrome.runtime.sendMessage({ type: 'cc_file_drag_end' }, () => void chrome.runtime.lastError); } catch { /* sw gone */ }
+  }
   _detailOpenId = id;
+  document.body.classList.remove('showing-files');
   document.body.classList.add('showing-detail');
+  syncPaneTabs();
   const listRow = allProfiles.find((p) => p.id === id) || selectedProfile;
   const cached = _profileCache.get(id) || (_prefetchedProfile?.id === id ? _prefetchedProfile : null);
   const profile = cached || listRow || { id, name: 'Customer' };
@@ -1321,7 +1781,7 @@ updateFillHint();
 
 fillBtn.addEventListener('click', async () => {
   if (!selectedProfile) return;
-  closeProfileDetail();
+  closeCustomerPane();
 
   const full = _prefetchedProfile?.id === selectedProfile.id ? _prefetchedProfile : selectedProfile;
   const { percent, missing } = getCompleteness(full);
@@ -1410,7 +1870,7 @@ fillBtn.addEventListener('click', async () => {
     const records = fillOut.records || [];
     window._lastFilledRecords = records.filter((r) => r.result === 'filled');
     showResults(filled, skipped, failed, records.filter((r) => r.result !== 'filled'));
-    undoBtn.style.display = filled > 0 ? 'block' : 'none';
+    undoBtn.style.display = filled > 0 ? 'flex' : 'none';
 
     const statusColor = !fillOut.ok || failed
       ? CC.danger
@@ -1463,20 +1923,68 @@ undoBtn.addEventListener('click', async () => {
 document.getElementById('open-btn').addEventListener('click', () => {
   openHub(HUB_APP_PATH);
 });
+if (hubHeadBtn) {
+  hubHeadBtn.addEventListener('click', () => {
+    openHub(HUB_APP_PATH);
+  });
+}
 
 if (detailBtn) {
   detailBtn.addEventListener('click', () => {
     if (!selectedProfile) return;
-    if (_detailOpenId === selectedProfile.id) closeProfileDetail();
+    if (_detailOpenId === selectedProfile.id) closeCustomerPane();
     else openProfileDetail(selectedProfile.id);
   });
 }
-if (detailBackBtn) {
-  detailBackBtn.addEventListener('click', () => closeProfileDetail());
+if (filesBtn) {
+  filesBtn.addEventListener('click', () => {
+    if (!selectedProfile) return;
+    if (_filesOpenId === selectedProfile.id) closeCustomerPane();
+    else openProfileFiles(selectedProfile.id);
+  });
 }
-if (detailHubBtn) {
-  detailHubBtn.addEventListener('click', () => { void openSelectedInHub(); });
+if (paneBackBtn) {
+  paneBackBtn.addEventListener('click', () => closeCustomerPane());
 }
+if (paneHubBtn) {
+  paneHubBtn.addEventListener('click', () => {
+    if (_filesOpenId) void openSelectedFolderInHub();
+    else void openSelectedInHub();
+  });
+}
+if (tabDetailBtn) {
+  tabDetailBtn.addEventListener('click', () => {
+    const id = _detailOpenId || _filesOpenId || selectedProfile?.id;
+    if (id) openProfileDetail(id);
+  });
+}
+if (tabFilesBtn) {
+  tabFilesBtn.addEventListener('click', () => {
+    const id = _filesOpenId || _detailOpenId || selectedProfile?.id;
+    if (id) openProfileFiles(id);
+  });
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (_filesOpenId || _detailOpenId) {
+    e.preventDefault();
+    closeCustomerPane();
+  }
+});
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== 'cc_file_placed') return;
+  if (msg.ok) {
+    _armedFileId = null;
+    if (filesBodyEl) filesBodyEl.querySelectorAll('.file-tile.armed').forEach((el) => el.classList.remove('armed'));
+    showStatus('Placed ' + (msg.fileName || 'file'), CC.success);
+  } else if (msg.error === 'open_a_form_page') {
+    showStatus('Open a form page to place this file', CC.danger);
+  } else if (msg.error) {
+    showStatus(msg.error, CC.danger);
+  }
+});
 
 // Cafe Auto fill is the only execution path. Remote action lists are not run
 // (Chrome Web Store MV3: no interpreter for commands fetched from a server).
