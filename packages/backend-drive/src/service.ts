@@ -34,9 +34,7 @@ function driveClientFromTokens(wsId: string, accessToken?: string, refreshToken?
         await pool.query(`INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_access_token',$2,now()) ON CONFLICT(workspace_id,key) DO UPDATE SET value=$2,updated_at=now()`, [wsId, tokens.access_token]);
     } catch {}
   });
-  const drive: any = google.drive({ version: 'v3', auth: wsAuth });
-  drive._ccAuth = wsAuth;
-  return drive;
+  return google.drive({ version: 'v3', auth: wsAuth });
 }
 
 /** Drive client for one workspace. No shared token, no fallback. */
@@ -83,32 +81,27 @@ export function sizedThumbnailLink(link: string, sizePx = 240): string {
   return `${link}${sep}sz=s${sizePx}`;
 }
 
-async function readImageBuffer(
-  url: string,
-  auth?: any,
-): Promise<{ buffer: Buffer; contentType: string } | null> {
-  if (auth?.request) {
-    try {
-      const resp = await auth.request({ url, responseType: 'arraybuffer' });
-      const contentType = String(
-        resp.headers?.['content-type'] || resp.headers?.['Content-Type'] || 'image/jpeg',
-      )
-        .split(';')[0]
-        .trim();
-      if (!contentType.startsWith('image/')) return null;
-      const buffer = Buffer.from(resp.data as ArrayBuffer);
-      if (buffer.length < 32) return null;
-      return { buffer, contentType };
-    } catch {
-      /* try an unauthenticated fetch — files are anyone-reader */
-    }
-  }
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const resp = await fetch(url, { redirect: 'follow' });
+    return await Promise.race([
+      p,
+      new Promise<T>((_, rej) => {
+        timer = setTimeout(() => rej(new Error(label)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function readImageBuffer(url: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+  try {
+    const resp = await withTimeout(fetch(url, { redirect: 'follow' }), 2500, 'thumb_fetch_timeout');
     if (!resp.ok) return null;
     const contentType = (resp.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
     if (!contentType.startsWith('image/')) return null;
-    const buffer = Buffer.from(await resp.arrayBuffer());
+    const buffer = Buffer.from(await withTimeout(resp.arrayBuffer(), 2500, 'thumb_body_timeout'));
     if (buffer.length < 32) return null;
     return { buffer, contentType };
   } catch {
@@ -125,10 +118,14 @@ export async function fetchDriveThumbnail(
   fileId: string,
   sizePx = 240,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
-  const meta = await drive.files.get({ fileId, fields: 'thumbnailLink,hasThumbnail' });
+  const meta = await withTimeout(
+    drive.files.get({ fileId, fields: 'thumbnailLink,hasThumbnail' }),
+    2500,
+    'thumb_meta_timeout',
+  );
   const link = String(meta.data?.thumbnailLink || '').trim();
   if (!link) return null;
-  return readImageBuffer(sizedThumbnailLink(link, sizePx), drive._ccAuth);
+  return readImageBuffer(sizedThumbnailLink(link, sizePx));
 }
 
 export async function uploadFileToDrive(drive: any, buffer: Buffer, fileName: string, mimetype: string, phone: string, senderName: string) {

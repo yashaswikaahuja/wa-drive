@@ -31,6 +31,7 @@ test('workspace Drive client has no shared-token fallback', () => {
   assert.doesNotMatch(fn, /getDrive\(/);
   assert.doesNotMatch(fn, /claimLegacy/);
   assert.match(service, /export function getDrive\(\) \{\s*return null;/);
+  assert.doesNotMatch(service, /_ccAuth/);
 });
 
 test('thumb proxy is workspace-owned and does not pull the full file', () => {
