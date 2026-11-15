@@ -1325,7 +1325,7 @@ function sniffFileKind(bytes, fallback) {
   return fallback || 'image';
 }
 
-function blobFromCanvas(canvas) {
+function blobFromCanvas(canvas): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
@@ -1464,7 +1464,8 @@ function renderFilesList(files) {
 
 function bindFileTiles(files) {
   if (!filesBodyEl) return;
-  const byId = new Map(files.map((f) => [f.id, f]));
+  const byId = new Map();
+  for (const f of files) byId.set(f.id, f);
   filesBodyEl.querySelectorAll('.file-tile').forEach((tile) => {
     const file = byId.get(tile.getAttribute('data-file-id'));
     if (!file) return;
@@ -1517,7 +1518,8 @@ function armFileOnPage(file, autoPlace) {
 function observeFileThumbs(files) {
   stopFileThumbs();
   if (!filesBodyEl || !files.length) return;
-  const byId = new Map(files.map((f) => [f.id, f]));
+  const byId = new Map();
+  for (const f of files) byId.set(f.id, f);
   const pending = [];
   filesBodyEl.querySelectorAll('[data-thumb-id]').forEach((host) => {
     const file = byId.get(host.getAttribute('data-thumb-id'));
