@@ -1,26 +1,45 @@
 const CACHE_NAME = 'cc-drive-files-v1';
+const inflight = new Map<string, Promise<Blob>>();
 
 export async function getCachedBlob(fileId: string, fetcher: () => Promise<Blob>): Promise<Blob> {
-  // Cache API can throw (private mode / non-secure / quota) — never block open/download.
-  try {
-    const cache = await caches.open(CACHE_NAME);
-    const cacheKey = new Request(`/cached-drive/${fileId}`);
-    const cached = await cache.match(cacheKey);
-    if (cached) return cached.blob();
+  const pending = inflight.get(fileId);
+  if (pending) return pending;
 
-    const blob = await fetcher();
+  const work = (async () => {
+    // Cache API can throw (private mode / non-secure / quota) — never block open/download.
     try {
-      await cache.put(
-        cacheKey,
-        new Response(blob, {
-          headers: { 'Content-Type': blob.type || 'application/octet-stream', 'X-Cached-At': Date.now().toString() },
-        }),
-      );
-    } catch { /* ignore put failures */ }
-    return blob;
-  } catch {
-    return fetcher();
+      const cache = await caches.open(CACHE_NAME);
+      const cacheKey = new Request(`/cached-drive/${fileId}`);
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached.blob();
+
+      const blob = await fetcher();
+      try {
+        await cache.put(
+          cacheKey,
+          new Response(blob, {
+            headers: { 'Content-Type': blob.type || 'application/octet-stream', 'X-Cached-At': Date.now().toString() },
+          }),
+        );
+      } catch { /* ignore put failures */ }
+      return blob;
+    } catch {
+      return fetcher();
+    }
+  })();
+
+  inflight.set(fileId, work);
+  try {
+    return await work;
+  } finally {
+    inflight.delete(fileId);
   }
+}
+
+/** Warm the Cache API so next/prev open is a local read. */
+export function prefetchDriveFile(fileId: string, fetcher: () => Promise<Blob>) {
+  if (!fileId) return;
+  void getCachedBlob(fileId, fetcher).catch(() => { /* neighbor miss is fine */ });
 }
 
 export type PrintBlobOpts = {

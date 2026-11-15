@@ -17,7 +17,7 @@ import {
 } from '@cybercontrol/media-viewer';
 import api, { API_URL } from '../../shared/api';
 import { toast } from '../../shared/toast';
-import { getCachedBlob, printBlob } from '../../shared/fileCache';
+import { getCachedBlob, prefetchDriveFile, printBlob } from '../../shared/fileCache';
 import { isCardType as isCardTag } from '@cybercontrol/media-tools';
 import { formatPhoneDisplay, phonesMatch } from '../../shared/phone';
 import { useReveal } from '../../shared/useReveal';
@@ -184,7 +184,13 @@ export default function FileManager() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [anchorId, setAnchorId] = useState<string | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ file: DriveFile; url: string; kind: 'image' | 'pdf' } | null>(null);
+  const [preview, setPreview] = useState<{
+    file: DriveFile;
+    url: string;
+    kind: 'image' | 'pdf';
+    placeholderUrl?: string;
+    ready?: boolean;
+  } | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; file: DriveFile } | null>(null);
   const [uploading, setUploading] = useState(false);
   const [isNarrow, setIsNarrow] = useState(false); // phone / small tablet portrait
@@ -524,21 +530,54 @@ export default function FileManager() {
   const openFile = async (f: DriveFile) => {
     setCtx(null);
     setSelectedId(f.id);
-    setOpeningId(f.id);
-    try {
-      if (!isImage(f) && !isPdf(f)) {
+    if (!isImage(f) && !isPdf(f)) {
+      setOpeningId(f.id);
+      try {
         const url = await ensureBlobUrl(f);
         rememberOpened(f.id);
         window.open(url, '_blank', 'noopener');
-        return;
+      } catch (e: any) {
+        toast.error(e.message || 'Could not open file');
+      } finally {
+        setOpeningId(null);
       }
-      const url = await ensureBlobUrl(f);
-      rememberOpened(f.id);
-      setPreview({ file: f, url, kind: isImage(f) ? 'image' : 'pdf' });
-    } catch (e: any) {
-      toast.error(e.message || 'Could not open file');
-    } finally {
-      setOpeningId(null);
+      return;
+    }
+    const id = driveIdOf(f);
+    const placeholder = authThumbUrl(id);
+    const cached = blobUrlCache.current.get(id);
+    const kind = isImage(f) ? 'image' as const : 'pdf' as const;
+    rememberOpened(f.id);
+    setPreview({
+      file: f,
+      url: cached || placeholder,
+      kind,
+      placeholderUrl: placeholder,
+      ready: !!cached,
+    });
+    if (!cached) {
+      setOpeningId(f.id);
+      void ensureBlobUrl(f)
+        .then((url) => {
+          setPreview((p) => (p && p.file.id === f.id ? { ...p, url, ready: true } : p));
+        })
+        .catch((e: any) => {
+          toast.error(e.message || 'Could not open file');
+        })
+        .finally(() => {
+          setOpeningId((cur) => (cur === f.id ? null : cur));
+        });
+    }
+    const idx = visibleFiles.findIndex((x) => x.id === f.id);
+    for (const n of [visibleFiles[idx - 1], visibleFiles[idx + 1]]) {
+      if (!n || (!isImage(n) && !isPdf(n))) continue;
+      const nid = driveIdOf(n);
+      prefetchDriveFile(nid, async () => {
+        const res = await api.get(`/drive/download/${nid}`, { responseType: 'blob' });
+        return new Blob([res.data], {
+          type: String(res.headers['content-type'] ?? 'application/octet-stream'),
+        });
+      });
     }
   };
 
@@ -607,7 +646,7 @@ export default function FileManager() {
   const goPreviewDelta = async (delta: number) => {
     if (previewIndex < 0 || !visibleFiles.length) return;
     const next = visibleFiles[(previewIndex + delta + visibleFiles.length) % visibleFiles.length];
-    if (next) await openFile(next);
+    if (next) void openFile(next);
   };
 
   const stripItems: MediaViewerStripItem[] = useMemo(
@@ -615,7 +654,7 @@ export default function FileManager() {
       visibleFiles.map((f) => ({
         id: f.id,
         fileName: f.fileName,
-        thumbUrl: isImage(f) ? authThumbUrl(driveIdOf(f)) : undefined,
+        thumbUrl: isImage(f) || isPdf(f) ? authThumbUrl(driveIdOf(f)) : undefined,
         kind: isPdf(f) ? 'pdf' : isImage(f) ? 'image' : 'other',
       })),
     // authThumbUrl reads token from store; files identity is enough for strip
@@ -1858,12 +1897,14 @@ export default function FileManager() {
                 fileName: preview.file.fileName,
                 url: preview.url,
                 kind: preview.kind,
+                placeholderUrl: preview.placeholderUrl,
+                ready: preview.ready !== false,
               }
             : null
         }
         items={stripItems}
         index={previewIndex}
-        opening={!!openingId && !!preview && openingId !== preview.file.id}
+        opening={!!preview && preview.ready === false}
         onClose={closePreview}
         onPrev={() => void goPreviewDelta(-1)}
         onNext={() => void goPreviewDelta(1)}
