@@ -118,14 +118,18 @@ export async function fetchDriveThumbnail(
   fileId: string,
   sizePx = 240,
 ): Promise<{ buffer: Buffer; contentType: string } | null> {
-  const meta = await withTimeout(
-    drive.files.get({ fileId, fields: 'thumbnailLink,hasThumbnail' }),
-    2500,
-    'thumb_meta_timeout',
-  );
-  const link = String(meta.data?.thumbnailLink || '').trim();
-  if (!link) return null;
-  return readImageBuffer(sizedThumbnailLink(link, sizePx));
+  try {
+    const meta: any = await withTimeout(
+      drive.files.get({ fileId, fields: 'thumbnailLink,hasThumbnail' }),
+      2500,
+      'thumb_meta_timeout',
+    );
+    const link = String(meta?.data?.thumbnailLink || '').trim();
+    if (!link) return null;
+    return await readImageBuffer(sizedThumbnailLink(link, sizePx));
+  } catch {
+    return null;
+  }
 }
 
 export async function uploadFileToDrive(drive: any, buffer: Buffer, fileName: string, mimetype: string, phone: string, senderName: string) {
