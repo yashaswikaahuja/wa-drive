@@ -266,6 +266,20 @@ jobs:
 
       - name: Build extension-service emit for WSS unit suite
         run: |
+          # Build all svc-* packages (migrated from src/index.js to dist/index.js).
+          # These are dependencies of extension-service and the WSS unit suite.
+          pnpm exec turbo run build \
+            --filter=@cybercontrol/svc-fill-planner \
+            --filter=@cybercontrol/svc-knowledge \
+            --filter=@cybercontrol/svc-session \
+            --filter=@cybercontrol/svc-runtime \
+            --filter=@cybercontrol/svc-learning \
+            --filter=@cybercontrol/svc-teach \
+            --filter=@cybercontrol/svc-ai-mapper \
+            --filter=@cybercontrol/svc-shared \
+            --filter=@cybercontrol/wa-auth \
+            --filter=@cybercontrol/wa-service \
+            --filter=@cybercontrol/wa-resolver
           # @cc/mapper browser sources must not be pulled into NodeNext tsc;
           # emit node dist for split-dob / mapping-relation first (paths remap).
           pnpm --filter @cc/mapper run build:node

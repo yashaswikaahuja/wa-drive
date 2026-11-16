@@ -6,14 +6,20 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./vendor": { "types": "./dist/vendor.d.ts" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vendor": {
+      "types": "./dist/vendor.d.ts"
+    }
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "node --experimental-strip-types ../../tooling/run-dist-node-tests.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "dotenv": "^17.4.2",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.20.0"
