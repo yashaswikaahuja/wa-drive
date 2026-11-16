@@ -540,7 +540,7 @@ export default function PdfWorkspace() {
     ? { filter: `brightness(${100 + page.tone.brightness}%) contrast(${100 + page.tone.contrast}%)` }
     : undefined;
 
-  const modeCls = (on: boolean) =>
+  const modeCls = (_on: boolean) =>
     `inline-flex items-center gap-1.5 shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium ${FOCUS}`;
 
   return (

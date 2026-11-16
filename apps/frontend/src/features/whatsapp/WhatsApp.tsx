@@ -622,7 +622,7 @@ export default function WhatsApp() {
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [viewerFile, setViewerFile] = useState<Message | null>(null);
   const [viewerResolved, setViewerResolved] = useState<MediaViewerFile | null>(null);
-  const [viewerOpening, setViewerOpening] = useState(false);
+  const [, setViewerOpening] = useState(false);
   const viewerBlobUrlRef = useRef<string | null>(null);
   const [selectedDocs, setSelectedDocs] = useState<Map<string, Message>>(new Map());
   const [showPicker, setShowPicker] = useState(false);

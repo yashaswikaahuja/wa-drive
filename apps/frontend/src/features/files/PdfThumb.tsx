@@ -57,7 +57,6 @@ async function rasterPdfPage(fileId: string): Promise<string> {
 
   const pdf = await pdfjs.getDocument({
     data: bytes,
-    isEvalSupported: false,
     useSystemFonts: true,
     verbosity: 0,
   }).promise;
@@ -72,7 +71,7 @@ async function rasterPdfPage(fileId: string): Promise<string> {
     await page.render({ canvasContext: ctx, viewport, canvas } as any).promise;
     return canvas.toDataURL('image/jpeg', 0.72);
   } finally {
-    try { await pdf.destroy(); } catch { /* stay */ }
+    try { await (pdf as any).cleanup?.(); } catch { /* stay */ }
   }
 }
 
