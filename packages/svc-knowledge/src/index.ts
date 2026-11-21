@@ -24,6 +24,19 @@ export {
   STATUS_PRIORITY,
 } from './scope-resolver.js';
 export * from './mapping-observations.js';
+export { ensureSemanticSchema } from './semantic/schema.js';
+export { judgeMappingCandidates } from './semantic/judgment.js';
+export {
+  fieldSignature,
+  fieldSourceText,
+  addressSourceText,
+  cosineSimilarity,
+  assertNoIdentityText,
+} from './semantic/text.js';
+export * from './semantic/store.js';
+export { semanticMetrics } from './semantic/metrics.js';
+export { deriveLifecycle, normalizeAddressParts, differingComponents } from './semantic/address.js';
+export type { Embedder } from './semantic/embedding.js';
 export { setPool } from './db-adapter.js';
 export { setStoreAdapter } from './store-adapter.js';
 export * as knowledgeStore from './knowledge-store.js';
