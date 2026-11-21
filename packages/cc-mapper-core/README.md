@@ -6,7 +6,7 @@ CyberControl mapper core: types, field identity, DOB split and mapping relations
 - **Package:** `@cc/mapper-core` (library)
 - **Department:** extension
 - **Depends on:** no other workspace packages
-- **Used by:** `apps/extension-service`, `packages/cc-mapper`
+- **Used by:** `packages/cc-mapper`
 - **Entry points:** `./types`, `./field-ident`, `./split-dob`, `./mapping-relation`, `./persist-options`
 - **Scripts:** `build`, `typecheck`, `test`
 <!-- generated:end -->

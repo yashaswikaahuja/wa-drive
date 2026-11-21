@@ -32,8 +32,8 @@ const packageNames = [
   'svc-runtime',
 ];
 
-// Plain-JS @cc packages needed at runtime (date splitter for WSS fill).
-const ccPackageNames = ['cc-mapper-core'];
+// Node-ESM packages needed at runtime (date splitter and mapping relations for WSS fill).
+const ccPackageNames = ['svc-mapping-core'];
 
 // Include package dist/ (compiled TS). Only skip nested node_modules.
 const copyFilter = (source) => path.basename(source) !== 'node_modules';
@@ -139,24 +139,24 @@ for (const packageName of ccPackageNames) {
   if (!fs.existsSync(source)) {
     throw new Error(`missing workspace package: ${source}`);
   }
-  // @cc/mapper-core Node ESM under dist/ for Docker Node 20 (plain node, no strip-types).
-  if (packageName === 'cc-mapper-core') {
+  // @cybercontrol/svc-mapping-core Node ESM under dist/ for Docker Node 20 (plain node, no strip-types).
+  if (packageName === 'svc-mapping-core') {
     const requiredNodeEntries = ['split-dob.js', 'mapping-relation.js', 'persist-options.js'];
     const missing = requiredNodeEntries.filter((name) => !fs.existsSync(path.join(source, 'dist', name)));
     if (missing.length) {
-      console.log('Building @cc/mapper-core Node ESM (split-dob / mapping-relation / persist-options)…');
-      const result = spawnSync('pnpm', ['--filter', '@cc/mapper-core', 'build:node'], {
+      console.log('Building @cybercontrol/svc-mapping-core Node ESM (split-dob / mapping-relation / persist-options)…');
+      const result = spawnSync('pnpm', ['--filter', '@cybercontrol/svc-mapping-core', 'build:node'], {
         cwd: repositoryRoot,
         stdio: 'inherit',
         shell: true,
       });
       if (result.status !== 0) {
-        throw new Error('failed to build @cc/mapper-core Node ESM');
+        throw new Error('failed to build @cybercontrol/svc-mapping-core Node ESM');
       }
     }
     for (const name of requiredNodeEntries) {
       if (!fs.existsSync(path.join(source, 'dist', name))) {
-        throw new Error(`package cc-mapper-core is missing dist/${name} after build:node`);
+        throw new Error(`package svc-mapping-core is missing dist/${name} after build:node`);
       }
     }
   }
@@ -170,8 +170,8 @@ for (const packageName of packageNames) {
   nextDeps[`@cybercontrol/${packageName}`] = `file:./vendor/${packageName}`;
 }
 for (const packageName of ccPackageNames) {
-  // packages/cc-<name> is published under the @cc/<name> scope
-  const scopeName = `@cc/${packageName.replace(/^cc-/, '')}`;
+  // packages/svc-<name> is vendored under the @cybercontrol/svc-<name> scope
+  const scopeName = `@cybercontrol/${packageName}`;
   nextDeps[scopeName] = `file:./vendor/${packageName}`;
 }
 for (const [name, version] of Object.entries(nextDeps) as any) {
