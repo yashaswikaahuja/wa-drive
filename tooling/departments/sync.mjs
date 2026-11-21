@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { loadManifest, repoRoot } from './lib.mjs';
+import { isExcluded, loadManifest, repoRoot } from './lib.mjs';
 
 // ------------------------------------------------------------------ args
 const argv = process.argv.slice(2);
@@ -52,6 +52,9 @@ if (!val('--repo') && !val('--workdir')) usage();
 if (val('--repo') && names.length > 1) usage();
 
 // ------------------------------------------------------------------ helpers
+// Files that must never be imported from a department checkout: the export exclusions (env files, dist, logs, ...)
+// plus any real .env (templates such as .env.example are fine).
+const ignoredForSync = (p) => isExcluded(p, manifest) || (/(^|\/)\.env(\.|$)/.test(p) && !/(example|sample|template)/.test(p));
 const run = (cwd, bin, ...a) => execFileSync(bin, a, { cwd, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const git = (cwd, ...a) => run(cwd, 'git', ...a);
 
@@ -248,7 +251,8 @@ function doPull(dept) {
   const spec = manifest.departments[dept];
   const dir = checkout(dept);
   const sha = baselineSha(dept, dir);
-  const theirs = listFiles(dir);
+  // Same exclusions as the export (env files, dist, logs, ...): ignored or untracked local files must never be imported.
+  const theirs = new Map([...listFiles(dir)].filter(([p]) => !ignoredForSync(p)));
   const base = exportAt(dept, sha);
   const moved = Object.entries(manifest.database?.migrationOwners ?? {}).filter(([, o]) => o === dept).map(([f]) => path.posix.basename(f));
   const dest = manifest.database?.migrationDestinations?.[dept];
@@ -285,7 +289,7 @@ function doStatus(dept) {
   const base = exportAt(dept, sha);
   const head = git(repoRoot, 'rev-parse', 'HEAD');
   const out = plan(exportNow(dept), base, dir, () => null);
-  const inn = plan(listFiles(dir), base, repoRoot, (p) => (manifest.departments[dept].units.some((u) => p.startsWith(u + '/')) ? null : { category: 'outside' }));
+  const inn = plan(new Map([...listFiles(dir)].filter(([p]) => !ignoredForSync(p))), base, repoRoot, (p) => (manifest.departments[dept].units.some((u) => p.startsWith(u + '/')) ? null : { category: 'outside' }));
   const n = (r) => r.apply.length + r.review.length;
   console.log(`${dept.padEnd(18)} baseline ${sha.slice(0, 8)}  monorepo ${head.slice(0, 8)}  to push: ${n(out)} files${out.conflicts.length ? ` (${out.conflicts.length} conflicts)` : ''}  to pull: ${n(inn)} files${inn.conflicts.length ? ` (${inn.conflicts.length} conflicts)` : ''}`);
 }
