@@ -1,7 +1,7 @@
 {
   "name": "@cc/mapper-core",
   "version": "1.0.0",
-  "description": "CyberControl mapper core: types, field identity, DOB split and mapping relations shared by the extension and the extension-service",
+  "description": "Types, field identity, DOB split, mapping relations and option-persist rules the extension mapper (@cc/mapper) builds on",
   "type": "module",
   "main": "./src/types.ts",
   "exports": {

@@ -49,7 +49,7 @@ Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, 
 | `packages/cc-executor` | extension | CyberControl fill executor - sequential kernel + capability modules |
 | `packages/cc-extractor` | extension | CyberControl form extractor - DOM scan, fingerprint, correction observer |
 | `packages/cc-mapper` | extension | CyberControl field mapper - fuzzy match, rule engine wiring, AI match (TypeScript) |
-| `packages/cc-mapper-core` | extension | CyberControl mapper core: types, field identity, DOB split and mapping relations shared by the extension and the extension-service |
+| `packages/cc-mapper-core` | extension | Types, field identity, DOB split, mapping relations and option-persist rules the extension mapper (@cc/mapper) builds on |
 | `packages/cc-orchestrator` | extension | CyberControl fill orchestrator - sequential kernel + ActionPlan paths |
 | `packages/cc-plugins` | extension | CyberControl autofill plugins - keystroke, cascade-select, ng-dropdown, button-click |
 | `packages/cc-shared` | extension | CyberControl shared utilities - DOM utils, LLM client, option match, network idle |
