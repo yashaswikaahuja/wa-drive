@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { checkDatabase } from './db.mjs';
 import { departmentUnits, internalDeps, loadManifest, loadUnits, repoRoot, trackedFiles } from './lib.mjs';
 
 const manifest = loadManifest();
@@ -66,7 +67,10 @@ for (const f of files) {
   }
 }
 
-// 4. Optional: changed package source requires a README change in the same diff.
+// 4. Database ownership and declared cross-department table access.
+errors.push(...checkDatabase(files, manifest));
+
+// 5. Optional: changed package source requires a README change in the same diff.
 const docsIdx = process.argv.indexOf('--docs');
 if (docsIdx !== -1) {
   const base = process.argv[docsIdx + 1];

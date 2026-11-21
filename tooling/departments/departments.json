@@ -63,6 +63,33 @@
       "rootFiles": ["tooling/tsconfig.base.json", "tooling/find-repo-root.ts"]
     }
   },
+  "database": {
+    "$comment": "One PostgreSQL serves all departments. A table has one owner. Cross-department access must be declared here (read or write) and is checked by check.mjs. Owners keep their migrations; other departments get a read-only DDL snapshot of the tables they declare.",
+    "migrationOwners": {
+      "apps/backend/migrations/wa_auth.sql": "whatsapp",
+      "apps/backend/migrations/017_workspace_wa_contacts.sql": "whatsapp"
+    },
+    "migrationDestinations": {
+      "whatsapp": "apps/whatsapp-service/migrations"
+    },
+    "access": {
+      "extension-service": {
+        "profiles": "read",
+        "workspaces": "read",
+        "extraction_cache": "read",
+        "sessions": "write",
+        "corrections": "write"
+      },
+      "whatsapp": {
+        "drive_files": "read",
+        "workspaces": "read"
+      },
+      "backend": {
+        "ext_kv_store": "write",
+        "wa_assignments": "write"
+      }
+    }
+  },
   "ownerOnly": {
     "$comment": "Never exported. Infra, CI, deploy config, architecture doctrine, and admin surfaces.",
     "units": ["apps/owner-panel", "apps/cyb-cli"],

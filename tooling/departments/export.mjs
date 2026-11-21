@@ -11,6 +11,7 @@ import {
   departmentUnits, isExcluded, loadManifest, loadUnits, repoRoot, trackedFiles,
 } from './lib.mjs';
 import { applyBlock, renderBlock } from './readmes.mjs';
+import { migrationOwner, orderedMigrations, sharedSchema, tableOwners } from './db.mjs';
 
 const args = process.argv.slice(2);
 const target = args[0];
@@ -49,8 +50,14 @@ function exportDepartment(name) {
   const scope = new Set(dirs);
   const skip = new Set(dept.excludeFiles ?? []);
   const copied = [];
+  const migrationDest = manifest.database?.migrationDestinations?.[name];
+  const migrationsOut = []; // repo-relative paths inside the export, in apply order
   for (const f of allFiles) {
     if (skip.has(f) || isExcluded(f, manifest)) continue;
+    const isMigration = /^apps\/[^/]+\/migrations\/[^/]+\.sql$/.test(f);
+    const migOwner = isMigration ? migrationOwner(f, manifest) : null;
+    // A migration moved to another department's ownership is not shipped here.
+    if (isMigration && migOwner !== name) continue;
     const inUnit = dirs.some((d) => f.startsWith(d + '/'));
     if (!inUnit && !dept.rootFiles.includes(f)) continue;
     const dest = path.join(out, f);
@@ -58,6 +65,54 @@ function exportDepartment(name) {
     fs.copyFileSync(path.join(repoRoot, f), dest);
     copied.push(f);
   }
+  // Migrations owned by this department but stored under another department in the monorepo.
+  for (const f of orderedMigrations(allFiles, manifest, name)) {
+    if (dirs.some((d) => f.startsWith(d + '/'))) { migrationsOut.push(f); continue; }
+    if (!migrationDest) throw new Error(`${name} owns ${f} but has no migrationDestinations entry`);
+    const rel = `${migrationDest}/${path.posix.basename(f)}`;
+    write(out, rel, fs.readFileSync(path.join(repoRoot, f)));
+    migrationsOut.push(rel);
+    copied.push(rel);
+  }
+
+  // Database: owned tables, read-only snapshots of shared tables, and a local dev database.
+  const { owners } = tableOwners(allFiles, manifest);
+  const ownedTables = [...owners].filter(([, o]) => o === name).map(([t]) => t).sort();
+  const shared = sharedSchema(allFiles, manifest, name);
+  const accessMap = manifest.database?.access?.[name] ?? {};
+  for (const s of shared) {
+    const header = [
+      `-- READ-ONLY snapshot of tables owned by "${s.owner}": ${s.tables.join(', ')}.`,
+      '-- Lets you run this department locally. Do not edit. To change these tables, open an issue for the owner.',
+      '-- Foreign keys are removed here; the owner enforces them in the real database.',
+      ...(s.skipped.length ? ['-- NOT INCLUDED (conditional blocks): ' + s.skipped.join('; ')] : []),
+      ...(s.missing.length ? ['-- NO DDL FOUND (created by the owner at runtime): ' + s.missing.join(', ')] : []),
+      '',
+    ];
+    write(out, `db/shared-schema/${s.owner}.sql`, header.join('\n') + '\n' + s.statements.join('\n\n') + '\n');
+  }
+  write(out, 'db/migration-order.txt', migrationsOut.join('\n') + '\n');
+  write(out, 'db/docker-compose.yml', fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/docker-compose.yml'), 'utf8'));
+  write(out, 'db/apply.mjs', fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/apply.mjs'), 'utf8'));
+  const accessRows = Object.entries(accessMap).map(([t, mode]) => `| \`${t}\` | ${owners.get(t)} | ${mode} |`);
+  const dbSection = [
+    '## Database',
+    '',
+    'One PostgreSQL database serves every department. This repository owns some tables and may touch a few others.',
+    '',
+    `**Tables this department owns** (you may change them through migrations in this repo): ${ownedTables.length ? ownedTables.map((t) => `\`${t}\``).join(', ') : 'none'}.`,
+    '',
+    accessRows.length ? '**Tables owned by others** (declared access only; their DDL is in `db/shared-schema/` for local use):' : '**Tables owned by others:** none.',
+    '',
+    ...(accessRows.length ? ['| Table | Owner | Your access |', '|-------|-------|-------------|', ...accessRows, ''] : []),
+    'Rules: add migrations only for tables you own. Never alter a shared snapshot. If you need a new table or column from another department, open an issue describing the data you need.',
+    '',
+    'Local database: `docker compose -f db/docker-compose.yml up -d`, then `node db/apply.mjs`.',
+    '',
+  ].join('\n');
+  write(out, 'db/README.md', dbSection.replace('## Database', '# Database'));
+  const hasDb = ownedTables.length > 0 || accessRows.length > 0;
+  if (!hasDb) fs.rmSync(path.join(out, 'db'), { recursive: true, force: true });
 
   // Shared packages sometimes run steps that only exist in their owner's repo.
   for (const [dir, scripts] of Object.entries(dept.scriptOverrides ?? {})) {
@@ -100,6 +155,7 @@ function exportDepartment(name) {
     '',
     'Each package has a `README.md` with its dependencies, entry points and rules. Read it before editing the package.',
     '',
+    hasDb ? dbSection : '',
     rules,
   ].join('\n'));
 
