@@ -15,7 +15,7 @@ const compose = path.join(root, 'db/docker-compose.yml');
 function psql(sql) {
   return spawnSync(
     'docker',
-    ['compose', '-f', compose, 'exec', '-T', 'postgres', 'psql', '-U', 'cybercontrol_app', '-d', 'cybercontrol', '-v', 'ON_ERROR_STOP=0'],
+    ['compose', '-f', compose, 'exec', '-T', 'postgres', 'psql', '-U', 'cybercontrol_app', '-d', '__DB_NAME__', '-v', 'ON_ERROR_STOP=0'],
     { input: sql, encoding: 'utf8', maxBuffer: 1 << 26 },
   );
 }

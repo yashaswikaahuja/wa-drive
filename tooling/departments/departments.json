@@ -64,7 +64,12 @@
     }
   },
   "database": {
-    "$comment": "One PostgreSQL serves all departments. A table has one owner. Cross-department access must be declared here (read or write) and is checked by check.mjs. Owners keep their migrations; other departments get a read-only DDL snapshot of the tables they declare.",
+    "$comment": "Each department that owns tables gets its own PostgreSQL database (names below). A table has one owner. `access` lists cross-DATABASE links: the department must reach those tables through the owner (API, or a read-only connection to the owner database). check.mjs enforces that every use is declared. Other departments get a read-only DDL snapshot of declared tables for local development only.",
+    "names": {
+      "backend": "cc_backend",
+      "extension-service": "cc_extension_service",
+      "whatsapp": "cc_whatsapp"
+    },
     "migrationOwners": {
       "apps/backend/migrations/wa_auth.sql": "whatsapp",
       "apps/backend/migrations/017_workspace_wa_contacts.sql": "whatsapp"

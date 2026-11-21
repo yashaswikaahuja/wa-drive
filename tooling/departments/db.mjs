@@ -164,6 +164,18 @@ export function checkDatabase(files, manifest) {
       else if (use.write && declared !== 'write') errors.push(`db: ${dept} writes ${table} but only has ${declared} access, e.g. ${sample}`);
     }
   }
+  // Every department that owns tables needs its own, unique database name.
+  const names = manifest.database?.names ?? {};
+  const seen = new Map();
+  for (const owner of new Set(owners.values())) {
+    if (!names[owner]) errors.push(`db: ${owner} owns tables but has no database name in database.names`);
+  }
+  for (const [dept, name] of Object.entries(names)) {
+    if (!manifest.departments[dept]) errors.push(`db: database.names has unknown department ${dept}`);
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) errors.push(`db: database name ${name} must be lowercase letters, digits and underscores`);
+    if (seen.has(name)) errors.push(`db: ${dept} and ${seen.get(name)} share database ${name}`);
+    seen.set(name, dept);
+  }
   // Declared access must refer to real tables the department does not own.
   for (const [dept, tables] of Object.entries(access)) {
     for (const table of Object.keys(tables)) {

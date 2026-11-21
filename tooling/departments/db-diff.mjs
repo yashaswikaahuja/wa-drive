@@ -3,6 +3,8 @@
 //   node tooling/departments/db-diff.mjs                    ownership matrix (table x department)
 //   node tooling/departments/db-diff.mjs <dept>             what <dept> owns, may touch, and cannot see
 //   node tooling/departments/db-diff.mjs --drift <exports>  compare exported db/ files with a fresh render
+//   node tooling/departments/db-diff.mjs --links           cross-database links the code still has (need an API or second connection)
+//   node tooling/departments/db-diff.mjs --provision        SQL that creates one database and one login role per department
 //   add --json for machine output
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +18,7 @@ const driftDir = driftIdx >= 0 ? args[driftIdx + 1] : null;
 const dept = args.find((a, i) => !a.startsWith('--') && (driftIdx < 0 || i !== driftIdx + 1));
 
 const manifest = loadManifest();
+const names = manifest.database?.names ?? {};
 const files = trackedFiles();
 const depts = Object.keys(manifest.departments);
 const { owners } = tableOwners(files, manifest);
@@ -40,7 +43,7 @@ function matrix() {
   const rows = tables.map((t) => ({ table: t, owner: owners.get(t) ?? '?', ...Object.fromEntries(depts.map((d) => [d, level(t, d)])) }));
   if (json) return console.log(JSON.stringify(rows, null, 2));
   const sym = { owner: 'OWNER', write: 'rw', read: 'r', none: '-' };
-  console.log(['table', ...depts].join(' | '));
+  console.log(['table', ...depts.map((d) => names[d] ? d + ' [' + names[d] + ']' : d)].join(' | '));
   console.log(['---', ...depts.map(() => '---')].join(' | '));
   for (const r of rows) console.log([r.table, ...depts.map((d) => sym[r[d]])].join(' | '));
   console.log(`\n${tables.length} tables. Orphans (owner unknown): ${tables.filter((t) => !owners.get(t)).join(', ') || 'none'}`);
@@ -51,7 +54,7 @@ function one(d) {
   const v = view(d);
   const unused = [...v.read, ...v.write].filter((t) => !usage.get(d)?.has(t));
   if (json) return console.log(JSON.stringify({ department: d, ...v, declaredButUnused: unused }, null, 2));
-  console.log(`# ${d}`);
+  console.log(`# ${d}  database: ${names[d] ?? 'none (owns no tables)'}`);
   console.log(`owns (${v.owns.length}):  ${v.owns.join(', ') || '-'}`);
   console.log(`write (${v.write.length}): ${v.write.join(', ') || '-'}`);
   console.log(`read (${v.read.length}):  ${v.read.join(', ') || '-'}`);
@@ -84,6 +87,32 @@ function drift(dir) {
   console.log(`db drift ok: ${depts.length} exports match the monorepo`);
 }
 
-if (driftDir) drift(path.resolve(driftDir));
+function links() {
+  const rows = [];
+  for (const [d, byTable] of usage) {
+    for (const [t, use] of byTable) {
+      if (owners.get(t) === d) continue;
+      rows.push({ from: `${d} (${names[d] ?? 'no db'})`, to: `${owners.get(t)} (${names[owners.get(t)]})`, table: t, mode: use.write ? 'read+write' : 'read', files: [...use.files] });
+    }
+  }
+  if (json) return console.log(JSON.stringify(rows, null, 2));
+  console.log('Code that crosses a database boundary after the split. Each needs an owner API call or a second connection:\n');
+  for (const r of rows) console.log(`${r.from} -> ${r.to}: ${r.table} [${r.mode}]\n    ${r.files.join('\n    ')}`);
+  console.log(`\n${rows.length} cross-database links.`);
+}
+
+function provision() {
+  const out = ['-- Run as a superuser. One database and one login role per department.', '-- Set real passwords from your secret store; never commit them.', ''];
+  for (const [d, db] of Object.entries(names)) {
+    const role = `${db}_app`;
+    out.push(`CREATE ROLE ${role} LOGIN PASSWORD :'${role}_password';`, `CREATE DATABASE ${db} OWNER ${role};`, `REVOKE CONNECT ON DATABASE ${db} FROM PUBLIC;`);
+    out.push(`-- ${d}: owns ${tables.filter((t) => owners.get(t) === d).length} tables`, '');
+  }
+  console.log(out.join('\n'));
+}
+
+if (args.includes('--links')) links();
+else if (args.includes('--provision')) provision();
+else if (driftDir) drift(path.resolve(driftDir));
 else if (dept) one(dept);
 else matrix();

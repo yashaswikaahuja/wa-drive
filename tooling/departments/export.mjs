@@ -92,17 +92,19 @@ function exportDepartment(name) {
     write(out, `db/shared-schema/${s.owner}.sql`, header.join('\n') + '\n' + s.statements.join('\n\n') + '\n');
   }
   write(out, 'db/migration-order.txt', migrationsOut.join('\n') + '\n');
-  write(out, 'db/docker-compose.yml', fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/docker-compose.yml'), 'utf8'));
-  write(out, 'db/apply.mjs', fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/apply.mjs'), 'utf8'));
+  const dbName = manifest.database?.names?.[name] ?? `cc_${name.replace(/-/g, '_')}`;
+  const sub = (s) => s.replaceAll('__DB_NAME__', dbName);
+  write(out, 'db/docker-compose.yml', sub(fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/docker-compose.yml'), 'utf8')));
+  write(out, 'db/apply.mjs', sub(fs.readFileSync(path.join(repoRoot, 'tooling/departments/templates/db/apply.mjs'), 'utf8')));
   const accessRows = Object.entries(accessMap).map(([t, mode]) => `| \`${t}\` | ${owners.get(t)} | ${mode} |`);
   const dbSection = [
     '## Database',
     '',
-    'One PostgreSQL database serves every department. This repository owns some tables and may touch a few others.',
+    `Each department has its own PostgreSQL database. This repository's database is \`${dbName}\` (set it as \`DATABASE_URL\`). It owns the tables below and reaches a few tables in other departments' databases.`,
     '',
     `**Tables this department owns** (you may change them through migrations in this repo): ${ownedTables.length ? ownedTables.map((t) => `\`${t}\``).join(', ') : 'none'}.`,
     '',
-    accessRows.length ? '**Tables owned by others** (declared access only; their DDL is in `db/shared-schema/` for local use):' : '**Tables owned by others:** none.',
+    accessRows.length ? '**Tables in other departments\' databases** (declared access only). You cannot join them with your own tables. In deployment, get the data through the owner (API or a read-only connection they provide). Their DDL is in `db/shared-schema/` as a local development stub:' : '**Tables owned by others:** none.',
     '',
     ...(accessRows.length ? ['| Table | Owner | Your access |', '|-------|-------|-------------|', ...accessRows, ''] : []),
     'Rules: add migrations only for tables you own. Never alter a shared snapshot. If you need a new table or column from another department, open an issue describing the data you need.',
