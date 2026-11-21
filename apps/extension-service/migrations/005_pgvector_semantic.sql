@@ -1,6 +1,6 @@
 -- Issue #367: pgvector semantic memory foundation.
 -- Structured rows stay the source of truth. Embeddings are retrieval indexes only.
--- The embedding column is an unconstrained `vector`, so the model (and its
+-- The embedding column is an unconstrained "vector", so the model (and its
 -- dimension) can change. Queries filter by model_id, model_version and
 -- dimensions before comparing vectors.
 -- HNSW/IVFFlat indexes are intentionally omitted until data size and query

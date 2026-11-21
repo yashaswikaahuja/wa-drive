@@ -65,6 +65,43 @@ const demoted = await sem.recordMappingOutcome(id, ws, 'failure');
 assert.equal(demoted.validationState, 'rejected');
 assert.equal((await sem.resolveFieldMapping(field, embedder)).action, 'fallback');
 
+// Batch lookup: exact + semantic + identity-text field in one call, one embedding batch.
+{
+  const bws = `ws-${rand()}`;
+  const nameField = { workspaceId: bws, label: 'Name of Applicant', sectionLabel: 'Details', inputType: 'text', mappingType: 'profile_attribute' };
+  const memId = await sem.saveValidatedMapping({ ...nameField, canonicalKey: 'full_name' }, embedder);
+  let batchCalls = 0;
+  const counting = { ...embedder, async embedBatch(texts) { batchCalls++; return Promise.all(texts.map((t) => embedder.embed(t))); } };
+  const out = await sem.resolveFieldMappings([
+    nameField,
+    { ...nameField, label: 'Name of the Applicant' },
+    { ...nameField, label: 'Pincode 845401 2345 6789 0123' },
+    { ...nameField, label: 'Bank IFSC' },
+  ], counting);
+  assert.equal(batchCalls, 1, 'misses share one embedding call');
+  assert.equal(out[0].ok && out[0].path, 'exact');
+  assert.equal(out[1].ok && out[1].action, 'reuse');
+  assert.equal(out[1].candidate.id, memId);
+  assert.equal(out[2].ok, false, 'identity-looking text is refused');
+  assert.equal(out[3].ok && out[3].action, 'fallback');
+
+  // Feedback through semantic record ids.
+  const { recordSemanticOutcome, rememberPromotedMapping } = await import('../dist/semantic/promotion.js');
+  assert.equal((await recordSemanticOutcome(`semantic:${memId}`, bws, 'success')).validationState, 'validated');
+  assert.equal(await recordSemanticOutcome(`semantic:${memId}`, otherWs, 'success'), null, 'other workspace cannot touch it');
+
+  // A promoted knowledge record lands in memory with the same signature the lookup uses.
+  const config = { enabled: true, embedder, autoAcceptSemantic: false };
+  const promotedId = await rememberPromotedMapping({
+    kind: 'field_mapping', status: 'active', scope: { portal_id: 'portal.example' },
+    payload: { field_label: 'Father Name', profile_key: 'father_name', field_context: { label: 'Father Name', section: 'Family', input_type: 'text', option_labels: [] } },
+  }, bws, config);
+  assert.ok(promotedId);
+  const hit = await sem.resolveFieldMappings([{ workspaceId: bws, label: 'Father Name', sectionLabel: 'Family', inputType: 'text', mappingType: 'profile_attribute' }], embedder);
+  assert.equal(hit[0].path, 'exact');
+  assert.equal(hit[0].candidate.canonicalKey, 'father_name');
+}
+
 // Addresses.
 const village = `Village${rand()}`;
 const pin = String(800000 + Math.floor(Math.random() * 99999));

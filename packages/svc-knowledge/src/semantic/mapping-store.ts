@@ -1,7 +1,7 @@
 import { pool } from '../db-adapter.js';
 import { ensureSemanticSchema } from './schema.js';
 import { judgeMappingCandidates, type Judgment, type JudgmentOptions } from './judgment.js';
-import { embedWithRetry, toVectorLiteral, type Embedder } from './embedding.js';
+import { embedBatchWithRetry, embedWithRetry, toVectorLiteral, type Embedder } from './embedding.js';
 import { upsertEmbedding } from './embedding-store.js';
 import { semanticMetrics } from './metrics.js';
 import { fieldSignature, fieldSourceText } from './text.js';
@@ -30,12 +30,66 @@ const FAILURE_REJECT_THRESHOLD = 2;
 export async function resolveFieldMapping(
   input: FieldQuery,
   embedder: Embedder,
-  options: { judgment?: JudgmentOptions; candidateLimit?: number } = {},
+  options: ResolveOptions = {},
 ): Promise<ResolvedMapping> {
   await ensureSemanticSchema();
   semanticMetrics.count('mapping_resolutions');
-  const signature = fieldSignature(input);
+  const exact = await exactLookup(input);
+  if (exact) return exact;
+  const queryVector = await embedWithRetry(embedder, fieldSourceText(input));
+  return semanticLookup(input, queryVector, embedder, options);
+}
 
+export interface ResolveOptions {
+  judgment?: JudgmentOptions;
+  candidateLimit?: number;
+}
+
+export type BatchResolution =
+  | ({ ok: true } & ResolvedMapping)
+  | { ok: false; error: string };
+
+/**
+ * Batch form of resolveFieldMapping: exact lookups first, then one embedding
+ * call for every miss. A field that fails (identity text, bad input) gets
+ * ok:false and the caller sends it to the mapper AI; other fields still resolve.
+ * An embedding or database failure rejects the whole call.
+ */
+export async function resolveFieldMappings(
+  inputs: FieldQuery[],
+  embedder: Embedder,
+  options: ResolveOptions = {},
+): Promise<BatchResolution[]> {
+  await ensureSemanticSchema();
+  const results: BatchResolution[] = new Array(inputs.length);
+  const misses: { index: number; source: string }[] = [];
+
+  for (let i = 0; i < inputs.length; i++) {
+    semanticMetrics.count('mapping_resolutions');
+    let source: string;
+    try {
+      source = fieldSourceText(inputs[i]);
+    } catch (error) {
+      results[i] = { ok: false, error: (error as Error).message };
+      continue;
+    }
+    const exact = await exactLookup(inputs[i]);
+    if (exact) results[i] = { ok: true, ...exact };
+    else misses.push({ index: i, source });
+  }
+
+  if (misses.length) {
+    const vectors = await embedBatchWithRetry(embedder, misses.map((m) => m.source));
+    for (let j = 0; j < misses.length; j++) {
+      const { index } = misses[j];
+      results[index] = { ok: true, ...(await semanticLookup(inputs[index], vectors[j], embedder, options)) };
+    }
+  }
+  return results;
+}
+
+async function exactLookup(input: FieldQuery): Promise<ResolvedMapping | null> {
+  const signature = fieldSignature(input);
   const exact = await pool.query(
     `SELECT id, canonical_key, mapping_type, validation_state, success_count, failure_count
      FROM mapping_memory
@@ -55,9 +109,15 @@ export async function resolveFieldMapping(
       candidate: toCandidate(row, 1),
     };
   }
+  return null;
+}
 
-  const source = fieldSourceText(input);
-  const queryVector = await embedWithRetry(embedder, source);
+async function semanticLookup(
+  input: FieldQuery,
+  queryVector: number[],
+  embedder: Embedder,
+  options: ResolveOptions,
+): Promise<ResolvedMapping> {
   const started = Date.now();
   // The MATERIALIZED CTE applies workspace/model/dimension filters first, so
   // rows embedded by another model can never reach the vector comparison.

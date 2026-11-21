@@ -37,6 +37,22 @@ export * from './semantic/store.js';
 export { semanticMetrics } from './semantic/metrics.js';
 export { deriveLifecycle, normalizeAddressParts, differingComponents } from './semantic/address.js';
 export type { Embedder } from './semantic/embedding.js';
+export {
+  createOpenRouterEmbedder,
+  semanticMemoryFromEnv,
+  getSemanticMemory,
+  _setSemanticMemory,
+  DEFAULT_EMBEDDING_MODEL,
+} from './semantic/openrouter-embedder.js';
+export type { SemanticMemoryConfig } from './semantic/openrouter-embedder.js';
+export {
+  SEMANTIC_RECORD_PREFIX,
+  semanticRecordId,
+  parseSemanticRecordId,
+  rememberPromotedMapping,
+  recordSemanticOutcome,
+} from './semantic/promotion.js';
+export type { FieldContext } from './semantic/promotion.js';
 export { setPool } from './db-adapter.js';
 export { setStoreAdapter } from './store-adapter.js';
 export * as knowledgeStore from './knowledge-store.js';

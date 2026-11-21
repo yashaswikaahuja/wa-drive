@@ -21,7 +21,7 @@ jobs:
     # (hostname cybercontrol-db on the tailnet). Never bake local/prod URLs into the image.
     services:
       postgres:
-        image: postgres:15
+        image: pgvector/pgvector:pg15
         env:
           POSTGRES_USER: cc
           POSTGRES_PASSWORD: ccpass
