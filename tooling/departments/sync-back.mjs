@@ -69,8 +69,11 @@ try {
     return out;
   };
   const theirs = list(repoDir);
-  const baseFiles = list(baseOut);
-  const same = (a, b) => Buffer.compare(fs.readFileSync(a), fs.readFileSync(b)) === 0;
+  const baseFiles = list(path.join(baseOut, dept));
+  // Windows checkouts may differ only in line endings; those are not real changes.
+  const norm = (buf) => (buf.includes(0) ? buf : Buffer.from(buf.toString('utf8').replace(/\r\n/g, '\n')));
+  const eq = (a, b) => Buffer.compare(norm(a), norm(b)) === 0;
+  const same = (a, b) => eq(fs.readFileSync(a), fs.readFileSync(b));
   const changes = [];
   for (const [p, f] of theirs) {
     if (!baseFiles.has(p)) changes.push({ p, kind: 'added' });
@@ -102,24 +105,24 @@ try {
 
     if (c.kind === 'added') {
       if (!exists) entry.action = { write: theirsBuf };
-      else if (Buffer.compare(oursBuf, theirsBuf) === 0) continue;
+      else if (eq(oursBuf, theirsBuf)) continue;
       else { plan.conflicts.push(`${p}: added in ${dept} but already exists in the monorepo with different content`); continue; }
     } else if (c.kind === 'deleted') {
       if (!exists) continue;
-      if (Buffer.compare(oursBuf, baseBuf) === 0) entry.action = { remove: true };
+      if (eq(oursBuf, baseBuf)) entry.action = { remove: true };
       else { plan.conflicts.push(`${p}: deleted in ${dept} but changed in the monorepo since the baseline`); continue; }
     } else {
       if (!exists) { plan.conflicts.push(`${p}: modified in ${dept} but no longer exists in the monorepo`); continue; }
-      if (Buffer.compare(oursBuf, theirsBuf) === 0) continue;
-      if (Buffer.compare(oursBuf, baseBuf) === 0) entry.action = { write: theirsBuf };
+      if (eq(oursBuf, theirsBuf)) continue;
+      if (eq(oursBuf, baseBuf)) entry.action = { write: theirsBuf };
       else if (isText(oursBuf) && isText(baseBuf) && isText(theirsBuf)) {
         const d = path.join(tmp, 'merge');
         fs.mkdirSync(d, { recursive: true });
-        fs.writeFileSync(path.join(d, 'ours'), oursBuf);
-        fs.writeFileSync(path.join(d, 'base'), baseBuf);
-        fs.writeFileSync(path.join(d, 'theirs'), theirsBuf);
+        fs.writeFileSync(path.join(d, 'ours'), norm(oursBuf));
+        fs.writeFileSync(path.join(d, 'base'), norm(baseBuf));
+        fs.writeFileSync(path.join(d, 'theirs'), norm(theirsBuf));
         const m = spawnSync('git', ['merge-file', '-p', path.join(d, 'ours'), path.join(d, 'base'), path.join(d, 'theirs')], { encoding: 'buffer', maxBuffer: 1 << 28 });
-        if (m.status === 0) entry.action = { write: m.stdout, merged: true };
+        if (m.status === 0) entry.action = { write: oursBuf.includes('\r\n') ? Buffer.from(m.stdout.toString('utf8').replace(/\n/g, '\r\n')) : m.stdout, merged: true };
         else { plan.conflicts.push(`${p}: both the monorepo and ${dept} changed the same lines`); continue; }
       } else { plan.conflicts.push(`${p}: binary file changed on both sides`); continue; }
     }
