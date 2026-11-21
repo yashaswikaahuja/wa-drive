@@ -1,0 +1,111 @@
+name: Department repos sync (Copybara)
+
+# Two directions, both run here in the private monorepo (never in a department repo, whose
+# contributors could otherwise read the token through a workflow change):
+#   export  monorepo master -> each department repo's main   (on every push to master)
+#   import  department PRs labelled "import" -> monorepo PRs  (every 30 minutes, or on demand)
+#
+# Needs secret DEPARTMENT_SYNC_TOKEN: a fine-grained token with Contents and Pull requests
+# read/write on wa-drive and the five cybercontrol-* department repos. See
+# tooling/departments/copybara/README.md.
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+    inputs:
+      direction:
+        description: export or import
+        type: choice
+        options: [export, import]
+        default: export
+      department:
+        description: department name, or "all"
+        default: all
+      pr:
+        description: import only, the department PR number (blank = all PRs labelled "import")
+        default: ''
+
+concurrency:
+  group: departments-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  COPYBARA_VERSION: v20261116
+  COPYBARA_SHA256: 50c3b0157770f3ae8e686be8beee59aec8ad5252d259cd277d6d2b8e18d1b066
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Install Copybara (pinned, checksum verified)
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/copybara.jar" \
+            "https://github.com/google/copybara/releases/download/${COPYBARA_VERSION}/copybara_deploy.jar"
+          echo "${COPYBARA_SHA256}  $RUNNER_TEMP/copybara.jar" | sha256sum -c -
+
+      - name: Configuration is current
+        run: node tooling/departments/copybara.mjs gen --check
+
+      - name: Credentials
+        env:
+          TOKEN: ${{ secrets.DEPARTMENT_SYNC_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::error::secret DEPARTMENT_SYNC_TOKEN is not set"; exit 1; fi
+          git config --global credential.helper store
+          printf 'https://x-access-token:%s@github.com\n' "$TOKEN" > ~/.git-credentials
+          chmod 600 ~/.git-credentials
+          echo "GH_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      - name: Export monorepo -> department repos
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.direction == 'export')
+        run: |
+          node tooling/departments/copybara.mjs export "${{ inputs.department || 'all' }}" \
+            --copybara "java -jar $RUNNER_TEMP/copybara.jar"
+
+      - name: Import labelled department PRs -> monorepo PRs
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.direction == 'import')
+        env:
+          DEPT: ${{ inputs.department || 'all' }}
+          PR: ${{ inputs.pr }}
+        run: |
+          status=0
+          for dept in $(node -e "const m=require('./tooling/departments/departments.json');const d=process.env.DEPT;console.log((d==='all'?Object.keys(m.departments):[d]).join(' '))"); do
+            repo=$(node -e "console.log(require('./tooling/departments/departments.json').departments['$dept'].remote)")
+            if [ -n "$PR" ]; then prs="$PR"; else
+              prs=$(gh pr list --repo "$repo" --state open --label import --json number --jq '.[].number')
+            fi
+            for pr in $prs; do
+              echo "::group::$dept #$pr"
+              node tooling/departments/copybara.mjs import "$dept" "$pr" --copybara "java -jar $RUNNER_TEMP/copybara.jar" || {
+                code=$?
+                # 4 = nothing new to import since the last run
+                if [ "$code" -ne 4 ]; then status=1; echo "::error::import of $repo#$pr failed"; fi
+              }
+              echo "::endgroup::"
+            done
+          done
+          exit $status
+
+      - name: Remove credentials
+        if: always()
+        run: rm -f ~/.git-credentials

@@ -18,8 +18,10 @@ const target = args[0];
 const outIdx = args.indexOf('--out');
 const outRoot = outIdx !== -1 ? path.resolve(args[outIdx + 1]) : null;
 const makeGit = args.includes('--git');
+// Copybara records the monorepo revision itself (GitOrigin-RevId); a marker file would change on every commit.
+const noMarker = args.includes('--no-marker');
 if (!target || !outRoot) {
-  console.error('usage: export.mjs <department|all> --out <dir> [--git]');
+  console.error('usage: export.mjs <department|all> --out <dir> [--git] [--no-marker]');
   process.exit(2);
 }
 
@@ -230,7 +232,7 @@ function exportDepartment(name) {
   write(out, 'docs/decisions/README.md', '# Decisions\n\nOne short file per decision future developers would ask "why" about: context, decision, consequences.\n');
   write(out, 'docs/handoff/README.md', '# Handoff notes\n\nOne file per unfinished issue: `<issue-number>.md` with what is done, what is left, the branch, and gotchas.\n');
   const dirtyTree = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: repoRoot, encoding: 'utf8' }).trim() !== '';
-  write(out, 'EXPORTED_FROM', `monorepo commit ${sha}${dirtyTree ? ' (dirty working tree)' : ''}\nexported ${new Date().toISOString()}\n`);
+  if (!noMarker) write(out, 'EXPORTED_FROM', `monorepo commit ${sha}${dirtyTree ? ' (dirty working tree)' : ''}\nexported ${new Date().toISOString()}\n`);
 
   // Leak report: names of other departments' packages that still appear in the export.
   const foreign = [...units.keys()].filter((d) => !scope.has(d));
