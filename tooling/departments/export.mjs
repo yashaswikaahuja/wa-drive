@@ -11,7 +11,7 @@ import {
   departmentUnits, isExcluded, loadManifest, loadUnits, repoRoot, trackedFiles,
 } from './lib.mjs';
 import { applyBlock, renderBlock } from './readmes.mjs';
-import { migrationOwner, orderedMigrations, sharedSchema, tableOwners } from './db.mjs';
+import { migrationOwner, orderedMigrations, sharedSchema, stripCrossOwnerForeignKeys, tableOwners } from './db.mjs';
 
 const args = process.argv.slice(2);
 const target = args[0];
@@ -70,7 +70,7 @@ function exportDepartment(name) {
     if (dirs.some((d) => f.startsWith(d + '/'))) { migrationsOut.push(f); continue; }
     if (!migrationDest) throw new Error(`${name} owns ${f} but has no migrationDestinations entry`);
     const rel = `${migrationDest}/${path.posix.basename(f)}`;
-    write(out, rel, fs.readFileSync(path.join(repoRoot, f)));
+    write(out, rel, stripCrossOwnerForeignKeys(fs.readFileSync(path.join(repoRoot, f), 'utf8'), name, tableOwners(allFiles, manifest).owners).sql);
     migrationsOut.push(rel);
     copied.push(rel);
   }

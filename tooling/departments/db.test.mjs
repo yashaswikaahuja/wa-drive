@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createdTables, splitStatements, statementTable, stripForeignKeys } from './db.mjs';
+import { createdTables, splitStatements, statementTable, stripCrossOwnerForeignKeys, stripForeignKeys } from './db.mjs';
 
 const sql = `
 -- a comment; with a semicolon
@@ -22,5 +22,11 @@ assert.ok(!/REFERENCES/i.test(fk));
 assert.match(fk, /w uuid NOT NULL,/);
 assert.equal(stripForeignKeys('ALTER TABLE p ADD CONSTRAINT f FOREIGN KEY (w) REFERENCES workspaces(id)'), null);
 assert.match(stripForeignKeys('ALTER TABLE p ADD COLUMN c int'), /ADD COLUMN c int/);
+
+const own = new Map([['workspaces', 'backend'], ['wa_x', 'whatsapp'], ['wa_y', 'whatsapp']]);
+const x = stripCrossOwnerForeignKeys('CREATE TABLE wa_x (w uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, y uuid REFERENCES wa_y(id));', 'whatsapp', own);
+assert.deepEqual(x.removed, ['workspaces']);
+assert.doesNotMatch(x.sql, /REFERENCES workspaces/);
+assert.match(x.sql, /REFERENCES wa_y\(id\)/);
 
 console.log('departments db tests ok');

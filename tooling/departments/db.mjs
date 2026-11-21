@@ -164,6 +164,7 @@ export function checkDatabase(files, manifest) {
       else if (use.write && declared !== 'write') errors.push(`db: ${dept} writes ${table} but only has ${declared} access, e.g. ${sample}`);
     }
   }
+  for (const f of crossOwnerForeignKeys(files, manifest)) errors.push(`db: cross-database foreign key in ${f}`);
   // Every department that owns tables needs its own, unique database name.
   const names = manifest.database?.names ?? {};
   const seen = new Map();
@@ -220,4 +221,38 @@ export function sharedSchema(files, manifest, dept) {
     result.push({ owner, tables: [...tables], statements: stmts, skipped, missing });
   }
   return result;
+}
+
+/**
+ * A table in another department's database cannot be a foreign key target. Remove inline
+ * REFERENCES clauses that point at tables the owning department does not own.
+ */
+export function stripCrossOwnerForeignKeys(sql, owner, owners) {
+  const removed = [];
+  const rx = /\s+REFERENCES\s+(?:public\.)?"?(\w+)"?\s*(?:\([^)]*\))?(?:\s+ON\s+(?:DELETE|UPDATE)\s+(?:CASCADE|SET\s+NULL|SET\s+DEFAULT|RESTRICT|NO\s+ACTION))*/gi;
+  const out = sql.replace(rx, (m, table) => {
+    if (owners.get(table) && owners.get(table) !== owner) { removed.push(table); return ''; }
+    return m;
+  });
+  const note = removed.length ? `-- Foreign key to ${[...new Set(removed)].join(', ')} removed: that table lives in another department's database.\n` : '';
+  return { sql: note + out, removed };
+}
+
+/** Cross-owner foreign keys in migrations a department keeps as-is (not stripped on export). */
+export function crossOwnerForeignKeys(files, manifest) {
+  const { owners } = tableOwners(files, manifest);
+  const found = [];
+  const moved = new Set(Object.keys(manifest.database?.migrationOwners ?? {}));
+  for (const file of migrationFiles(files)) {
+    if (moved.has(file)) continue; // stripped when exported
+    const owner = migrationOwner(file, manifest);
+    for (const stmt of splitStatements(fs.readFileSync(path.join(repoRoot, file), 'utf8'))) {
+      const t = statementTable(stmt);
+      if (!t || owners.get(t) !== owner) continue;
+      for (const r of stmt.matchAll(/REFERENCES\s+(?:public\.)?"?(\w+)"?/gi)) {
+        if (owners.get(r[1]) && owners.get(r[1]) !== owner) found.push(`${file}: ${t} references ${r[1]} (owner: ${owners.get(r[1])})`);
+      }
+    }
+  }
+  return found;
 }
