@@ -14,7 +14,7 @@
     "departments:check": "node tooling/departments/check.mjs",
     "departments:readmes": "node tooling/departments/readmes.mjs && node tooling/departments/index.mjs",
     "departments:export": "node tooling/departments/export.mjs",
-    "departments:sync-back": "node tooling/departments/sync-back.mjs"
+    "departments:sync": "node tooling/departments/sync.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",

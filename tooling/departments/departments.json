@@ -3,64 +3,116 @@
   "departments": {
     "frontend": {
       "description": "Operator web app (cafe UI), landing site, and the in-app file viewer/print tools.",
-      "units": ["apps/frontend", "apps/landing", "packages/media-tools", "packages/media-viewer"],
-      "sharedUnits": [],
-      "rootFiles": ["tooling/tsconfig.base.json"]
-    },
-    "backend": {
-      "description": "Hub API: auth, customers, documents, drive, forms, jobs, WhatsApp orchestration, realtime.",
+      "remote": "yashaswikaahuja/cybercontrol-frontend",
       "units": [
-        "apps/backend",
-        "packages/backend-auth", "packages/backend-communications", "packages/backend-core",
-        "packages/backend-customers", "packages/backend-dashboard", "packages/backend-documents",
-        "packages/backend-drive", "packages/backend-forms", "packages/backend-jobs",
-        "packages/backend-operations", "packages/backend-owner", "packages/backend-process",
-        "packages/backend-realtime", "packages/backend-upload", "packages/backend-users",
-        "packages/backend-whatsapp"
-      ],
-      "sharedUnits": [],
-      "rootFiles": ["tooling/tsconfig.base.json"]
-    },
-    "extension": {
-      "description": "Chrome MV3 extension: page perception and form execution. Eyes and hands only, no business planning.",
-      "units": [
-        "apps/extension",
-        "packages/cc-background", "packages/cc-drivers", "packages/cc-executor",
-        "packages/cc-extractor", "packages/cc-orchestrator", "packages/cc-plugins",
-        "packages/cc-shared", "packages/cc-wss", "packages/cc-mapper"
+        "apps/frontend",
+        "apps/landing",
+        "packages/media-tools",
+        "packages/media-viewer"
       ],
       "sharedUnits": [],
       "rootFiles": [
-        "tooling/tsconfig.base.json", "tooling/find-repo-root.ts", "tooling/load-iife-source.ts",
-        "tooling/run-package-tests.ts", "tooling/run-dist-node-tests.ts"
+        "tooling/tsconfig.base.json"
+      ]
+    },
+    "backend": {
+      "description": "Hub API: auth, customers, documents, drive, forms, jobs, WhatsApp orchestration, realtime.",
+      "remote": "yashaswikaahuja/cybercontrol-backend",
+      "units": [
+        "apps/backend",
+        "packages/backend-auth",
+        "packages/backend-communications",
+        "packages/backend-core",
+        "packages/backend-customers",
+        "packages/backend-dashboard",
+        "packages/backend-documents",
+        "packages/backend-drive",
+        "packages/backend-forms",
+        "packages/backend-jobs",
+        "packages/backend-operations",
+        "packages/backend-owner",
+        "packages/backend-process",
+        "packages/backend-realtime",
+        "packages/backend-upload",
+        "packages/backend-users",
+        "packages/backend-whatsapp"
+      ],
+      "sharedUnits": [],
+      "rootFiles": [
+        "tooling/tsconfig.base.json"
+      ]
+    },
+    "extension": {
+      "description": "Chrome MV3 extension: page perception and form execution. Eyes and hands only, no business planning.",
+      "remote": "yashaswikaahuja/cybercontrol-extension",
+      "units": [
+        "apps/extension",
+        "packages/cc-background",
+        "packages/cc-drivers",
+        "packages/cc-executor",
+        "packages/cc-extractor",
+        "packages/cc-orchestrator",
+        "packages/cc-plugins",
+        "packages/cc-shared",
+        "packages/cc-wss",
+        "packages/cc-mapper"
+      ],
+      "sharedUnits": [],
+      "rootFiles": [
+        "tooling/tsconfig.base.json",
+        "tooling/find-repo-root.ts",
+        "tooling/load-iife-source.ts",
+        "tooling/run-package-tests.ts",
+        "tooling/run-dist-node-tests.ts"
       ]
     },
     "extension-service": {
       "description": "Server brain: fill planning, knowledge engine, learning, AI mapper, WSS server for the extension.",
+      "remote": "yashaswikaahuja/cybercontrol-extension-service",
       "units": [
         "apps/extension-service",
-        "packages/svc-ai-mapper", "packages/svc-fill-planner", "packages/svc-knowledge",
-        "packages/svc-learning", "packages/svc-runtime", "packages/svc-session",
-        "packages/svc-shared", "packages/svc-teach"
+        "packages/svc-ai-mapper",
+        "packages/svc-fill-planner",
+        "packages/svc-knowledge",
+        "packages/svc-learning",
+        "packages/svc-runtime",
+        "packages/svc-session",
+        "packages/svc-shared",
+        "packages/svc-teach"
       ],
-      "sharedUnits": ["packages/cc-mapper"],
-      "excludeFiles": ["apps/extension-service/src/http/mcp-rpc.test.ts"],
+      "sharedUnits": [
+        "packages/cc-mapper"
+      ],
+      "excludeFiles": [
+        "apps/extension-service/src/http/mcp-rpc.test.ts"
+      ],
       "scriptOverrides": {
-        "packages/cc-mapper": { "build": "pnpm run build:node" }
+        "packages/cc-mapper": {
+          "build": "pnpm run build:node"
+        }
       },
       "rootFiles": [
-        "tooling/tsconfig.base.json", "tooling/find-repo-root.ts",
-        "tooling/run-package-tests.ts", "tooling/run-dist-node-tests.ts"
+        "tooling/tsconfig.base.json",
+        "tooling/find-repo-root.ts",
+        "tooling/run-package-tests.ts",
+        "tooling/run-dist-node-tests.ts"
       ]
     },
     "whatsapp": {
       "description": "WhatsApp workers: Baileys multi-tenant session service and the LID resolver.",
+      "remote": "yashaswikaahuja/cybercontrol-whatsapp-service",
       "units": [
-        "apps/whatsapp-service", "apps/whatsapp-resolver",
-        "packages/wa-auth", "packages/wa-resolver", "packages/wa-service"
+        "apps/whatsapp-service",
+        "apps/whatsapp-resolver",
+        "packages/wa-auth",
+        "packages/wa-resolver",
+        "packages/wa-service"
       ],
       "sharedUnits": [],
-      "rootFiles": ["tooling/tsconfig.base.json", "tooling/find-repo-root.ts"]
+      "rootFiles": [
+        "tooling/tsconfig.base.json",
+        "tooling/find-repo-root.ts"
+      ]
     }
   },
   "database": {
@@ -97,18 +149,37 @@
   },
   "ownerOnly": {
     "$comment": "Never exported. Infra, CI, deploy config, architecture doctrine, and admin surfaces.",
-    "units": ["apps/owner-panel", "apps/cyb-cli"],
+    "units": [
+      "apps/owner-panel",
+      "apps/cyb-cli"
+    ],
     "paths": [
-      ".github", "deploy", "nginx", "architecture", "corpus", "extension-legacy-best",
-      "extension-dev", "scripts", "tools", "docker-compose.yml", "docker-compose.api.yml",
-      "docker-compose.frontend.yml", "docker-compose.override.yml", "docker-compose.wa.yml",
-      ".devcontainer", "RELEASE.md", "ROADMAP.md", "ARCHITECTURE.md"
+      ".github",
+      "deploy",
+      "nginx",
+      "architecture",
+      "corpus",
+      "extension-legacy-best",
+      "extension-dev",
+      "scripts",
+      "tools",
+      "docker-compose.yml",
+      "docker-compose.api.yml",
+      "docker-compose.frontend.yml",
+      "docker-compose.override.yml",
+      "docker-compose.wa.yml",
+      ".devcontainer",
+      "RELEASE.md",
+      "ROADMAP.md",
+      "ARCHITECTURE.md"
     ]
   },
   "excludeFromExport": [
     "(^|/)\\.env($|\\.)(?!.*example)",
     "(^|/)\\.env\\.production$",
-    "\\.pem$", "\\.key$", "\\.p12$",
+    "\\.pem$",
+    "\\.key$",
+    "\\.p12$",
     "(^|/)node_modules/",
     "(^|/)dist/",
     "\\.log$"
