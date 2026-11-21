@@ -1,0 +1,20 @@
+# Local development database only. The password is a throwaway for localhost.
+# pgvector image so semantic-memory migrations (CREATE EXTENSION vector) work.
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: __DB_NAME__
+      POSTGRES_USER: cybercontrol_app
+      POSTGRES_PASSWORD: dev-only-local
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cybercontrol_app -d __DB_NAME__"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  pgdata:
