@@ -2,13 +2,13 @@
  * fuzzy-match — Label-primary alias matching loop (orchestrator)
  */
 import { getFieldAliases } from './field-aliases.ts';
-import { labelPrimaryIdent, normalizeIdent } from './field-ident.ts';
+import { labelPrimaryIdent, normalizeIdent } from '@cc/mapper-core/field-ident';
 import { resolveChoiceToOption } from './resolve-choice.ts';
 import { decideConditionalChoice } from './decide-conditional.ts';
 import { tryMatch as tryMatchSpecial } from './match-special-fields.ts';
 import { tryMatch as tryMatchProfile } from './match-profile-fields.ts';
 import { applyAll } from './fuzzy-post-passes.ts';
-import type { FormField, Mapping, MatchHelpers, Profile } from './types.ts';
+import type { FormField, Mapping, MatchHelpers, Profile } from '@cc/mapper-core/types';
 
 export function fuzzyMatch(formFields: FormField[], profile: Profile): Mapping {
   const fieldAliases = getFieldAliases();

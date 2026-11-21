@@ -10,7 +10,7 @@ Start with `docs/REPO-MAP.md` for the system picture and `architecture/` for the
 | frontend | Operator web app (cafe UI), landing site, and the in-app file viewer/print tools. |
 | backend | Hub API: auth, customers, documents, drive, forms, jobs, WhatsApp orchestration, realtime. |
 | extension | Chrome MV3 extension: page perception and form execution. Eyes and hands only, no business planning. |
-| extension-service | Server brain: fill planning, knowledge engine, learning, AI mapper, WSS server for the extension. (also receives read-only: packages/cc-mapper) |
+| extension-service | Server brain: fill planning, knowledge engine, learning, AI mapper, WSS server for the extension. (also receives read-only: packages/cc-mapper-core) |
 | whatsapp | WhatsApp workers: Baileys multi-tenant session service and the LID resolver. |
 
 Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, `deploy`, `nginx`, `architecture`, `corpus`, `extension-legacy-best`, `extension-dev`, `scripts`, `tools`, `docker-compose.yml`, `docker-compose.api.yml`, `docker-compose.frontend.yml`, `docker-compose.override.yml`, `docker-compose.wa.yml`, `.devcontainer`, `RELEASE.md`, `ROADMAP.md`, `ARCHITECTURE.md`.
@@ -49,6 +49,7 @@ Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, 
 | `packages/cc-executor` | extension | CyberControl fill executor - sequential kernel + capability modules |
 | `packages/cc-extractor` | extension | CyberControl form extractor - DOM scan, fingerprint, correction observer |
 | `packages/cc-mapper` | extension | CyberControl field mapper - fuzzy match, rule engine wiring, AI match (TypeScript) |
+| `packages/cc-mapper-core` | extension | CyberControl mapper core: types, field identity, DOB split and mapping relations shared by the extension and the extension-service |
 | `packages/cc-orchestrator` | extension | CyberControl fill orchestrator - sequential kernel + ActionPlan paths |
 | `packages/cc-plugins` | extension | CyberControl autofill plugins - keystroke, cascade-select, ng-dropdown, button-click |
 | `packages/cc-shared` | extension | CyberControl shared utilities - DOM utils, LLM client, option match, network idle |

@@ -13,7 +13,7 @@
     "test": "node --experimental-strip-types --test src/privacy/engine.test.ts src/privacy/service.test.ts src/http/mcp-rpc.test.ts src/http/auth.test.ts"
   },
   "dependencies": {
-    "@cc/mapper": "workspace:*",
+    "@cc/mapper-core": "workspace:*",
     "@cybercontrol/svc-ai-mapper": "workspace:*",
     "@cybercontrol/svc-fill-planner": "workspace:*",
     "@cybercontrol/svc-knowledge": "workspace:*",

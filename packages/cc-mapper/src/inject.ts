@@ -3,7 +3,7 @@
  * the same globalThis / window APIs the old concat bundle exposed.
  */
 import { FIELD_ALIASES, getFieldAliases, CcFieldAliases } from './field-aliases.ts';
-import { CcFieldIdent, labelPrimaryIdent, normalizeIdent, normChoice } from './field-ident.ts';
+import { CcFieldIdent, labelPrimaryIdent, normalizeIdent, normChoice } from '@cc/mapper-core/field-ident';
 import { CcResolveChoice, resolveChoiceToOption } from './resolve-choice.ts';
 import { CcDecideConditional, decideConditionalChoice } from './decide-conditional.ts';
 import { CcMatchSpecialFields, tryMatch as tryMatchSpecial, isTwinField, isEducationRow } from './match-special-fields.ts';

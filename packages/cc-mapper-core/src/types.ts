@@ -102,17 +102,3 @@ export interface ServerFieldMapping {
   semantic_key?: string;
   match_patterns?: string[];
 }
-
-declare global {
-  interface Window {
-    _ccServerFieldMappings?: ServerFieldMapping[];
-    ccResolveChoiceToOption?: typeof import('./mapper-api.ts').resolveChoiceToOption;
-    ccDecideConditionalChoice?: typeof import('./mapper-api.ts').decideConditionalChoice;
-    ccLLM?: {
-      call: (opts: Record<string, unknown>) => Promise<{ error?: unknown; text?: string }>;
-      parseJSON: (text: string | undefined) => Record<string, string> | null;
-    };
-  }
-}
-
-export {};

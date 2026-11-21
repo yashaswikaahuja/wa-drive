@@ -2,7 +2,7 @@
  * mapper-capabilities.test.ts — TypeScript ESM sources via Node strip-types.
  */
 import { getFieldAliases, FIELD_ALIASES } from '../src/field-aliases.ts';
-import { normalizeIdent, labelPrimaryIdent, normChoice, aliasHitsIdent } from '../src/field-ident.ts';
+import { normalizeIdent, labelPrimaryIdent, normChoice, aliasHitsIdent } from '@cc/mapper-core/field-ident';
 import { resolveChoiceToOption } from '../src/resolve-choice.ts';
 import { decideConditionalChoice } from '../src/decide-conditional.ts';
 

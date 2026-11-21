@@ -1,7 +1,7 @@
 /**
  * field-aliases — FIELD_ALIASES dict + server merge
  */
-import type { AliasMap, ServerFieldMapping } from './types.ts';
+import type { AliasMap, ServerFieldMapping } from '@cc/mapper-core/types';
 
 export const FIELD_ALIASES: AliasMap = {
   name:           ['candidate_name', 'candidates_name', 'applicant_name', 'applicants_name', 'student_name', 'full_name', 'fullname', 'naam', 'name', 'applicant_name_english', 'name_english', 'name_in_english', 'txt_candidate_name', 'txt_name', 'txtcandidatename', 'txtname', 'pratyashi_ka_naam', 'your_name', 'enter_name'],

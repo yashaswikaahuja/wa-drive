@@ -1,7 +1,7 @@
 /**
  * match-special-fields — Twin skip, conditional radio, agreement, file, education
  */
-import type { FormField, Mapping, MatchHelpers, Profile } from './types.ts';
+import type { FormField, Mapping, MatchHelpers, Profile } from '@cc/mapper-core/types';
 
 const FILE_ALIASES: Record<string, string[]> = {
   photo:        ['photo','photograph','passport photo','applicant photo','image','profile photo','customer photograph'],

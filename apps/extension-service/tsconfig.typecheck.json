@@ -7,13 +7,13 @@
       "DOM"
     ],
     "paths": {
-      "@cc/mapper/mapping-relation": [
+      "@cc/mapper-core/mapping-relation": [
         "./src/shims/cc__mapper__mapping_relation.ts"
       ],
-      "@cc/mapper/split-dob": [
+      "@cc/mapper-core/split-dob": [
         "./src/shims/cc__mapper__split_dob.ts"
       ],
-      "@cc/mapper/persist-options": [
+      "@cc/mapper-core/persist-options": [
         "./src/shims/cc__mapper__persist_options.ts"
       ],
       "@cybercontrol/svc-ai-mapper": [

@@ -1,8 +1,8 @@
 /**
  * resolve-choice — Map planned value onto radio/checkbox option selector
  */
-import { normChoice, optionTexts } from './field-ident.ts';
-import type { ChoiceResolved, FormField, MappingEntry } from './types.ts';
+import { normChoice, optionTexts } from '@cc/mapper-core/field-ident';
+import type { ChoiceResolved, FormField, MappingEntry } from '@cc/mapper-core/types';
 
 export { normChoice };
 

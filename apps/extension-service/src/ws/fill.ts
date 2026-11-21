@@ -4,13 +4,13 @@
  */
 import { loadDoc, KEYS } from '../db/store.js';
 import { pool } from '../db/db.js';
-import { applySplitDob, parseDobParts, isFullDateWidget } from '@cc/mapper/split-dob';
+import { applySplitDob, parseDobParts, isFullDateWidget } from '@cc/mapper-core/split-dob';
 import {
   normalizeRelation,
   applyRelation,
   materializeSavedRelations,
   profileKeyAgreesWithField,
-} from '@cc/mapper/mapping-relation';
+} from '@cc/mapper-core/mapping-relation';
 
 function gsk( l: any) {
   return String(l || '')

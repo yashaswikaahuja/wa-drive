@@ -55,7 +55,8 @@
         "packages/cc-plugins",
         "packages/cc-shared",
         "packages/cc-wss",
-        "packages/cc-mapper"
+        "packages/cc-mapper",
+        "packages/cc-mapper-core"
       ],
       "sharedUnits": [],
       "rootFiles": [
@@ -81,13 +82,13 @@
         "packages/svc-teach"
       ],
       "sharedUnits": [
-        "packages/cc-mapper"
+        "packages/cc-mapper-core"
       ],
       "excludeFiles": [
         "apps/extension-service/src/http/mcp-rpc.test.ts"
       ],
       "scriptOverrides": {
-        "packages/cc-mapper": {
+        "packages/cc-mapper-core": {
           "build": "pnpm run build:node"
         }
       },

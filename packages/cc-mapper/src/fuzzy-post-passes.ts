@@ -1,8 +1,8 @@
 /**
  * fuzzy-post-passes — Post-loop mapping passes
  */
-import type { FormField, Mapping, MatchHelpers, Profile } from './types.ts';
-import { applySplitDob, parseDobParts } from './split-dob.ts';
+import type { FormField, Mapping, MatchHelpers, Profile } from '@cc/mapper-core/types';
+import { applySplitDob, parseDobParts } from '@cc/mapper-core/split-dob';
 
 export { applySplitDob, parseDobParts };
 

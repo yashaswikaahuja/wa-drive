@@ -16,9 +16,9 @@
     "declaration": false,
     "sourceMap": true,
     "paths": {
-      "@cc/mapper/split-dob": ["./node_modules/@cc/mapper/dist/split-dob.js"],
-      "@cc/mapper/mapping-relation": ["./node_modules/@cc/mapper/dist/mapping-relation.js"],
-      "@cc/mapper/persist-options": ["./node_modules/@cc/mapper/dist/persist-options.js"]
+      "@cc/mapper-core/split-dob": ["./node_modules/@cc/mapper-core/dist/split-dob.js"],
+      "@cc/mapper-core/mapping-relation": ["./node_modules/@cc/mapper-core/dist/mapping-relation.js"],
+      "@cc/mapper-core/persist-options": ["./node_modules/@cc/mapper-core/dist/persist-options.js"]
     }
   },
   "include": [

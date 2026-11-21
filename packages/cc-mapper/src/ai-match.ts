@@ -1,8 +1,8 @@
 /**
  * ai-match — LLM-based fallback field mapper
  */
-import type { FormField, Mapping, Profile } from './types.ts';
-import { IDENTITY_PROFILE_KEYS, isTravelJourneyField } from './field-ident.ts';
+import type { FormField, Mapping, Profile } from '@cc/mapper-core/types';
+import { IDENTITY_PROFILE_KEYS, isTravelJourneyField } from '@cc/mapper-core/field-ident';
 
 export async function aiMatch(
   formFields: FormField[],
