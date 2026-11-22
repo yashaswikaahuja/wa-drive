@@ -11,7 +11,8 @@
  * and the reference id are parsed past and dropped here, and nothing is logged.
  */
 import { X509Certificate, createPublicKey, verify, type KeyObject } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync, inflateRawSync, inflateSync } from 'node:zlib';
 
 const DELIMITER = 0xff;
@@ -147,15 +148,22 @@ function parseKeys(material: string | Buffer): KeyObject[] {
     : createPublicKey(block)));
 }
 
+/** UIDAI's public Secure QR certificates, shipped with this package (see certs/README.md). */
+export const BUNDLED_CERT_PATH = fileURLToPath(new URL('../certs/uidai-secure-qr.crt', import.meta.url));
+
 /**
  * UIDAI signing keys come from AADHAAR_QR_CERT_PEM (one or more PEM blocks) or
- * AADHAAR_QR_CERT_PATH. Without them every result is `unverified`.
+ * AADHAAR_QR_CERT_PATH. When neither is set, the bundled certificates are used.
+ * Without any keys every result is `unverified`.
  */
 export function loadUidaiKeys(env: NodeJS.ProcessEnv = process.env): KeyObject[] {
   if (cachedKeys) return cachedKeys;
   const keys: KeyObject[] = [];
   if (env.AADHAAR_QR_CERT_PEM) keys.push(...parseKeys(env.AADHAAR_QR_CERT_PEM.replace(/\\n/g, '\n')));
   if (env.AADHAAR_QR_CERT_PATH) keys.push(...parseKeys(readFileSync(env.AADHAAR_QR_CERT_PATH)));
+  if (!env.AADHAAR_QR_CERT_PEM && !env.AADHAAR_QR_CERT_PATH && existsSync(BUNDLED_CERT_PATH)) {
+    keys.push(...parseKeys(readFileSync(BUNDLED_CERT_PATH, 'utf8')));
+  }
   cachedKeys = keys;
   return keys;
 }

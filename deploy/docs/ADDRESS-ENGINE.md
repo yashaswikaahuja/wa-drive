@@ -5,6 +5,16 @@ Backend package: `packages/backend-address`. It runs inside the Aadhaar document
 `POST /api/address/resolve` (operator JWT)
 and `/owner/address/facts` (owner panel, tailnet + owner key).
 
+## 0. Production (AWS host)
+
+Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migration 021, loads both
+datasets below through an SSH tunnel to the postgres container, and prints row counts. Re-run
+it monthly with `migrate` off to refresh the data. Then deploy the backend (Deploy (manual),
+target `backend`). The UIDAI keys ship inside the backend image, so no env change is needed.
+
+The sections below describe the same steps by hand.
+
 ## 1. Schema
 
 Postgres 15 or newer (the evidence table uses `UNIQUE NULLS NOT DISTINCT`). `pg_trgm` ships
@@ -31,15 +41,21 @@ pnpm --filter @cybercontrol/backend-address build
 cd packages/backend-address
 ```
 
-Pincode directory (about 165,000 offices), CSV from
-https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month :
+Pincode directory (about 155,000 offices). The CSV from
+https://www.data.gov.in/resource/all-india-pincode-directory-till-last-month needs a data.gov.in
+API key; the same directory is published weekly as a GitHub release of
+https://github.com/paramadeep/indiapins, which `scripts/indiapins-to-csv.mjs` converts:
 
 ```bash
+gh release download --repo paramadeep/indiapins --pattern 'indiapins-*.tgz'
+tar -xzf indiapins-*.tgz package/data
+node scripts/indiapins-to-csv.mjs package/data/pincodes ~/data/pincode.csv
 DATABASE_URL=... node scripts/import-pincodes.mjs ~/data/pincode.csv
 ```
 
-LGD villages (about 650,000 rows), "All Villages" report from https://lgdirectory.gov.in
-or the CSV mirror at https://ramseraph.github.io/opendata/lgd/ :
+LGD villages (about 680,000 rows), "All Villages" report from https://lgdirectory.gov.in
+or the mirror at https://ramseraph.github.io/opendata/lgd/ (`villages` and `villages_by_blocks`,
+published as Parquet; convert with `pyarrow`, as the workflow does):
 
 ```bash
 DATABASE_URL=... node scripts/import-lgd-villages.mjs ~/data/villages.csv
@@ -55,16 +71,19 @@ from the pincode and lists the pincode's post offices.
 
 ## 3. Aadhaar QR signature keys
 
-UIDAI publishes the public certificates that sign the Secure QR on its developer pages
-(search uidai.gov.in for "Secure QR Code"). Download every current certificate and set one
-of:
+UIDAI's public Secure QR certificates are bundled in `packages/backend-address/certs/uidai-secure-qr.crt`
+(provenance and fingerprints in `certs/README.md`) and used by default. To use other keys, set
+one of these; either replaces the bundle:
 
 ```
 AADHAAR_QR_CERT_PATH=/run/secrets/uidai_secure_qr.pem   # PEM bundle or a single DER .cer
 AADHAAR_QR_CERT_PEM="-----BEGIN CERTIFICATE-----\n..."  # one or more PEM blocks
 ```
 
-Without keys, QR addresses are still used but marked `signature: "unverified"` (confidence
+A QR signed by a key that is not loaded is rejected and the extraction falls back to the AI
+reading, so add each new UIDAI certificate to the bundle when it is published.
+
+With no keys at all, QR addresses are still used but marked `signature: "unverified"` (confidence
 0.9 instead of 0.99), and they do not count as learning evidence.
 
 ## 4. Privacy

@@ -28,12 +28,14 @@ Layers, in order:
    zxing's position of a QR it saw but could not decode, cropped, enlarged and cleaned, then
    overlapping tiles. `src/qr-image.ts` holds the zxing setup (wasm loaded from node_modules).
    `src/aadhaar-qr.ts` decodes offline: decimal number to bytes,
-   gunzip, fields split on 0xFF, RSA-SHA256 signature checked against the UIDAI keys in
-   `AADHAAR_QR_CERT_PEM` or `AADHAAR_QR_CERT_PATH`. Signed UIDAI data replaces the AI reading.
+   gunzip, fields split on 0xFF, RSA-SHA256 signature checked against UIDAI's public keys, bundled in
+   `certs/uidai-secure-qr.crt` (`AADHAAR_QR_CERT_PEM` or `AADHAAR_QR_CERT_PATH` replace the bundle;
+   add each new UIDAI certificate there, see `certs/README.md`). Signed UIDAI data replaces the AI reading.
    No QR, an unreadable QR or a bad signature falls through to the AI-read fields.
 1. **Official reference data** in our own Postgres: India Post pincode directory
    (`geo_post_offices`) and LGD villages (`geo_villages`, `geo_districts`). Loaded with
-   `scripts/import-*.mjs`; see `deploy/docs/ADDRESS-ENGINE.md`.
+   `scripts/import-*.mjs` (`scripts/indiapins-to-csv.mjs` prepares the pincode file); in production
+   the "AWS MVP address engine data" workflow runs them. See `deploy/docs/ADDRESS-ENGINE.md`.
 2. **Resolver** (`src/resolver.ts`): labels stripped, Devanagari transliterated, sound-alike
    keys (`src/normalize.ts`), pg_trgm similarity inside the district the pincode points to.
 3. **Learned facts** (`src/learning.ts`) for what the official data lacks, mainly police
