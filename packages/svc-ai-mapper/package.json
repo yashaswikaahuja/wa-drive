@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node -e \"console.log('[svc-ai-mapper] no package tests yet')\""
+    "test": "tsc -p tsconfig.json && node test/semantic-recall.test.mjs"
   },
   "dependencies": {
     "@cybercontrol/svc-knowledge": "workspace:*",

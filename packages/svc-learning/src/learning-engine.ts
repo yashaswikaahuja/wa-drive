@@ -576,6 +576,40 @@ async function triggerRemap(record: any, correction: any, context: any) {
 
 // ── Execution Outcome Tracking ──────────────────────────────────────
 
+/** Distinct operator ids kept per record; enough for the 2-operator rule. */
+const MAX_TRACKED_OPERATORS = 20;
+
+/**
+ * knowledgeStore.update() supersedes the record and writes a new version with
+ * a new id. Plan steps keep the id they were planned with, so feedback must
+ * follow the lineage to its current version, or each fill would fork a
+ * superseded copy and evidence would never accumulate.
+ */
+async function getCurrentVersion(recordId: any) {
+  const record = await knowledgeStore.getById(recordId);
+  if (!record || record.status !== 'superseded' || !record.lineage_id) return record;
+  const versions = await knowledgeStore.getByLineage(record.lineage_id);
+  return versions.find((v: any) => v.status !== 'superseded') || null;
+}
+
+/**
+ * Persist the evidence AI-generated records need for promotion, so it
+ * survives restarts: who filled it, and whether the fill was verified.
+ * context.verified must be true only when the post-fill check confirmed the
+ * value landed (ExecutionObservation postcondition_met === true).
+ */
+function recordPromotionEvidence(stats: any, context: any = {}) {
+  if (context.userId) {
+    const operators = Array.isArray(stats.operators) ? stats.operators.map(String) : [];
+    const id = String(context.userId);
+    if (!operators.includes(id)) operators.push(id);
+    stats.operators = operators.slice(-MAX_TRACKED_OPERATORS);
+  }
+  if (context.verified === true) {
+    stats.verified_executions = (stats.verified_executions || 0) + 1;
+  }
+}
+
 /**
  * Record a successful fill execution (no correction was made).
  * Called when a fill session completes without operator intervention.
@@ -585,7 +619,7 @@ async function triggerRemap(record: any, correction: any, context: any) {
  * @returns {Promise<object>}
  */
 export async function recordSuccessfulExecution(recordId: any, context: any) {
-  const record = await knowledgeStore.getById(recordId);
+  const record = await getCurrentVersion(recordId);
   if (!record) return { success: false, reason: 'Record not found' };
 
   const lifecycle = resolveLifecycle(record.kind);
@@ -605,18 +639,20 @@ export async function recordSuccessfulExecution(recordId: any, context: any) {
   payload.execution_stats.successful_executions += 1;
   payload.execution_stats.total_executions += 1;
   payload.execution_stats.last_executed_at = new Date().toISOString();
+  recordPromotionEvidence(payload.execution_stats, context);
 
   // Check for promotion via confidence-manager
-  const promotionDecision = getPromotionDecision(recordId, {
+  const promotionDecision = getPromotionDecision(record.id, {
     currentStatus: record.status,
     lifecycle: lifecycle.type,
     executionStats: payload.execution_stats,
+    correctionHistory: payload.correction_history,
     confidence: record.confidence,
     tags: record.tags,
   });
 
   if (promotionDecision.shouldPromote) {
-    await knowledgeStore.update(record.id, {
+    const promoted = await knowledgeStore.update(record.id, {
       status: promotionDecision.targetStatus,
       confidence: Math.min(0.95, record.confidence + 0.03),
       payload: {
@@ -634,7 +670,8 @@ export async function recordSuccessfulExecution(recordId: any, context: any) {
       reason: promotionDecision.reason,
     });
 
-    return { success: true, promoted: true, reason: promotionDecision.reason };
+    // `record` is the promoted version (new id); callers use it, not the stale id.
+    return { success: true, promoted: true, reason: promotionDecision.reason, record: promoted };
   }
 
   // Just update stats
@@ -660,11 +697,11 @@ export async function recordSuccessfulExecution(recordId: any, context: any) {
  * @returns {Promise<object>}
  */
 export async function recordFailedExecution(recordId: any, failureDetails: any, context: any) {
-  const record = await knowledgeStore.getById(recordId);
+  const record = await getCurrentVersion(recordId);
   if (!record) return { success: false, reason: 'Record not found' };
 
   // Record failure in confidence-manager
-  recordExecutionFailure(recordId, {
+  recordExecutionFailure(record.id, {
     reason: failureDetails.reason,
     lifecycle: resolveLifecycle(record.kind)?.type || 'semantic',
   });

@@ -13,4 +13,15 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Turns a PageSnapshot plus a profile into an ActionPlan v3.
+
+`generateFillPlan`: derive scope, validate same-request candidates (`candidate-mappings.ts`), resolve stored mappings (`active`/`validated` knowledge records win over candidates), order by dependencies, build steps, then create the fill session.
+
+When attaching the plan to the session, it passes `stepMeta` for each step: the knowledge record id behind the mapping (none for `ephemeral:` candidates), profile key, action op, and mapping status, confidence and scope. svc-session needs the record id to send execution feedback to svc-learning; without it, drafts can never be promoted.
+
+Rules:
+
+- Candidates bind by snapshot `node_id` only; selectors from the AI are ignored.
+- `needs_confirmation` candidates never become steps on the same request; they are returned in `confirmation_required`.
+- The planner does not write knowledge. Learning and promotion happen after execution, in svc-session and svc-learning.
+- Tests: `pnpm test`.
