@@ -47,7 +47,8 @@ jobs:
         env:
           STATE: ${{ inputs.state }}
         run: |
-          if ! printf '%s' "$STATE" | grep -Eq '^[A-Za-z .&-]{0,60}$'; then
+          # Blank means all of India (grep never matches empty input, so test it first).
+          if [ -n "$STATE" ] && ! printf '%s\n' "$STATE" | grep -Eq '^[A-Za-z .&-]{1,60}$'; then
             echo "::error::state must be letters, spaces, '.', '&' or '-'"; exit 1
           fi
 
@@ -105,6 +106,8 @@ jobs:
           ip=$($SSH "$HOST" "sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' cybercontrol-docker-postgres-1" | awk '{print $1}')
           printf '%s' "$ip" | grep -Eq '^[0-9.]+$' || { echo "::error::postgres container IP not found"; exit 1; }
           pw=$($SSH "$HOST" "sudo sed -n 's/^POSTGRES_PASSWORD=//p' /opt/cybercontrol-docker/.env | tail -1")
+          # Values in .env may be quoted.
+          pw="${pw%\"}"; pw="${pw#\"}"; pw="${pw%\'}"; pw="${pw#\'}"
           [ -n "$pw" ] || { echo "::error::POSTGRES_PASSWORD not found in the host .env"; exit 1; }
           echo "::add-mask::$pw"
           enc=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$pw")
@@ -126,6 +129,11 @@ jobs:
           cd "$GITHUB_WORKSPACE/packages/backend-address"
           node scripts/indiapins-to-csv.mjs "$RUNNER_TEMP/pins/package/data/pincodes" "$RUNNER_TEMP/pincodes.csv"
           node scripts/import-pincodes.mjs "$RUNNER_TEMP/pincodes.csv" ${STATE:+--state "$STATE"}
+
+      - uses: actions/setup-python@v5
+        if: ${{ inputs.import_villages }}
+        with:
+          python-version: '3.12'
 
       - name: Import LGD villages and blocks
         if: ${{ inputs.import_villages }}
