@@ -71,12 +71,16 @@ jobs:
     if: ${{ inputs.target == 'extension-service' }}
     uses: ./.github/workflows/_deploy.yml
     with:
-      host: cybercontrol-ext
-      compose_path: /opt/cybercontrol-docker/docker-compose.app.yml
+      # Same AWS MVP box as backend. cybercontrol-ext was the old GCP VM; joining the tailnet to
+      # reach it failed and the job never deployed.
+      host: 44.219.62.198
+      compose_path: /opt/cybercontrol-docker/docker-compose.yml
       services: extension-service
       health_url: http://localhost:3300/health
       image_tag: ${{ inputs.version }}
       environment: extension-service
+      auth: aws
+      preserve_env: true
     secrets: inherit
 
   whatsapp-service:
