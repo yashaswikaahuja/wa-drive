@@ -66,6 +66,16 @@ jobs:
       - name: Configuration is current
         run: node tooling/departments/copybara.mjs gen --check
 
+      # Dispatch inputs are free text. Check them against the manifest before any step that
+      # holds the token, and only ever read them from the environment, never as expressions inside a script.
+      - name: Validate inputs
+        env:
+          DEPT: ${{ inputs.department || 'all' }}
+          PR: ${{ inputs.pr }}
+        run: |
+          node -e "const m=require('./tooling/departments/departments.json');const d=process.env.DEPT;if(d!=='all'&&!Object.prototype.hasOwnProperty.call(m.departments,d)){console.error('unknown department: '+JSON.stringify(d));process.exit(1)}"
+          if [ -n "$PR" ] && ! printf '%s' "$PR" | grep -Eq '^[0-9]{1,7}$'; then echo "::error::pr must be a number"; exit 1; fi
+
       - name: Credentials
         env:
           TOKEN: ${{ secrets.DEPARTMENT_SYNC_TOKEN }}
@@ -78,8 +88,10 @@ jobs:
 
       - name: Export monorepo -> department repos
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.direction == 'export')
+        env:
+          DEPT: ${{ inputs.department || 'all' }}
         run: |
-          node tooling/departments/copybara.mjs export "${{ inputs.department || 'all' }}" \
+          node tooling/departments/copybara.mjs export "$DEPT" \
             --copybara "java -jar $RUNNER_TEMP/copybara.jar"
 
       - name: Import labelled department PRs -> monorepo PRs
@@ -90,7 +102,7 @@ jobs:
         run: |
           status=0
           for dept in $(node -e "const m=require('./tooling/departments/departments.json');const d=process.env.DEPT;console.log((d==='all'?Object.keys(m.departments):[d]).join(' '))"); do
-            repo=$(node -e "console.log(require('./tooling/departments/departments.json').departments['$dept'].remote)")
+            repo=$(D="$dept" node -e "console.log(require('./tooling/departments/departments.json').departments[process.env.D].remote)")
             if [ -n "$PR" ]; then prs="$PR"; else
               prs=$(gh pr list --repo "$repo" --state open --label import --json number --jq '.[].number')
             fi
