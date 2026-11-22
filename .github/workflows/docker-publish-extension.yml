@@ -93,6 +93,7 @@ jobs:
           file: ./apps/extension-service/Dockerfile
           platforms: linux/amd64
           push: true
+          build-args: BUILD_SHA=${{ github.sha }}
           tags: |
             ghcr.io/yashaswikaahuja/cybercontrol-extension-service:latest
             ghcr.io/yashaswikaahuja/cybercontrol-extension-service:${{ github.sha }}
