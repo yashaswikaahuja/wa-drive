@@ -70,3 +70,13 @@ test('XML QR entities are decoded and attributes may be missing', async () => {
   assert.equal(r.address.house, '');
   assert.throws(() => decodeLegacyXmlQr('<PrintLetterBarcodeData name="x"/>'), AadhaarQrError);
 });
+
+test('the bundled UIDAI certificates load when no key is configured; env settings replace them', async () => {
+  const { loadUidaiKeys, resetUidaiKeyCache } = await import('./aadhaar-qr.js');
+  resetUidaiKeyCache();
+  assert.equal(loadUidaiKeys({}).length, 3);
+  resetUidaiKeyCache();
+  const pem = fixtureSigner.publicKey.export({ type: 'spki', format: 'pem' }).toString();
+  assert.equal(loadUidaiKeys({ AADHAAR_QR_CERT_PEM: pem }).length, 1);
+  resetUidaiKeyCache();
+});

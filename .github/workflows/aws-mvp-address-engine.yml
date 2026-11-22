@@ -1,0 +1,167 @@
+name: AWS MVP address engine data
+
+# One-off and monthly: back up Postgres, apply migration 021 (address engine tables), and load
+# the India Post pincode directory and the LGD village lists. See deploy/docs/ADDRESS-ENGINE.md.
+# Imports upsert, so re-running is the monthly refresh. Postgres is reached through an SSH
+# tunnel to the postgres container; it is never exposed on the host.
+on:
+  workflow_dispatch:
+    inputs:
+      migrate:
+        description: "Back up the database and apply migration 021"
+        type: boolean
+        default: true
+      import_pincodes:
+        description: "Load the India Post pincode directory"
+        type: boolean
+        default: true
+      import_villages:
+        description: "Load LGD villages and their blocks"
+        type: boolean
+        default: true
+      state:
+        description: "Only this state (e.g. Bihar). Blank = all of India"
+        type: string
+        default: ""
+
+concurrency:
+  group: aws-mvp-address-engine
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HOST: ubuntu@44.219.62.198
+  INDIAPINS_REPO: paramadeep/indiapins
+  LGD_INDEX: https://ramseraph.github.io/opendata/lgd/data/metadata.json
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        env:
+          STATE: ${{ inputs.state }}
+        run: |
+          if ! printf '%s' "$STATE" | grep -Eq '^[A-Za-z .&-]{0,60}$'; then
+            echo "::error::state must be letters, spaces, '.', '&' or '-'"; exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Build backend-address
+        run: |
+          pnpm install --frozen-lockfile --filter "@cybercontrol/backend-address..."
+          pnpm --filter @cybercontrol/backend-address build
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::AWS_MVP_SSH_KEY is empty"; exit 1; fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          echo "SSH=ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=20 -i $HOME/.ssh/aws.pem" >> "$GITHUB_ENV"
+
+      - name: Back up the database
+        if: ${{ inputs.migrate }}
+        run: |
+          set -euo pipefail
+          $SSH "$HOST" 'sudo bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          mkdir -p backups && chmod 700 backups
+          df -h . | tail -1
+          f="backups/pre-address-engine-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f"
+          # A custom-format dump starts with PGDMP; refuse to continue on an empty or broken file.
+          head -c 5 "$f" | grep -q PGDMP || { echo "backup is not a pg_dump archive"; exit 1; }
+          chmod 600 "$f"
+          ls -lh "$f"
+          REMOTE
+
+      - name: Apply migration 021
+        if: ${{ inputs.migrate }}
+        run: |
+          set -euo pipefail
+          $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""' \
+            < apps/backend/migrations/021_address_engine.sql
+          echo "migration 021 applied"
+
+      - name: Open a tunnel to Postgres
+        if: ${{ inputs.import_pincodes || inputs.import_villages }}
+        run: |
+          set -euo pipefail
+          ip=$($SSH "$HOST" "sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' cybercontrol-docker-postgres-1" | awk '{print $1}')
+          printf '%s' "$ip" | grep -Eq '^[0-9.]+$' || { echo "::error::postgres container IP not found"; exit 1; }
+          pw=$($SSH "$HOST" "sudo sed -n 's/^POSTGRES_PASSWORD=//p' /opt/cybercontrol-docker/.env | tail -1")
+          [ -n "$pw" ] || { echo "::error::POSTGRES_PASSWORD not found in the host .env"; exit 1; }
+          echo "::add-mask::$pw"
+          enc=$(node -e 'process.stdout.write(encodeURIComponent(process.argv[1]))' "$pw")
+          echo "::add-mask::$enc"
+          $SSH -f -N -o ExitOnForwardFailure=yes -L "15432:$ip:5432" "$HOST"
+          echo "DATABASE_URL=postgresql://cybercontrol_app:$enc@127.0.0.1:15432/cybercontrol" >> "$GITHUB_ENV"
+          echo "tunnel open to the postgres container"
+
+      - name: Import India Post pincodes
+        if: ${{ inputs.import_pincodes }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ inputs.state }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pins" && cd "$RUNNER_TEMP/pins"
+          gh release download --repo "$INDIAPINS_REPO" --pattern 'indiapins-*.tgz'
+          tar -xzf indiapins-*.tgz package/data
+          cd "$GITHUB_WORKSPACE/packages/backend-address"
+          node scripts/indiapins-to-csv.mjs "$RUNNER_TEMP/pins/package/data/pincodes" "$RUNNER_TEMP/pincodes.csv"
+          node scripts/import-pincodes.mjs "$RUNNER_TEMP/pincodes.csv" ${STATE:+--state "$STATE"}
+
+      - name: Import LGD villages and blocks
+        if: ${{ inputs.import_villages }}
+        env:
+          STATE: ${{ inputs.state }}
+        run: |
+          set -euo pipefail
+          pip install --quiet pyarrow
+          cd "$RUNNER_TEMP"
+          curl -fsSL "$LGD_INDEX" -o lgd.json
+          for ds in villages villages_by_blocks; do
+            url=$(DS="$ds" node -e 'const m=require("./lgd.json");const f=m.datasets[process.env.DS].daily.file;console.log(f.url+" "+f.sha256)')
+            set -- $url
+            curl -fsSL "$1" -o "$ds.parquet"
+            echo "$2  $ds.parquet" | sha256sum -c -
+            python3 -c 'import sys,pyarrow.parquet as pq,pyarrow.csv as pc; pc.write_csv(pq.read_table(sys.argv[1]), sys.argv[2])' "$ds.parquet" "$ds.csv"
+          done
+          cd "$GITHUB_WORKSPACE/packages/backend-address"
+          # Villages first; the block file only fills block names on villages that exist.
+          node scripts/import-lgd-villages.mjs "$RUNNER_TEMP/villages.csv" ${STATE:+--state "$STATE"}
+          node scripts/import-lgd-villages.mjs "$RUNNER_TEMP/villages_by_blocks.csv" ${STATE:+--state "$STATE"}
+
+      - name: Row counts
+        if: ${{ inputs.import_pincodes || inputs.import_villages }}
+        working-directory: packages/backend-address
+        run: |
+          node --input-type=module -e '
+            import pg from "pg";
+            const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await c.connect();
+            for (const t of ["geo_post_offices", "geo_villages", "geo_districts", "address_facts"]) {
+              const { rows } = await c.query(`SELECT count(*)::int AS n FROM ${t}`);
+              console.log(t.padEnd(18), rows[0].n);
+            }
+            await c.end();'
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/aws.pem
