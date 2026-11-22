@@ -51,8 +51,11 @@ export {
   parseSemanticRecordId,
   rememberPromotedMapping,
   recordSemanticOutcome,
+  rememberTaughtMapping,
+  forgetTaughtMapping,
+  taughtFieldQuery,
 } from './semantic/promotion.js';
-export type { FieldContext } from './semantic/promotion.js';
+export type { FieldContext, TaughtField } from './semantic/promotion.js';
 export { setPool } from './db-adapter.js';
 export { setStoreAdapter } from './store-adapter.js';
 export * as knowledgeStore from './knowledge-store.js';

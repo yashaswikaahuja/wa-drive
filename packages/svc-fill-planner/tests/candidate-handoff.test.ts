@@ -179,3 +179,16 @@ assert.equal(isAllowedProfileKey('#email'), false);
 assert.equal(isAllowedProfileKey('button.ytSearch'), false);
 
 console.log('candidate-handoff.test.ts passed');
+
+// An operator reject in confirmed_candidates stays rejected, even with human_confirmed set
+{
+  const handoff = validateCandidateMappings({
+    snapshot: page,
+    scope,
+    candidates: [coldStart],
+    confirmed: [{ ...coldStart, disposition: 'reject' }, { ...autoAccept, human_confirmed: true, disposition: 'reject' }],
+  });
+  assert.equal(handoff.accepted.length, 0);
+  assert.equal(handoff.confirmation_required.length, 0);
+  assert.deepEqual(handoff.rejected.map((r: any) => r.code), [CANDIDATE_CODES.REJECT, CANDIDATE_CODES.REJECT]);
+}

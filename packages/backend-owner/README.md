@@ -5,7 +5,7 @@
 <!-- generated:start (tooling/departments/readmes.mjs, do not edit by hand) -->
 - **Package:** `@cybercontrol/backend-owner` (library)
 - **Department:** backend
-- **Depends on:** `packages/backend-core`, `packages/backend-documents`, `packages/backend-operations`
+- **Depends on:** `packages/backend-address`, `packages/backend-core`, `packages/backend-documents`, `packages/backend-operations`
 - **Used by:** `apps/backend`
 - **Entry points:** `.`
 - **Scripts:** `build`, `test`

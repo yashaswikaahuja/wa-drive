@@ -105,6 +105,7 @@ core.workflow(
     ),
     origin_files = glob([
         "apps/backend/**",
+        "packages/backend-address/**",
         "packages/backend-auth/**",
         "packages/backend-communications/**",
         "packages/backend-core/**",
@@ -136,6 +137,7 @@ core.workflow(
     ]),
     destination_files = glob([
         "apps/backend/**",
+        "packages/backend-address/**",
         "packages/backend-auth/**",
         "packages/backend-communications/**",
         "packages/backend-core/**",

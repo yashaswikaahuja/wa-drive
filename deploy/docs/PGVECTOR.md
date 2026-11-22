@@ -90,18 +90,33 @@ All commands on the AWS host in `/opt/cybercontrol-docker`.
 
 ## How the memory learns
 
-1. An unknown field goes to the mapper AI. The result is stored as a `draft` knowledge record.
-2. Each fill reports per-step results. Steps now carry the record id (server-side only),
-   so verified fills (postcondition met) count toward promotion, together with the operator
-   who ran them. The evidence is saved on the record, so restarts don't lose it. An AI draft
-   becomes `active` after at least 3 successful verified fills, a success ratio of 0.7 or
-   more, no corrections, and fills by at least 2 different operators. A workspace with one
-   operator never auto-promotes AI drafts (existing svc-learning policy).
-3. On promotion the mapping is copied into `mapping_memory` with an embedding.
-4. Next time, the same field (exact signature) or a similar one (vector similarity above
-   the threshold, with a clear gap to the runner-up) is answered from memory without the AI.
-   Exact hits fill directly; similar hits ask the operator unless `SEMANTIC_AUTO_ACCEPT=1`.
-5. Failed fills of a memory mapping count against it; repeated failures reject it, and
-   the field goes back to the AI.
+Memory gets validated mappings from three places:
+
+1. **Operator teaches a mapping in the admin mappings page** (`PATCH /api/mappings/:formKey/:label`).
+   That is an explicit confirmation, so it goes into memory right away for the operator's
+   workspace. Clearing the profile key or deleting the row (`DELETE`) rejects it in memory.
+2. **Operator confirms a suggested mapping, and the fill is verified** (action-plan path).
+   The draft is promoted after that single verified fill, as long as it has no corrections.
+   This lets workspaces with one operator learn.
+3. **Repeated verified fills** (action-plan path). An AI draft becomes `active` after at
+   least 3 verified successful fills, a success ratio of 0.7 or more, no corrections, and
+   fills by at least 2 different operators.
+
+In cases 2 and 3, steps carry the record id on the server only, and the evidence
+(operators, verified fills, confirmation, corrections) is saved on the record, so restarts
+don't lose it. Record ids that came from the request are trusted only when the record
+belongs to the same workspace and maps the same profile key. On promotion, the mapping is
+copied into `mapping_memory` with an embedding.
+
+Next time, the same field (exact signature) or a similar one (vector similarity above the
+threshold, with a clear gap to the runner-up) is answered from memory without the AI.
+Failed fills of a memory mapping count against it; repeated failures reject it.
+
+**Which fill path is used:** the extension uses the sequential path (`/semantic-map`) unless
+the operator preference is `DYNAMIC`, which uses the action-plan path (`/fill-plan` and
+`/fill-observation`). In the sequential path, the extension fills every mapping that is not
+`reject`, including `needs_confirmation` ones (this was already true for AI suggestions).
+So the "similar hits ask the operator first" rule is enforced only on the action-plan path,
+and the sequential path learns only from source 1.
 
 Memory is per workspace. One workspace never sees another's mappings.

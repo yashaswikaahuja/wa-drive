@@ -70,4 +70,28 @@ const base = { successful_executions: 3, total_executions: 3, operators: ['op-a'
   assert.equal(d.shouldPromote, true, d.blockers?.join('; '));
 }
 
+// Operator confirmation + one verified fill promotes, even with a single operator.
+{
+  const d = decide({ successful_executions: 1, total_executions: 1, operators: ['op-a'], verified_executions: 1, human_confirmed: true });
+  assert.equal(d.shouldPromote, true, d.blockers?.join('; '));
+  assert.equal(d.targetStatus, 'active');
+}
+// ...but not without a verified fill,
+{
+  const d = decide({ successful_executions: 1, total_executions: 1, operators: ['op-a'], verified_executions: 0, human_confirmed: true });
+  assert.equal(d.shouldPromote, false);
+}
+// ...not after a correction,
+{
+  const d = decide({ successful_executions: 1, total_executions: 1, operators: ['op-a'], verified_executions: 1, human_confirmed: true },
+    { correctionHistory: [{ is_critical: false }] });
+  assert.ok(d.blockers.some((b) => b.startsWith('ai_has_corrections')));
+}
+// ...and never for active -> validated, which still needs two operators.
+{
+  const d = decide({ successful_executions: 3, total_executions: 3, operators: ['op-a'], verified_executions: 3, human_confirmed: true },
+    { currentStatus: 'active' });
+  assert.equal(d.shouldPromote, false);
+}
+
 console.log('svc-learning promotion tests ok');

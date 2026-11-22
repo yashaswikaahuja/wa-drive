@@ -79,8 +79,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Host entries in CONNECTIVITY_HOSTS (csv of tailnet names):
+      #   name           legacy tailnet VM: deploy user + DEPLOY_SSH_KEY, applies the DNS contract, then checks
+      #   name@aws       AWS host: ubuntu + AWS_MVP_SSH_KEY (same login as the deploy job), checks only.
+      #                  The contract script is not run there: it renames the tailnet node to
+      #                  `hostname -s` and rewrites .env files, which would break the AWS host.
+      #   name:port      tailnet service without SSH (e.g. cybercontrol-db:5432): DNS + TCP from the runner
+      - name: Parse host entry
+        id: spec
+        env:
+          SPEC: ${{ matrix.host }}
+        run: |
+          set -euo pipefail
+          name="${SPEC%%[@:]*}"
+          if ! printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9-]{0,62}$'; then
+            echo "::error::bad host entry: $SPEC"; exit 1
+          fi
+          mode=deploy; port=""
+          case "$SPEC" in
+            "$name@aws") mode=aws ;;
+            "$name:"*)
+              mode=tcp; port="${SPEC#"$name:"}"
+              printf '%s' "$port" | grep -Eq '^[0-9]{1,5}$' || { echo "::error::bad port in $SPEC"; exit 1; } ;;
+            "$name") ;;
+            *) echo "::error::bad host entry: $SPEC"; exit 1 ;;
+          esac
+          { echo "name=$name"; echo "mode=$mode"; echo "port=$port"; } >> "$GITHUB_OUTPUT"
+          echo "host=$name mode=$mode ${port:+port=$port}"
+
       - name: Join tailnet (ephemeral, OAuth)
-        uses: tailscale/github-action@v2
+        uses: tailscale/github-action@v4
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
@@ -88,41 +116,67 @@ jobs:
           args: --accept-dns=true
 
       - name: Verify MagicDNS resolution
+        env:
+          HOST: ${{ steps.spec.outputs.name }}
         run: |
-          # Ensure the runner can resolve tailnet hostnames via MagicDNS.
-          # tailscale/github-action@v2 joins the tailnet but on some runners
-          # systemd-resolved is not updated fast enough — assert and wait.
+          # The runner must resolve the tailnet name through MagicDNS. systemd-resolved can
+          # take a few seconds to pick up the Tailscale DNS servers, so wait for it.
           echo "Tailscale status:"
           tailscale status | head -5
-          # Force accept-dns in case the action did not set it
           sudo tailscale set --accept-dns=true 2>/dev/null || true
-          # Give resolved up to 15s to pick up the MagicDNS servers
           for i in $(seq 1 15); do
-            if getent hosts cybercontrol-db >/dev/null 2>&1; then
-              echo "MagicDNS OK — cybercontrol-db resolves"
-              break
+            if getent hosts "$HOST" >/dev/null 2>&1; then
+              echo "MagicDNS OK: $HOST -> $(getent hosts "$HOST" | awk '{print $1; exit}')"
+              exit 0
             fi
             echo "waiting for MagicDNS ($i/15)..."
             sleep 1
           done
-          # Fallback: if MagicDNS still not working, use Tailscale IP directly
-          if ! getent hosts cybercontrol-db >/dev/null 2>&1; then
-            echo "WARN: MagicDNS not resolving — injecting /etc/hosts from tailscale status"
-            tailscale status | awk 'NR>1 && $1~/^100\./ {ip=$1; name=$2; sub(/\..*/, "", name); if(name) print ip "  " name}' \
-              | sudo tee -a /etc/hosts
-            echo "Added tailnet hosts:"
-            grep "^100\." /etc/hosts | tail -20
+          echo "::error::$HOST does not resolve through MagicDNS (not in the tailnet?)"
+          exit 1
+
+      - name: TCP check (service without SSH)
+        if: ${{ steps.spec.outputs.mode == 'tcp' }}
+        env:
+          HOST: ${{ steps.spec.outputs.name }}
+          PORT: ${{ steps.spec.outputs.port }}
+        run: |
+          if timeout 5 bash -c "echo >/dev/tcp/$HOST/$PORT" 2>/dev/null; then
+            echo "RESULT: PASS tcp $HOST:$PORT"
+          else
+            echo "::error::tcp $HOST:$PORT unreachable"
+            exit 1
           fi
 
       - name: Setup SSH key
+        if: ${{ steps.spec.outputs.mode != 'tcp' }}
+        env:
+          MODE: ${{ steps.spec.outputs.mode }}
+          AWS_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" | tr -d '\r' > ~/.ssh/id_ed25519
+          if [ "$MODE" = "aws" ]; then key="$AWS_KEY"; else key="$DEPLOY_KEY"; fi
+          if [ -z "$key" ]; then echo "::error::SSH key secret for mode $MODE is empty"; exit 1; fi
+          printf '%s\n' "$key" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null
+
+      - name: Connectivity check (AWS host, read-only)
+        if: ${{ steps.spec.outputs.mode == 'aws' }}
+        env:
+          HOST: ${{ steps.spec.outputs.name }}
+        run: |
+          set -euo pipefail
+          SSH="ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o BatchMode=yes -i $HOME/.ssh/id_ed25519"
+          $SSH "ubuntu@$HOST" 'echo ssh-ok'
+          # Run the check from stdin; nothing is installed or changed on the host.
+          $SSH "ubuntu@$HOST" 'sudo REQUIRE_RESOLVER_CONTRACT=0 bash -s' < deploy/scripts/check-service-connectivity.sh
 
       - name: Bootstrap deploy SSH access (first-time VMs)
+        if: ${{ steps.spec.outputs.mode == 'deploy' }}
         env:
-          HOST: ${{ matrix.host }}
+          HOST: ${{ steps.spec.outputs.name }}
           USER: ${{ secrets.DEPLOY_SSH_USER }}
           BOOTSTRAP_USER: ${{ secrets.BOOTSTRAP_SSH_USER }}
         run: |
@@ -148,8 +202,9 @@ jobs:
             "$USER@$HOST" 'echo ssh-ok-after-bootstrap'
 
       - name: Upload contract + check scripts
+        if: ${{ steps.spec.outputs.mode == 'deploy' }}
         env:
-          HOST: ${{ matrix.host }}
+          HOST: ${{ steps.spec.outputs.name }}
           USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -euo pipefail
@@ -166,8 +221,9 @@ jobs:
             "$USER@$HOST:~/cc-connectivity-staging/"
 
       - name: Apply private DNS contract + run connectivity checks
+        if: ${{ steps.spec.outputs.mode == 'deploy' }}
         env:
-          HOST: ${{ matrix.host }}
+          HOST: ${{ steps.spec.outputs.name }}
           USER: ${{ secrets.DEPLOY_SSH_USER }}
         run: |
           set -euo pipefail

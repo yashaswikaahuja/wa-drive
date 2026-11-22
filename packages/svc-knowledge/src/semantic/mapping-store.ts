@@ -274,6 +274,20 @@ export async function recordMappingOutcome(
   return rows[0] ? { validationState: rows[0].validation_state } : null;
 }
 
+/**
+ * Operator removed or replaced a taught mapping: stop reusing it. The row is
+ * kept (rejected) for audit; a later saveValidatedMapping re-validates it.
+ */
+export async function rejectMapping(input: FieldQuery): Promise<number> {
+  await ensureSemanticSchema();
+  const { rowCount } = await pool.query(
+    `UPDATE mapping_memory SET validation_state = 'rejected', updated_at = now()
+     WHERE workspace_id = $1 AND mapping_type = $2 AND field_signature = $3`,
+    [input.workspaceId, input.mappingType, fieldSignature(input)],
+  );
+  return rowCount ?? 0;
+}
+
 function mappingParams(input: FieldQuery & { canonicalKey: string }) {
   return [
     input.workspaceId, input.mappingType, fieldSignature(input), input.label,
