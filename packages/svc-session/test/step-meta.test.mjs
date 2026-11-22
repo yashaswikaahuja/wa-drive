@@ -35,4 +35,33 @@ const legacy = createSession({ workspace_id: 'ws1', document_id: 'd', snapshot_i
 attachPlan(legacy.session_id, 'plan2', 1, ['s1'], ['n1']);
 assert.equal(getSession(legacy.session_id).steps[0].knowledge_record_id, undefined);
 
+// mapping_disposition is kept (it marks client-supplied candidate ids).
+{
+  const s = createSession({ workspace_id: 'ws1', document_id: 'd', snapshot_id: 's', correlation_id: 'c', metadata: {} });
+  attachPlan(s.session_id, 'plan3', 1, ['s1'], ['n1'], { stepMeta: [{ knowledge_record_id: 'r', mapping_disposition: 'confirmed' }] });
+  assert.equal(getSession(s.session_id).steps[0].mapping_disposition, 'confirmed');
+}
+
+// Candidate record ids are client-supplied: only same-workspace, same-key records are trusted.
+{
+  const { ownsCandidateRecord } = await import('../dist/execution-evidence.js');
+  const records = {
+    mine: { kind: 'field_mapping', scope: { organization_id: 'ws1' }, payload: { profile_key: 'full_name' } },
+    other: { kind: 'field_mapping', scope: { organization_id: 'ws2' }, payload: { profile_key: 'full_name' } },
+    global: { kind: 'field_mapping', scope: { organization_id: null }, payload: { profile_key: 'full_name' } },
+    adapter: { kind: 'component_adapter', scope: { organization_id: 'ws1' }, payload: { profile_key: 'full_name' } },
+  };
+  const store = { getById: async (id) => records[id] || null };
+  const step = (id, profile_key = 'full_name') => ({ knowledge_record_id: id, profile_key });
+  assert.equal(await ownsCandidateRecord(step('mine'), 'ws1', store), true);
+  assert.equal(await ownsCandidateRecord(step('mine', 'dob'), 'ws1', store), false, 'profile key must match');
+  assert.equal(await ownsCandidateRecord(step('other'), 'ws1', store), false, 'other workspace');
+  assert.equal(await ownsCandidateRecord(step('global'), 'ws1', store), false, 'global record via a candidate');
+  assert.equal(await ownsCandidateRecord(step('adapter'), 'ws1', store), false, 'wrong kind');
+  assert.equal(await ownsCandidateRecord(step('missing'), 'ws1', store), false);
+  assert.equal(await ownsCandidateRecord(step('mine'), '', store), false);
+  const throwing = { getById: async () => { throw new Error('invalid input syntax for type uuid'); } };
+  assert.equal(await ownsCandidateRecord(step('not-a-uuid'), 'ws1', throwing), false);
+}
+
 console.log('svc-session step meta tests ok');

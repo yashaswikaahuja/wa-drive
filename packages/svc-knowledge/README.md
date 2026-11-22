@@ -22,6 +22,7 @@ Server-side knowledge storage. It owns:
   - Address intelligence tables (`address_*`): candidate addresses, evidence (distinct profiles, application prints, employee confirmation), conflicts and audit. Storage only; no route uses it yet.
   - `createOpenRouterEmbedder` / `getSemanticMemory()`: OpenRouter `/embeddings`, `openai/text-embedding-3-small` by default. Off unless `SEMANTIC_MEMORY_ENABLED=1`; settings in `deploy/docs/PGVECTOR.md`.
   - `rememberPromotedMapping` copies a promoted `field_mapping` record into memory. Plan steps from memory carry `semantic:<uuid>` record ids, and `recordSemanticOutcome` takes their fill feedback.
+  - `rememberTaughtMapping` / `forgetTaughtMapping`: operator edits in the admin mappings page add or reject a memory entry. `taughtFieldQuery` builds the same query `/semantic-map` uses for that field, so a taught mapping is an exact hit later. `rejectMapping` marks an entry rejected and keeps the row.
 - **Mapping observations**: per-form journal of what each plan step did.
 
 Rules:

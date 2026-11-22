@@ -1,5 +1,5 @@
 import { getSemanticMemory, type SemanticMemoryConfig } from './openrouter-embedder.js';
-import { recordMappingOutcome, saveValidatedMapping } from './mapping-store.js';
+import { recordMappingOutcome, rejectMapping, saveValidatedMapping, type FieldQuery } from './mapping-store.js';
 
 /**
  * Plan steps built from a semantic-memory hit carry this prefix in
@@ -66,4 +66,72 @@ export async function recordSemanticOutcome(
   const id = parseSemanticRecordId(recordId);
   if (!id || !workspaceId) return null;
   return recordMappingOutcome(id, workspaceId, outcome, true);
+}
+
+/**
+ * A field from the form_mappings document (what the admin page edits).
+ * Shape: { label, type, options, ... } keyed by normalised label.
+ */
+export interface TaughtField {
+  label?: string | null;
+  type?: string | null;
+  options?: unknown;
+}
+
+function taughtOptionLabels(options: unknown): string[] {
+  if (!Array.isArray(options)) return []; // 'dynamic' or missing
+  return options
+    .map((o: any) => (o && typeof o === 'object' ? (o.label ?? o.text ?? o.value) : o))
+    .filter((v: any) => v !== undefined && v !== null && String(v).trim() !== '')
+    .map((v: any) => String(v));
+}
+
+/**
+ * Same query /semantic-map builds for this field (sequentialFieldToPseudoNode
+ * then semantic-recall), so an operator-taught mapping is an exact hit later.
+ */
+export function taughtFieldQuery(
+  field: TaughtField,
+  fallbackLabel: string,
+  scope: { workspaceId: string; portalId?: string | null },
+): FieldQuery {
+  return {
+    workspaceId: scope.workspaceId,
+    label: String(field.label || fallbackLabel || '').trim(),
+    sectionLabel: null,
+    inputType: String(field.type || 'text').toLowerCase(),
+    optionLabels: taughtOptionLabels(field.options),
+    mappingType: 'profile_attribute',
+    portalId: scope.portalId || null,
+  };
+}
+
+/**
+ * Operator set a profile key in the admin mappings page. That is an explicit
+ * confirmation, so it goes straight into semantic memory as validated.
+ * No-op when memory is disabled. Returns the memory id.
+ */
+export async function rememberTaughtMapping(
+  field: TaughtField & { profileKey?: string | null },
+  fallbackLabel: string,
+  scope: { workspaceId: string; portalId?: string | null },
+  config: SemanticMemoryConfig = getSemanticMemory(),
+): Promise<string | null> {
+  if (!config.enabled || !config.embedder || !scope.workspaceId || !field.profileKey) return null;
+  const query = taughtFieldQuery(field, fallbackLabel, scope);
+  if (!query.label) return null;
+  return saveValidatedMapping({ ...query, canonicalKey: field.profileKey }, config.embedder);
+}
+
+/** Operator removed or cleared a taught mapping: stop reusing it. */
+export async function forgetTaughtMapping(
+  field: TaughtField,
+  fallbackLabel: string,
+  scope: { workspaceId: string; portalId?: string | null },
+  config: SemanticMemoryConfig = getSemanticMemory(),
+): Promise<number> {
+  if (!config.enabled || !scope.workspaceId) return 0;
+  const query = taughtFieldQuery(field, fallbackLabel, scope);
+  if (!query.label) return 0;
+  return rejectMapping(query);
 }

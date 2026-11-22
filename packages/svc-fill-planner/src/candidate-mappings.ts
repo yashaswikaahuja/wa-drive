@@ -216,6 +216,8 @@ export function applyEphemeralCandidates(snapshot: any, profile: any, result: an
       classification: 'PROFILE_DATA',
       transformation: cand.transformation || 'direct',
       ephemeral: true,
+      // Operator confirmed this candidate on this request (confirmed_candidates).
+      human_confirmed: cand.human_confirmed === true,
       mapping_record: {
         id: cand.knowledgeRecordId || `ephemeral:${cand.node_id}`,
         status: 'draft',

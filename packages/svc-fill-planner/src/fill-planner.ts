@@ -362,6 +362,9 @@ export async function generateFillPlan(request: any) {
       mapping_status: record?.status || null,
       mapping_confidence: typeof record?.confidence === 'number' ? record.confidence : null,
       mapping_scope: record?.scope?.level || null,
+      // 'confirmed' = operator confirmed the candidate; 'candidate' = request-scoped,
+      // client-supplied id (svc-session verifies ownership before trusting it).
+      mapping_disposition: m?.ephemeral ? (m.human_confirmed ? 'confirmed' : 'candidate') : null,
     };
   });
   attachPlan(fillSession.session_id, plan.plan_id, plan.steps.length, stepIds, nodeIds, {
