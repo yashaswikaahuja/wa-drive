@@ -11,6 +11,7 @@ import { formatPhoneDisplay, phonesMatch } from '../../shared/phone';
 import { getCompleteness, flattenProfileData, buildVisibleSections } from '../../shared/profileSchema';
 import { ExtractProfileTarget, type ExtractSaveTarget } from '../../shared/ExtractProfileTarget';
 import { REVEAL_EASE as EASE, useReveal } from '../../shared/useReveal';
+import { AddressAssist } from './address/AddressAssist';
 
 interface Person { id: string; name: string; displayLabel: string; relationship: string; createdAt: string; updatedAt: string; }
 interface Household { phone: string; person_count: string; persons: Person[]; }
@@ -611,6 +612,13 @@ export default function CustomerDetail() {
                         );
                       })}
                     </div>
+                    {section.id === 'contact' && selectedPerson && (
+                      <AddressAssist
+                        personId={selectedPerson}
+                        flat={sflat}
+                        onApplied={async () => { await loadPerson(selectedPerson); loadReadiness(); }}
+                      />
+                    )}
                     {addingInSection === section.id ? (
                       <div className="flex flex-col sm:flex-row gap-2 p-4" style={{ borderTop: '1px solid hsl(var(--pt-border))' }}>
                         <input placeholder="Field name" value={newFieldKey} onChange={(e) => setNewFieldKey(e.target.value)} className="input-field text-sm py-2 flex-1" />
