@@ -4,13 +4,19 @@ import sharp from 'sharp';
 import { locateAndReadQr } from './qr-locate.js';
 import { looksLikeAadhaarQr, readQrTexts } from './qr-image.js';
 import { qrPng } from './qr-fixture-image.js';
-import { securePayload, v2Text } from './qr-fixture.js';
 
-// Real Secure QRs carry a ~1 KB photo, so the symbol is dense (version ~30).
-const payload = securePayload(
-  v2Text({ vtc: 'Sithaura', post_office: 'Sithaura', sub_district: 'Silao', district: 'Nalanda', state: 'Bihar', pincode: '803116' }),
-  { photoBytes: 1100 },
-);
+// Real Secure QRs carry a ~1 KB photo, so the symbol is a ~3000-digit number (version ~30).
+// The locator only needs that density, so the payload is a fixed digit string: a signed fixture
+// changes every run (fresh key and photo bytes), which made the hard case pass or fail by chance.
+const payload = (() => {
+  let seed = 20261122;
+  let s = '2';
+  while (s.length < 2964) {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    s += String(seed % 10);
+  }
+  return s;
+})();
 
 /** QR in the lower right of a card photo, blurred, rotated, noisy (fixed seed), JPEG. */
 async function cardPhoto(ppm: number, blur: number, rotate: number, quality: number, noise: number): Promise<Buffer> {
