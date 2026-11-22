@@ -58,6 +58,8 @@ function scopeMismatch(candidate: any, scope: any) {
 }
 
 function normalizeDisposition(candidate: any) {
+  // An explicit reject wins over any confirmation flag.
+  if (candidate && String(candidate.disposition || '').toLowerCase() === 'reject') return 'reject';
   if (candidate && (candidate.human_confirmed === true || candidate.disposition === 'confirmed')) {
     return 'confirmed';
   }
@@ -89,11 +91,12 @@ export function validateCandidateMappings({
   for (const raw of asList(confirmed)) {
     if (!raw || !raw.node_id) continue;
     const nodeId = String(raw.node_id);
+    const reject = String(raw.disposition || '').toLowerCase() === 'reject';
     byNode.set(nodeId, {
       ...raw,
       node_id: nodeId,
-      human_confirmed: true,
-      disposition: raw.disposition === 'reject' ? 'reject' : 'confirmed',
+      human_confirmed: !reject,
+      disposition: reject ? 'reject' : 'confirmed',
     });
   }
 
@@ -216,6 +219,8 @@ export function applyEphemeralCandidates(snapshot: any, profile: any, result: an
       classification: 'PROFILE_DATA',
       transformation: cand.transformation || 'direct',
       ephemeral: true,
+      // Operator confirmed this candidate on this request (confirmed_candidates).
+      human_confirmed: cand.human_confirmed === true,
       mapping_record: {
         id: cand.knowledgeRecordId || `ephemeral:${cand.node_id}`,
         status: 'draft',

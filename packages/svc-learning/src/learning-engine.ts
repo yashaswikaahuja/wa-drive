@@ -608,6 +608,12 @@ function recordPromotionEvidence(stats: any, context: any = {}) {
   if (context.verified === true) {
     stats.verified_executions = (stats.verified_executions || 0) + 1;
   }
+  // Operator confirmation counts only together with a verified fill.
+  if (context.humanConfirmed === true && context.verified === true && context.userId) {
+    stats.human_confirmed = true;
+    stats.confirmed_by = String(context.userId);
+    stats.confirmed_at = new Date().toISOString();
+  }
 }
 
 /**

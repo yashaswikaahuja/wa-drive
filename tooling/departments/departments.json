@@ -20,6 +20,7 @@
       "remote": "yashaswikaahuja/cybercontrol-backend",
       "units": [
         "apps/backend",
+        "packages/backend-address",
         "packages/backend-auth",
         "packages/backend-communications",
         "packages/backend-core",

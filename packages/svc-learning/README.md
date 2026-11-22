@@ -18,7 +18,9 @@ Turns fill outcomes and operator corrections into knowledge record changes.
 - `learning-engine.ts`: `recordSuccessfulExecution`, `recordFailedExecution`, `processCorrections`. On success, it saves promotion evidence in `payload.execution_stats`: success and total counts, distinct `operators` (up to 20), and `verified_executions` (when the caller passes `verified: true`).
 - `confidence-manager.ts`: `getPromotionDecision` is a multi-dimensional check, not one threshold. Before deciding, it rebuilds evidence from the record (operators, verified fills, success ratio, `correction_history`), because its in-memory state is lost on restart. Persisted evidence can add blockers but never clear one seen in memory.
 
-Promotion of a draft to `active` needs at least 3 successful fills and a success ratio of 0.7 or more. AI-generated drafts (`ai_generated` tag) also need a verified fill, zero corrections, and at least 2 distinct operators. A workspace with a single operator cannot auto-promote AI drafts.
+Promotion of a draft to `active` needs at least 3 successful fills and a success ratio of 0.7 or more. AI-generated drafts (`ai_generated` tag) also need a verified fill, zero corrections, and at least 2 distinct operators.
+
+**Operator confirmation fast path:** when the operator confirmed the mapping (`humanConfirmed: true`) and that fill was verified, the minimum-fills and 2-operator rules are waived for draft to `active`. Corrections, critical-field errors and a low success ratio still block. Promotion from `active` to `validated` always needs the full evidence.
 
 Rules:
 
