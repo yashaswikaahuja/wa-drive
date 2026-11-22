@@ -4,6 +4,7 @@ import { authMiddleware } from '../auth.js';
 import { pool } from '../../db/db.js';
 import { guessProfileKey } from './label-mapper.js';
 import { loadDoc, saveDoc, mutateDoc, KEYS } from '../../db/store.js';
+import { rememberTaughtMapping, forgetTaughtMapping } from '@cybercontrol/svc-knowledge';
 
 const router = Router();
 
@@ -359,6 +360,8 @@ router.patch('/:formKey/:label', authMiddleware, async ( req: any, res: any) => 
   const label = req.params.label;
   const today = new Date().toISOString().slice(0, 10);
   let notFound = false;
+  let taught: any = null;
+  let portalId: string | null = null;
   await mutate((mappings) => {
     if (!mappings[formKey]) { notFound = true; return mappings; }
     const cur = mappings[formKey][label] || { fills: 0, corrections: 0 };
@@ -376,9 +379,19 @@ router.patch('/:formKey/:label', authMiddleware, async ( req: any, res: any) => 
     cur.lastSeen = today;
     cur.source = 'manual';
     mappings[formKey][label] = cur;
+    taught = { ...cur };
+    portalId = mappings[formKey]._meta?.hostname || null;
     return mappings;
   });
   if (notFound) return res.status(404).json({ error: 'formKey not found' });
+  // Operator-taught mapping = explicit confirmation: feed semantic memory (#367).
+  if (profileKey !== undefined && taught) {
+    const scope = { workspaceId: req.user?.workspaceId, portalId };
+    const work = taught.profileKey
+      ? rememberTaughtMapping(taught, label, scope)
+      : forgetTaughtMapping(taught, label, scope);
+    work.catch((e: any) => console.warn('[mappings] semantic memory update failed:', e.message));
+  }
   res.json({ ok: true });
 });
 
@@ -386,12 +399,21 @@ router.patch('/:formKey/:label', authMiddleware, async ( req: any, res: any) => 
 router.delete('/:formKey/:label', authMiddleware, async ( req: any, res: any) => {
   const formKey = req.params.formKey;
   const label = req.params.label;
+  let removed: any = null;
+  let portalId: string | null = null;
   await mutate((mappings) => {
     if (mappings[formKey] && mappings[formKey][label]) {
+      removed = { ...mappings[formKey][label] };
+      portalId = mappings[formKey]._meta?.hostname || null;
       delete mappings[formKey][label];
     }
     return mappings;
   });
+  // A bad mapping removed by the operator must stop being reused from memory too.
+  if (removed) {
+    forgetTaughtMapping(removed, label, { workspaceId: req.user?.workspaceId, portalId })
+      .catch((e: any) => console.warn('[mappings] semantic memory forget failed:', e.message));
+  }
   res.json({ ok: true });
 });
 

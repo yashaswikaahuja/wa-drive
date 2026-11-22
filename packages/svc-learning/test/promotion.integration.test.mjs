@@ -93,5 +93,20 @@ const [hit] = await kn.resolveFieldMappings([{
 assert.equal(hit.ok && hit.path, 'exact');
 assert.equal(hit.candidate.canonicalKey, 'father_name');
 
+// Single-operator workspace: the operator confirms the mapping, one verified fill promotes it.
+{
+  const confirmed = await kn.knowledgeStore.create({
+    ...draft, id: undefined, lineage_id: undefined, version: undefined,
+    payload: { ...draft.payload, profile_key: 'mother_name', semantic_key: 'mother_name', field_label: "Mother's Name",
+      execution_stats: { successful_executions: 0, total_executions: 0, human_confirmed: false, last_executed_at: null } },
+  });
+  const out = await recordSuccessfulExecution(confirmed.id, {
+    sessionId: `s-${randomUUID()}`, workspaceId, userId: 'solo-op', verified: true, humanConfirmed: true,
+  });
+  assert.equal(out.promoted, true, JSON.stringify(out));
+  assert.equal(out.record.status, 'active');
+  assert.equal(out.record.payload.execution_stats.confirmed_by, 'solo-op');
+}
+
 await pool.end();
 console.log('svc-learning promotion integration tests ok');

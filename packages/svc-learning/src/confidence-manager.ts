@@ -416,6 +416,13 @@ export function getPromotionDecision(recordId: any, context: any) {
 
   const lifecycleReqs = LIFECYCLE_REQUIREMENTS[state.lifecycle] || LIFECYCLE_REQUIREMENTS.semantic;
   const isAIGenerated = (context.tags || []).includes('ai_generated');
+  // An operator confirmed the mapping and a fill with it was verified. This
+  // replaces the volume rules (minimum fills, cross-operator) for draft -> active,
+  // so single-operator workspaces can learn. Corrections, critical errors and
+  // failures still block, and active -> validated still needs the full evidence.
+  const humanConfirmedFastPath = context.currentStatus === 'draft'
+    && context.executionStats?.human_confirmed === true
+    && state.verificationPassed;
 
   // ── Blocking conditions (any one blocks promotion) ──────────────
 
@@ -425,7 +432,7 @@ export function getPromotionDecision(recordId: any, context: any) {
   }
 
   // 2. Minimum executions not met
-  if (state.successfulExecutions < lifecycleReqs.minExecutions) {
+  if (!humanConfirmedFastPath && state.successfulExecutions < lifecycleReqs.minExecutions) {
     blockers.push(
       `insufficient_executions: Need ${lifecycleReqs.minExecutions} successful, have ${state.successfulExecutions}`
     );
@@ -453,7 +460,7 @@ export function getPromotionDecision(recordId: any, context: any) {
     if (AI_PROMOTION_REQUIREMENTS.zeroCorrections && state.totalCorrections > 0) {
       blockers.push(`ai_has_corrections: ${state.totalCorrections} corrections received`);
     }
-    if (AI_PROMOTION_REQUIREMENTS.crossOperatorConsistency) {
+    if (AI_PROMOTION_REQUIREMENTS.crossOperatorConsistency && !humanConfirmedFastPath) {
       if (!lifecycleReqs.allowSingleOperator && state.operators.size < MIN_OPERATORS_FOR_CONSISTENCY) {
         blockers.push(
           `ai_needs_cross_operator: Need ${MIN_OPERATORS_FOR_CONSISTENCY} operators, have ${state.operators.size}`

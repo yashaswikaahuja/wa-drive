@@ -26,6 +26,22 @@ async function rememberIfPromoted(outcome: any, recordId: string, workspaceId: s
   return outcome;
 }
 
+/**
+ * A candidate's knowledgeRecordId is client-supplied. Feedback (and operator
+ * confirmation) may only reach a record owned by this workspace that maps the
+ * same profile key the step filled.
+ */
+export async function ownsCandidateRecord(progress: any, workspaceId: string, store: any = knowledgeStore) {
+  try {
+    const record = await store.getById(progress.knowledge_record_id);
+    if (!record || record.kind !== 'field_mapping') return false;
+    if (!workspaceId || String(record.scope?.organization_id || '') !== String(workspaceId)) return false;
+    return Boolean(progress.profile_key) && record.payload?.profile_key === progress.profile_key;
+  } catch {
+    return false;
+  }
+}
+
 export function buildRecords(session: any, observation: any) {
   const progressById = new Map((session.steps || []).map((step: any) => [step.step_id, step]));
   const identity = {
@@ -108,6 +124,10 @@ async function recordLearning(session: any, observation: any, context: any) {
       continue;
     }
     if (succeeded) {
+      // Candidate ids come from the request body. Trust one only if the record
+      // belongs to this workspace and maps the same profile key.
+      const fromCandidate = progress.mapping_disposition === 'confirmed' || progress.mapping_disposition === 'candidate';
+      if (fromCandidate && !(await ownsCandidateRecord(progress, context.workspaceId))) continue;
       updates.push(recordSuccessfulExecution(progress.knowledge_record_id, {
         sessionId: session.session_id,
         workspaceId: context.workspaceId,
@@ -116,8 +136,12 @@ async function recordLearning(session: any, observation: any, context: any) {
         nodeId: progress.node_id,
         // Only reached when postcondition_met === true: the post-fill check passed.
         verified: true,
+        // The operator confirmed this mapping before the fill.
+        humanConfirmed: progress.mapping_disposition === 'confirmed',
       }).then((outcome: any) => rememberIfPromoted(outcome, progress.knowledge_record_id, context.workspaceId)));
     } else if (result.status === 'failed') {
+      if ((progress.mapping_disposition === 'confirmed' || progress.mapping_disposition === 'candidate')
+        && !(await ownsCandidateRecord(progress, context.workspaceId))) continue;
       updates.push(recordFailedExecution(progress.knowledge_record_id, {
         reason: result.failure_code || 'gateway_error',
         errorType: result.failure_code || 'gateway_error',
