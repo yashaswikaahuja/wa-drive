@@ -122,6 +122,12 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       AI_PROVIDER: ${AI_PROVIDER:-openrouter}
       AI_MODEL: ${AI_MODEL:-}
+      # Semantic mapping memory (#367). Needs pgvector in postgres; see deploy/docs/PGVECTOR.md.
+      SEMANTIC_MEMORY_ENABLED: ${SEMANTIC_MEMORY_ENABLED:-0}
+      SEMANTIC_EMBEDDING_MODEL: ${SEMANTIC_EMBEDDING_MODEL:-}
+      SEMANTIC_AUTO_ACCEPT: ${SEMANTIC_AUTO_ACCEPT:-0}
+      SEMANTIC_MIN_SIMILARITY: ${SEMANTIC_MIN_SIMILARITY:-}
+      SEMANTIC_MIN_MARGIN: ${SEMANTIC_MIN_MARGIN:-}
       BRAND_NAME: ${BRAND_NAME:-CyberControl}
     volumes:
       - ext_data:/app/data

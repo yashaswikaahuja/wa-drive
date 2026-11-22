@@ -24,6 +24,8 @@ import * as aiKeyManager from './ai-key-manager.js';
 import { buildMappingPrompt } from './prompt-builder.js';
 import { evaluateBatch, evaluateConfidence, canPromoteToActive, MIN_EXECUTIONS_FOR_PROMOTION } from './confidence-evaluator.js';
 import * as knowledgeStore from '@cybercontrol/svc-knowledge';
+import { optionLabels, resolveFieldType } from './field-type.js';
+import { recallFromSemanticMemory, type RecallDeps } from './semantic-recall.js';
 
 /**
  * @typedef {object} SemanticMapRequest
@@ -137,6 +139,41 @@ setInterval(() => {
 // ── Main Orchestrator ───────────────────────────────────────────────
 
 /**
+ * Map unknown PageSnapshot fields to profile keys.
+ *
+ * Semantic memory (#367) answers what it can first; only the remaining fields
+ * reach the mapper AI. With memory disabled this is exactly the AI path.
+ *
+ * @param {SemanticMapRequest} request
+ * @param {import('./semantic-recall.js').RecallDeps} [recallDeps] — test hook
+ * @returns {Promise<SemanticMapResult>}
+ */
+export async function mapUnknownFields(request: any, recallDeps?: RecallDeps) {
+  const recall = await recallFromSemanticMemory(request, recallDeps);
+  if (!recall.hits.length) {
+    const ai: any = await mapUnknownFieldsWithAI(request);
+    if (recall.diagnostics.enabled) ai.diagnostics = { ...ai.diagnostics, semantic_memory: recall.diagnostics };
+    return ai;
+  }
+
+  const ai: any = await mapUnknownFieldsWithAI({ ...request, fields: recall.remaining });
+  const aiFailed = !ai.ok;
+  return {
+    ...ai,
+    // Memory hits are usable even when the AI step is unavailable or fails.
+    ok: true,
+    strategy: ai.strategy === 'all_excluded' && !ai.mappings.length ? 'semantic_memory' : ai.strategy,
+    mappings: [...recall.hits, ...ai.mappings],
+    diagnostics: {
+      ...ai.diagnostics,
+      totalFields: request.fields.length,
+      semantic_memory: recall.diagnostics,
+      ...(aiFailed ? { ai_failed: true } : {}),
+    },
+  };
+}
+
+/**
  * Map unknown PageSnapshot fields to profile keys using AI.
  *
  * Flow:
@@ -150,7 +187,7 @@ setInterval(() => {
  * @param {SemanticMapRequest} request
  * @returns {Promise<SemanticMapResult>}
  */
-export async function mapUnknownFields(request: any) {
+async function mapUnknownFieldsWithAI(request: any) {
   const startTime = Date.now();
   const { fields, pageContext, scope, requesterId } = request;
 
@@ -311,6 +348,14 @@ export async function mapUnknownFields(request: any) {
   const candidateMappings = [];
 
   const labelByNode = new Map(fieldDescriptors.map((d) => [d.node_id, d.label]));
+  // Same shape semantic-recall queries with, so a promoted record's signature
+  // matches later lookups of the same field.
+  const contextByNode = new Map(eligible.map((f) => [f.node_id, {
+    label: String(f.label || f.semantic_label || f.placeholder || '').trim() || null,
+    section: f.group || f.section || null,
+    input_type: resolveFieldType(f),
+    option_labels: optionLabels(f),
+  }]));
 
   for (const aiMapping of aiMappings) {
     const confidence = confidenceResults.get(aiMapping.node_id);
@@ -337,7 +382,7 @@ export async function mapUnknownFields(request: any) {
     // Only store non-rejected mappings with a profile_key as draft records
     if (confidence.disposition !== 'reject' && aiMapping.profile_key) {
       try {
-        const record = await storeDraftMapping(aiMapping, confidence, scope, requesterId);
+        const record = await storeDraftMapping(aiMapping, confidence, scope, requesterId, contextByNode.get(aiMapping.node_id));
         candidate.knowledgeRecordId = record.id;
       } catch (err) {
         console.error(`[semantic-mapper] Failed to store draft for ${aiMapping.node_id}:`, err.message);
@@ -432,7 +477,7 @@ function parseAIResponse(content: any) {
  * @param {string|null} requesterId — Actor requesting the mapping
  * @returns {Promise<object>} — The created knowledge record
  */
-async function storeDraftMapping(aiMapping: any, confidence: any, scope: any, requesterId: any) {
+async function storeDraftMapping(aiMapping: any, confidence: any, scope: any, requesterId: any, fieldContext: any = null) {
   const record = {
     kind: 'field_mapping',
     status: 'draft', // Always draft — never auto-promote from cold start
@@ -455,6 +500,7 @@ async function storeDraftMapping(aiMapping: any, confidence: any, scope: any, re
       profile_key: aiMapping.profile_key,
       transformation: aiMapping.transformation || 'direct',
       field_label: aiMapping.label || aiMapping.field_label || aiMapping.semantic_key || aiMapping.node_id || 'unknown',
+      ...(fieldContext ? { field_context: fieldContext } : {}),
       reasoning: aiMapping.reasoning,
       confidence_breakdown: confidence.breakdown,
       disposition: confidence.disposition,
@@ -482,44 +528,6 @@ function determineScopeLevel(scope: any) {
   if (scope.organization_id) return 'organization';
   if (scope.country) return 'country';
   return 'global';
-}
-
-// ── Field Type Resolution ───────────────────────────────────────────
-
-/**
- * Resolve the field type from a PageSnapshot node.
- * Handles different node representations.
- *
- * @param {object} node
- * @returns {string}
- */
-function resolveFieldType(node: any) {
-  // Direct field_type if present
-  if (node.field_type) return node.field_type;
-
-  // From widget descriptor
-  if (node.widget) {
-    if (node.widget.input_type) return node.widget.input_type;
-    if (node.widget.widget_class) {
-      const cls = node.widget.widget_class.toLowerCase();
-      if (cls.includes('select') || cls.includes('dropdown')) return 'select';
-      if (cls.includes('radio')) return 'radio';
-      if (cls.includes('checkbox')) return 'checkbox';
-      if (cls.includes('date')) return 'date';
-      if (cls.includes('file') || cls.includes('upload')) return 'file';
-      if (cls.includes('textarea')) return 'textarea';
-    }
-  }
-
-  // From affordances
-  const affordances = node.affordances || [];
-  if (affordances.includes('select_one')) return 'select';
-  if (affordances.includes('select_many')) return 'checkbox';
-  if (affordances.includes('toggle')) return 'checkbox';
-  if (affordances.includes('upload')) return 'file';
-  if (affordances.includes('type_text')) return 'text';
-
-  return 'text'; // default
 }
 
 // ── Mapping Promotion ───────────────────────────────────────────────

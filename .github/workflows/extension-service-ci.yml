@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15
+        image: pgvector/pgvector:pg15
         env:
           POSTGRES_USER: cc
           POSTGRES_PASSWORD: ccpass
@@ -52,6 +52,15 @@ jobs:
           cache: pnpm
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
+      - name: Semantic memory tests (pgvector, #367)
+        env:
+          SEMANTIC_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:5432/cybercontrol
+        run: |
+          pnpm --filter "@cybercontrol/svc-ai-mapper..." --filter "@cybercontrol/svc-session..." run build
+          pnpm --filter @cybercontrol/svc-knowledge test
+          pnpm --filter @cybercontrol/svc-ai-mapper test
+          pnpm --filter @cybercontrol/svc-session test
+          pnpm --filter @cybercontrol/svc-learning test
       - name: Extension-service tests
         run: pnpm --filter cybercontrol-extension-service test
       - name: Extension-service typecheck

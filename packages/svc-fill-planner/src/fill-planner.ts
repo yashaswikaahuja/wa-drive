@@ -347,9 +347,27 @@ export async function generateFillPlan(request: any) {
   const nodeIds = plan.steps.map(s => s.target.node_id);
   const labels = plan.steps.map(s => s.target?.label || null);
   const semanticKeys = plan.steps.map(s => s.target?.semantic_key || null);
+  const mappingByNode = new Map(mappings.map((m: any) => [m.node_id, m]));
+  const stepMeta = plan.steps.map((s: any) => {
+    const m: any = mappingByNode.get(s.target?.node_id);
+    const record = m?.mapping_record || null;
+    const recordId = record?.id && !String(record.id).startsWith('ephemeral:') ? record.id : null;
+    return {
+      knowledge_record_id: recordId,
+      profile_key: m?.profile_key || null,
+      context_id: s.target?.context_id || null,
+      action_op: s.action?.op || null,
+      transformation: m?.transformation || null,
+      mapping_source: record?.source?.origin || null,
+      mapping_status: record?.status || null,
+      mapping_confidence: typeof record?.confidence === 'number' ? record.confidence : null,
+      mapping_scope: record?.scope?.level || null,
+    };
+  });
   attachPlan(fillSession.session_id, plan.plan_id, plan.steps.length, stepIds, nodeIds, {
     labels,
     semanticKeys,
+    stepMeta,
   });
 
   return {

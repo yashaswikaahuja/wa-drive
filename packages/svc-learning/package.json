@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node -e \"console.log('[svc-learning] no package tests yet')\""
+    "test": "tsc -p tsconfig.json && node test/promotion.test.mjs && node test/promotion.integration.test.mjs"
   },
   "dependencies": {
     "@cybercontrol/svc-knowledge": "workspace:*"
