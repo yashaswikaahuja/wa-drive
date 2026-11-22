@@ -14,7 +14,7 @@
  * UI when the operator must look before the value is used.
  */
 import type { KeyObject } from 'node:crypto';
-import { AadhaarQrError, decodeAadhaarSecureQr, isLegacyXmlQr, type AadhaarQrAddress, type SignatureStatus } from './aadhaar-qr.js';
+import { AadhaarQrError, decodeAadhaarSecureQr, decodeLegacyXmlQr, isLegacyXmlQr, type AadhaarQrAddress, type SignatureStatus } from './aadhaar-qr.js';
 import { keySimilarity, normalizePincode, placeKey, postOfficeDisplay, postOfficeKey } from './normalize.js';
 
 export const ADDRESS_FIELDS = [
@@ -74,7 +74,7 @@ const round = (n: number) => Math.round(n * 100) / 100;
 const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
 
 function qrFields(address: AadhaarQrAddress, signature: SignatureStatus): Partial<Record<AddressField, ResolvedField>> {
-  const confidence = signature === 'valid' ? 0.99 : 0.9;
+  const confidence = signature === 'valid' ? 0.99 : signature === 'unsigned' ? 0.88 : 0.9;
   const field = (value: string): ResolvedField | undefined => (value
     ? { value, source: 'aadhaar_qr', confidence, needsReview: false }
     : undefined);
@@ -94,7 +94,18 @@ function qrFields(address: AadhaarQrAddress, signature: SignatureStatus): Partia
 
 function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { outcome: QrOutcome; fields: Partial<Record<AddressField, ResolvedField>> } {
   if (!qr || !qr.trim()) return { outcome: { status: 'absent' }, fields: {} };
-  if (isLegacyXmlQr(qr)) return { outcome: { status: 'failed', reason: 'legacy_xml_qr' }, fields: {} };
+  if (isLegacyXmlQr(qr)) {
+    // Old cards carry the address as plain XML with no signature: usable, but less certain.
+    try {
+      const decoded = decodeLegacyXmlQr(qr);
+      return {
+        outcome: { status: 'used', signature: 'unsigned', version: decoded.version },
+        fields: qrFields(decoded.address, decoded.signature),
+      };
+    } catch (e) {
+      return { outcome: { status: 'failed', reason: e instanceof AadhaarQrError ? e.code : 'legacy_xml_qr' }, fields: {} };
+    }
+  }
   try {
     const decoded = decodeAadhaarSecureQr(qr, keys);
     if (decoded.signature === 'invalid') {

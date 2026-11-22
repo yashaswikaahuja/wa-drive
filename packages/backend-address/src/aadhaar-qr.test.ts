@@ -47,3 +47,26 @@ test('rejects text that is not a Secure QR number', () => {
   assert.throws(() => decimalToBytes('hello'), AadhaarQrError);
   assert.throws(() => decodeAadhaarSecureQr('9'.repeat(300), []), (e: any) => e.code === 'decompress_failed');
 });
+
+const LEGACY_XML = '<?xml version="1.0" encoding="UTF-8"?> <PrintLetterBarcodeData uid="999999999999" name="Test Person" gender="M" yob="1990" co="S/O Test Parent" house="12" street="Main Road" lm="Near Temple" loc="Ward 4" vtc="Rampur" po="Rampur" dist="Purnia" subdist="Purnia East" state="Bihar" pc="854301" dob="01/01/1990"/>';
+
+test('reads the address from an old unsigned XML QR and drops identity fields', async () => {
+  const { decodeLegacyXmlQr } = await import('./aadhaar-qr.js');
+  const r = decodeLegacyXmlQr(LEGACY_XML);
+  assert.equal(r.version, 'XML');
+  assert.equal(r.signature, 'unsigned');
+  assert.deepEqual(r.address, {
+    house: '12', street: 'Main Road', landmark: 'Near Temple', location: 'Ward 4', vtc: 'Rampur',
+    post_office: 'Rampur', sub_district: 'Purnia East', district: 'Purnia', state: 'Bihar', pincode: '854301',
+  });
+  const json = JSON.stringify(r);
+  for (const secret of ['999999999999', 'Test Person', 'S/O', '1990']) assert.ok(!json.includes(secret), `leaked ${secret}`);
+});
+
+test('XML QR entities are decoded and attributes may be missing', async () => {
+  const { decodeLegacyXmlQr } = await import('./aadhaar-qr.js');
+  const r = decodeLegacyXmlQr('<PrintLetterBarcodeData loc="A &amp; B Colony" vtc="Rajgir" state="Bihar" pc="803116"/>');
+  assert.equal(r.address.location, 'A & B Colony');
+  assert.equal(r.address.house, '');
+  assert.throws(() => decodeLegacyXmlQr('<PrintLetterBarcodeData name="x"/>'), AadhaarQrError);
+});

@@ -39,7 +39,7 @@ export interface AadhaarQrAddress {
   pincode: string;
 }
 
-export type SignatureStatus = 'valid' | 'invalid' | 'unverified';
+export type SignatureStatus = 'valid' | 'invalid' | 'unverified' | 'unsigned';
 
 export interface AadhaarQrResult {
   version: string;
@@ -57,6 +57,45 @@ export class AadhaarQrError extends Error {
 /** The old (2018 and earlier) Aadhaar QR is plain XML and is not signed in a checkable way. */
 export function isLegacyXmlQr(payload: string): boolean {
   return /^\s*(<\?xml|<PrintLetterBarcodeData)/i.test(payload);
+}
+
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function xmlAttr(xml: string, name: string): string {
+  const m = xml.match(new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'));
+  const raw = m ? (m[2] ?? m[3] ?? '') : '';
+  return raw
+    .replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => XML_ENTITIES[e])
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Old Aadhaar QR (cards and letters printed before about 2019): plain XML attributes,
+ * no signature. Only the address attributes are read; uid, name, gender, yob, dob and co
+ * are ignored.
+ */
+export function decodeLegacyXmlQr(payload: string): AadhaarQrResult {
+  if (!isLegacyXmlQr(payload) || !/PrintLetterBarcodeData/i.test(payload)) {
+    throw new AadhaarQrError('malformed', 'not an Aadhaar XML QR');
+  }
+  const address: AadhaarQrAddress = {
+    house: xmlAttr(payload, 'house'),
+    street: xmlAttr(payload, 'street'),
+    landmark: xmlAttr(payload, 'lm'),
+    location: xmlAttr(payload, 'loc'),
+    vtc: xmlAttr(payload, 'vtc'),
+    post_office: xmlAttr(payload, 'po'),
+    sub_district: xmlAttr(payload, 'subdist'),
+    district: xmlAttr(payload, 'dist'),
+    state: xmlAttr(payload, 'state'),
+    pincode: xmlAttr(payload, 'pc'),
+  };
+  if (!/^\d{6}$/.test(address.pincode) && !address.state) {
+    throw new AadhaarQrError('malformed', 'QR does not carry an address');
+  }
+  return { version: 'XML', address, signature: 'unsigned' };
 }
 
 export function decimalToBytes(payload: string): Buffer {

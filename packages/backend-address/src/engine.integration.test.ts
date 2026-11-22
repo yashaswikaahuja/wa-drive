@@ -237,3 +237,14 @@ test('engine-written values are not counted as new evidence; a later edit is a c
   const after = (await db.query(`SELECT correction_count FROM address_facts WHERE value = 'K. Nagar'`)).rows[0];
   assert.equal(after.correction_count, before.correction_count + 1);
 });
+
+test('an old unsigned XML QR is used, at lower confidence than a signed one', { skip }, async () => {
+  const xml = '<PrintLetterBarcodeData uid="999999999999" name="Test Person" loc="Ward 4" vtc="Belauri" po="Belauri" dist="Purnia" state="Bihar" pc="854302"/>';
+  const r = await resolveAddress(db, { qr: xml, input: { village: 'Beluari' } }, keys);
+  assert.equal(r.qr.status, 'used');
+  assert.equal(r.qr.signature, 'unsigned');
+  assert.equal(r.fields.village?.source, 'aadhaar_qr');
+  assert.equal(r.fields.village?.confidence, 0.88);
+  assert.equal(r.village?.code, 1003);
+  assert.equal(r.fields.block?.value, 'Purnia East');
+});
