@@ -448,8 +448,14 @@ async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId
     if (aadhaar || qr.status !== 'absent') {
       console.log(`[Extract] ${fileId} ${type} qr=${qr.status}${qr.signature ? `/${qr.signature}` : ''}${qr.reason ? ` (${qr.reason})` : ''} address fields=${changed.length} ${Date.now() - t0}ms`);
     }
-    // Marks that this result already went through the QR/address step (see /process/extract).
-    if (suggested.document_type) suggested.document_type.qrStep = QR_STEP_VERSION;
+    // Marks that this result already went through the QR/address step (see /process/extract),
+    // and tells the review dialog what happened with the QR.
+    if (suggested.document_type) {
+      suggested.document_type.qrStep = QR_STEP_VERSION;
+      if (aadhaar || qr.status !== 'absent') {
+        suggested.document_type.qr = { status: qr.status, ...(qr.signature ? { signature: qr.signature } : {}), ...(qr.reason ? { reason: qr.reason } : {}) };
+      }
+    }
   } catch (e: any) {
     // Address tables not migrated yet: mark it so the Extract button does not re-run the AI each time.
     if (e?.code === '42P01' && suggested.document_type) suggested.document_type.qrStep = 'unavailable';
