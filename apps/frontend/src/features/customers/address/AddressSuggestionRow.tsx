@@ -1,60 +1,105 @@
-import { Warning } from '@phosphor-icons/react';
+import { Check } from '@phosphor-icons/react';
 import { SOURCE_LABEL, type SuggestionRow } from './addressApi';
 
-interface Props {
+function SourceTag({ row }: { row: SuggestionRow }) {
+  return (
+    <span
+      className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full"
+      style={{ color: 'hsl(var(--pt-muted))', background: 'hsl(var(--pt-secondary))', border: '1px solid hsl(var(--pt-border-soft, var(--pt-border)))' }}
+      title={`${Math.round(row.confidence * 100)}% sure`}
+    >
+      {SOURCE_LABEL[row.source]}
+    </span>
+  );
+}
+
+interface ReadyProps {
   row: SuggestionRow;
   checked: boolean;
   onToggle: () => void;
-  onChoose: (choice: string) => void;
   disabled?: boolean;
 }
 
-/** One reviewable change: current value, suggested value, where it came from, other choices. */
-export function AddressSuggestionRow({ row, checked, onToggle, onChoose, disabled }: Props) {
-  const id = `addr-sugg-${row.field}`;
-  const percent = Math.round(row.confidence * 100);
+/** A safe change: one line, ticked by default. */
+export function ReadyRow({ row, checked, onToggle, disabled }: ReadyProps) {
+  const id = `addr-ready-${row.field}`;
+  const replaces = row.current && row.current.toLowerCase() !== row.suggested.toLowerCase();
   return (
-    <li className="px-4 py-3 sm:grid sm:grid-cols-[9rem_1fr] sm:gap-4 sm:items-start">
-      <label htmlFor={id} className="flex items-center gap-2 text-[11px] font-medium mb-1 sm:mb-0 sm:pt-0.5" style={{ color: 'hsl(var(--pt-muted))' }}>
-        <input id={id} type="checkbox" checked={checked} onChange={onToggle} disabled={disabled} className="h-4 w-4 accent-[hsl(var(--marigold-deep))]" />
-        {row.label}
-      </label>
-      <div className="min-w-0">
-        <p className="text-[15px] leading-snug break-words" style={{ color: 'hsl(var(--ink))' }}>
-          {row.current && row.current.toLowerCase() !== row.suggested.toLowerCase() && (
-            <>
-              <span className="line-through" style={{ color: 'hsl(var(--pt-muted))' }}>{row.current}</span>
-              <span aria-hidden="true" style={{ color: 'hsl(var(--pt-muted))' }}> → </span>
-              <span className="sr-only"> change to </span>
-            </>
-          )}
-          <span className="font-medium">{row.suggested}</span>
-        </p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: 'hsl(var(--pt-muted))' }}>
-          <span>{SOURCE_LABEL[row.source]} · {percent}% sure</span>
-          {row.needsReview && (
-            <span className="inline-flex items-center gap-1 font-semibold px-1.5 py-0.5 rounded-full" style={{ color: 'hsl(35 92% 38%)', background: 'hsl(35 92% 48% / 0.12)' }}>
-              <Warning size={11} weight="fill" aria-hidden="true" />
-              {row.conflict ? 'Sources disagree' : 'Check this'}
-            </span>
-          )}
-        </p>
-        {row.choices.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={`Other options for ${row.label}`}>
-            {row.choices.slice(0, 6).map((c) => (
-              <button
-                key={c}
-                type="button"
-                disabled={disabled}
-                onClick={() => onChoose(c)}
-                className="text-[12px] px-2.5 py-1 rounded-full transition-colors disabled:opacity-50"
-                style={{ border: '1px solid hsl(var(--pt-border))', color: 'hsl(var(--ink))', background: 'hsl(var(--pt-card))' }}
-              >
-                {c}
-              </button>
-            ))}
-          </div>
+    <li className="flex items-center gap-3 py-2">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={onToggle}
+        disabled={disabled}
+        className="h-[18px] w-[18px] shrink-0 rounded accent-[hsl(var(--marigold-deep))]"
+      />
+      <label htmlFor={id} className="min-w-0 flex-1 text-[14px] leading-snug break-words cursor-pointer">
+        <span style={{ color: 'hsl(var(--pt-muted))' }}>{row.label}: </span>
+        {replaces && (
+          <>
+            <span className="line-through" style={{ color: 'hsl(var(--pt-muted))' }}>{row.current}</span>
+            <span className="sr-only"> changes to </span>{' '}
+          </>
         )}
+        <span className="font-semibold" style={{ color: 'hsl(var(--ink))' }}>{row.suggested}</span>
+      </label>
+      <SourceTag row={row} />
+    </li>
+  );
+}
+
+interface PickProps {
+  row: SuggestionRow;
+  /** Value the operator picked, or null while undecided. */
+  picked: string | null;
+  onPick: (value: string) => void;
+  disabled?: boolean;
+}
+
+/** A value the operator must decide: the engine's best guess plus the alternatives as pills. */
+export function PickRow({ row, picked, onPick, disabled }: PickProps) {
+  const options = [row.suggested, ...row.choices].slice(0, 6);
+  const hint = row.conflict
+    ? 'Cafes have entered different values'
+    : row.field === 'address' && row.current
+      ? 'Leave unpicked to keep the saved address'
+      : row.current && !options.some((o) => o.toLowerCase() === row.current.toLowerCase())
+        ? `Saved now: ${row.current}`
+        : null;
+  return (
+    <li className="py-2">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5" role="group" aria-label={`Choose ${row.label}`}>
+            <span className="text-[14px]" style={{ color: 'hsl(var(--pt-muted))' }}>{row.label}:</span>
+            {options.map((o, i) => {
+              const isPicked = picked === o;
+              const isGuess = picked === null && i === 0;
+              return (
+                <button
+                  key={o}
+                  type="button"
+                  aria-pressed={isPicked}
+                  disabled={disabled}
+                  onClick={() => onPick(o)}
+                  className="inline-flex items-center gap-1 text-[13px] px-3 py-1 rounded-full transition-colors disabled:opacity-50"
+                  style={{
+                    color: 'hsl(var(--ink))',
+                    fontWeight: isPicked ? 600 : 400,
+                    background: isPicked ? 'hsl(var(--marigold) / 0.14)' : 'hsl(var(--pt-card))',
+                    border: `1px solid ${isPicked || isGuess ? 'hsl(var(--marigold-deep))' : 'hsl(var(--pt-border))'}`,
+                  }}
+                >
+                  {isPicked && <Check size={12} weight="bold" aria-hidden="true" />}
+                  {o}
+                </button>
+              );
+            })}
+          </div>
+          {hint && <p className="mt-1 text-[12px]" style={{ color: 'hsl(var(--pt-muted))' }}>{hint}</p>}
+        </div>
+        <SourceTag row={row} />
       </div>
     </li>
   );

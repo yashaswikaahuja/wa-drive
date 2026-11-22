@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { MapPin, QrCode, X } from '@phosphor-icons/react';
+import { CheckCircle, MapPin, QrCode, Warning, X } from '@phosphor-icons/react';
 import api from '../../../shared/api';
 import { toast } from '../../../shared/toast';
-import { AddressSuggestionRow } from './AddressSuggestionRow';
+import { PickRow, ReadyRow } from './AddressSuggestionRow';
 import {
   ENGINE_SOURCE, inputFromProfile, qrMessage, resolveAddress, splitVillageOption, suggestionRows,
   type AddressInput, type SuggestionRow,
@@ -15,10 +15,15 @@ interface Props {
   onApplied: () => void | Promise<void>;
 }
 
+/** Fields whose choice changes the rest of the address, so picking one re-runs the check. */
+const RERUN_FIELDS = new Set(['village', 'district', 'pincode']);
+
 /**
- * Address check for the Contact & Address card. Tries the Aadhaar QR first when one is
- * scanned, then the address engine. Nothing changes until the operator applies the rows
- * they ticked. The QR text is sent once and cleared; it is never saved.
+ * Address check for the Contact & Address card (layout from the Stitch design).
+ * Tries the Aadhaar QR first when one is scanned, then the address engine.
+ * Safe changes are listed under "Ready to apply" and pre-ticked; anything the engine
+ * doubts goes under "Pick one" and changes only when the operator picks a value.
+ * The QR text is sent once and cleared; it is never saved.
  */
 export function AddressAssist({ personId, flat, onApplied }: Props) {
   const [showQr, setShowQr] = useState(false);
@@ -26,20 +31,25 @@ export function AddressAssist({ personId, flat, onApplied }: Props) {
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<SuggestionRow[] | null>(null);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [picks, setPicks] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<string | null>(null);
   const qrRef = useRef<HTMLTextAreaElement>(null);
 
-  const run = async (overrides: AddressInput = {}, qr?: string) => {
+  const ready = rows?.filter((r) => r.recommended) ?? [];
+  const toPick = rows?.filter((r) => !r.recommended) ?? [];
+  const changeCount = ready.filter((r) => ticked.has(r.field)).length + toPick.filter((r) => picks[r.field]).length;
+
+  const run = async (overrides: AddressInput = {}, qr?: string, keepPicks: Record<string, string> = {}) => {
     setBusy(true);
     setStatus(null);
     try {
       const input = { ...inputFromProfile(flat), ...overrides };
       const result = await resolveAddress({ input, qr: qr || undefined, profileId: personId });
-      const next = suggestionRows(result, { ...flat, ...overrides });
+      const next = suggestionRows(result, flat);
       setRows(next);
       setTicked(new Set(next.filter((r) => r.recommended).map((r) => r.field)));
-      const qrNote = qrMessage(result.qr);
-      setStatus([qrNote, next.length ? null : 'Address looks complete. Nothing to change.'].filter(Boolean).join(' ') || null);
+      setPicks(Object.fromEntries(Object.entries(keepPicks).filter(([f]) => next.some((r) => r.field === f && !r.recommended))));
+      setStatus([qrMessage(result.qr), next.length ? null : 'Address looks complete. Nothing to change.'].filter(Boolean).join(' ') || null);
     } catch (e: any) {
       const code = e?.response?.data?.error;
       setRows(null);
@@ -59,18 +69,19 @@ export function AddressAssist({ personId, flat, onApplied }: Props) {
     void run({}, digits);
   };
 
-  const choose = (row: SuggestionRow, choice: string) => {
-    // A different village or district changes block, post office and police station too.
-    if (row.field === 'village') {
-      const { village, subDistrict } = splitVillageOption(choice);
-      void run({ village, ...(subDistrict ? { sub_district: subDistrict } : {}) });
+  const pick = (row: SuggestionRow, value: string) => {
+    if (picks[row.field] === value) {
+      setPicks(({ [row.field]: _, ...rest }) => rest);
       return;
     }
-    if (row.field === 'district' || row.field === 'pincode') { void run({ [row.field]: choice }); return; }
-    setRows((rs) => rs?.map((r) => (r.field === row.field
-      ? { ...r, suggested: choice, source: 'operator', confidence: 1, needsReview: false, choices: [r.suggested, ...r.choices.filter((c) => c !== choice)] }
-      : r)) ?? null);
-    setTicked((t) => new Set(t).add(row.field));
+    if (RERUN_FIELDS.has(row.field) && value !== row.suggested) {
+      const overrides: AddressInput = row.field === 'village'
+        ? (({ village, subDistrict }) => ({ village, ...(subDistrict ? { sub_district: subDistrict } : {}) }))(splitVillageOption(value))
+        : { [row.field]: value };
+      void run(overrides, undefined, picks);
+      return;
+    }
+    setPicks((p) => ({ ...p, [row.field]: value }));
   };
 
   const toggle = (field: string) => setTicked((t) => {
@@ -79,19 +90,24 @@ export function AddressAssist({ personId, flat, onApplied }: Props) {
     return n;
   });
 
+  const dismiss = () => { setRows(null); setPicks({}); setStatus(null); };
+
   const apply = async () => {
-    if (!rows) return;
     const fields: Record<string, { value: string; source: string; confidence: number }> = {};
-    for (const r of rows) {
+    for (const r of ready) {
       if (ticked.has(r.field)) fields[r.profileKey] = { value: r.suggested, source: ENGINE_SOURCE, confidence: r.confidence };
     }
-    if (!Object.keys(fields).length) return;
+    for (const r of toPick) {
+      const v = picks[r.field];
+      if (v) fields[r.profileKey] = { value: splitVillageOption(v).village, source: ENGINE_SOURCE, confidence: 1 };
+    }
+    const n = Object.keys(fields).length;
+    if (!n) return;
     setBusy(true);
     try {
       await api.patch(`/customers/persons/${personId}`, { fields, createIfMissing: false });
-      toast.success(`Updated ${Object.keys(fields).length} address field${Object.keys(fields).length === 1 ? '' : 's'}`);
-      setRows(null);
-      setStatus(null);
+      toast.success(`Updated ${n} address field${n === 1 ? '' : 's'}`);
+      dismiss();
       await onApplied();
     } catch (e: any) {
       setStatus(e?.response?.data?.error || 'Could not save. Try again.');
@@ -100,26 +116,35 @@ export function AddressAssist({ personId, flat, onApplied }: Props) {
     }
   };
 
+  const muted = { color: 'hsl(var(--pt-muted))' };
+
   return (
-    <div style={{ borderTop: '1px solid hsl(var(--pt-border-soft, var(--pt-border)))' }}>
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        <button type="button" onClick={() => void run()} disabled={busy} className="btn-secondary !px-3 !py-1.5 text-[13px]">
-          <MapPin size={14} aria-hidden="true" /> {busy && !showQr ? 'Checking…' : 'Check address'}
+    <div className="px-4 pb-4 pt-3" style={{ borderTop: '1px solid hsl(var(--pt-border-soft, var(--pt-border)))' }}>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => void run()}
+          disabled={busy}
+          className="inline-flex items-center justify-center gap-2 h-10 rounded-xl text-[14px] font-medium transition-colors disabled:opacity-50"
+          style={{ border: '1px solid hsl(var(--pt-border))', color: 'hsl(var(--ink))', background: 'hsl(var(--pt-card))' }}
+        >
+          <MapPin size={16} aria-hidden="true" /> {busy && !showQr ? 'Checking…' : 'Check address'}
         </button>
         <button
           type="button"
           onClick={() => { setShowQr((s) => !s); setTimeout(() => qrRef.current?.focus(), 0); }}
           disabled={busy}
           aria-expanded={showQr}
-          className="btn-ghost inline-flex items-center gap-1.5 text-[13px]"
+          className="inline-flex items-center justify-center gap-2 h-10 rounded-xl text-[14px] font-medium transition-colors hover:bg-[hsl(var(--pt-secondary))] disabled:opacity-50"
+          style={{ color: 'hsl(var(--ink))' }}
         >
-          <QrCode size={14} aria-hidden="true" /> Scan Aadhaar QR
+          <QrCode size={16} aria-hidden="true" /> Scan Aadhaar QR
         </button>
       </div>
 
       {showQr && (
-        <div className="px-4 pb-3">
-          <label htmlFor="aadhaar-qr" className="block text-[11px] font-medium mb-1" style={{ color: 'hsl(var(--pt-muted))' }}>
+        <div className="mt-3">
+          <label htmlFor="aadhaar-qr" className="block text-[12px] mb-1.5" style={muted}>
             Scan with the barcode scanner, or paste the number a phone scanner shows. Ask the customer first.
           </label>
           <div className="flex gap-2 items-start">
@@ -142,31 +167,55 @@ export function AddressAssist({ personId, flat, onApplied }: Props) {
         </div>
       )}
 
-      <p role="status" aria-live="polite" className={status ? 'px-4 pb-3 text-[12px]' : 'sr-only'} style={{ color: 'hsl(var(--pt-muted))' }}>
+      <p role="status" aria-live="polite" className={status ? 'mt-3 text-[12px]' : 'sr-only'} style={muted}>
         {status}
       </p>
 
       {rows && rows.length > 0 && (
-        <div style={{ background: 'hsl(var(--marigold) / 0.05)' }}>
-          <ul className="divide-y divide-[hsl(var(--pt-border-soft))]" aria-label="Address suggestions">
-            {rows.map((r) => (
-              <AddressSuggestionRow
-                key={r.field}
-                row={r}
-                checked={ticked.has(r.field)}
-                onToggle={() => toggle(r.field)}
-                onChoose={(c) => choose(r, c)}
-                disabled={busy}
-              />
-            ))}
-          </ul>
-          <div className="flex items-center justify-end gap-2 px-4 py-3">
-            <button type="button" onClick={() => { setRows(null); setStatus(null); }} className="btn-ghost text-[13px]">Dismiss</button>
-            <button type="button" onClick={() => void apply()} disabled={busy || ticked.size === 0} className="btn-marigold">
-              Apply {ticked.size || ''}
+        <section
+          aria-label="Address suggestions"
+          className="mt-3 rounded-xl px-4 pt-3"
+          style={{ background: 'hsl(var(--marigold) / 0.05)', border: '1px solid hsl(var(--marigold) / 0.18)' }}
+        >
+          <p className="text-[14px] font-medium" style={{ color: 'hsl(var(--ink))' }}>
+            {[ready.length && `${ready.length} ready`, toPick.length && `${toPick.length} need your check`].filter(Boolean).join(' · ')}
+          </p>
+
+          {ready.length > 0 && (
+            <>
+              <h3 className="mt-3 flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'hsl(var(--confidence))' }}>
+                <CheckCircle size={16} weight="bold" aria-hidden="true" /> Ready to apply
+              </h3>
+              <ul className="mt-1">
+                {ready.map((r) => (
+                  <ReadyRow key={r.field} row={r} checked={ticked.has(r.field)} onToggle={() => toggle(r.field)} disabled={busy} />
+                ))}
+              </ul>
+            </>
+          )}
+
+          {toPick.length > 0 && (
+            <div className={ready.length ? 'mt-2 pt-3' : 'mt-3'} style={ready.length ? { borderTop: '1px solid hsl(var(--pt-border-soft, var(--pt-border)))' } : undefined}>
+              <h3 className="flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'hsl(35 92% 34%)' }}>
+                <Warning size={16} weight="bold" aria-hidden="true" /> Pick one
+              </h3>
+              <ul className="mt-1">
+                {toPick.map((r) => (
+                  <PickRow key={r.field} row={r} picked={picks[r.field] ?? null} onPick={(v) => pick(r, v)} disabled={busy} />
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-2 flex items-center justify-between py-3" style={{ borderTop: '1px solid hsl(var(--pt-border-soft, var(--pt-border)))' }}>
+            <button type="button" onClick={dismiss} className="text-[14px] px-1 py-2 transition-opacity hover:opacity-70" style={muted}>
+              Dismiss
+            </button>
+            <button type="button" onClick={() => void apply()} disabled={busy || changeCount === 0} className="btn-marigold">
+              {changeCount ? `Apply ${changeCount} change${changeCount === 1 ? '' : 's'}` : 'Pick a value to apply'}
             </button>
           </div>
-        </div>
+        </section>
       )}
     </div>
   );
