@@ -1,6 +1,8 @@
 # Address engine rollout
 
-Backend package: `packages/backend-address`. API: `POST /api/address/resolve` (operator JWT)
+Backend package: `packages/backend-address`. It runs inside the Aadhaar document extraction
+(backend-documents): QR first, then the engine on the extracted fields. Also exposed as
+`POST /api/address/resolve` (operator JWT)
 and `/owner/address/facts` (owner panel, tailnet + owner key).
 
 ## 1. Schema

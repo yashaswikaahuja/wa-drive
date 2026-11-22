@@ -185,3 +185,55 @@ test('a typed police station that disagrees with a verified fact is flagged', { 
   assert.equal(r.fields.police_station?.needsReview, true);
   assert.deepEqual(r.fields.police_station?.alternatives, ['K. Nagar']);
 });
+
+test('Aadhaar extraction: a readable QR replaces the AI reading and the engine fills the rest', { skip }, async () => {
+  const { enrichAadhaarSuggestion } = await import('./document-enrich.js');
+  const { qrPng } = await import('./qr-fixture-image.js');
+  const page = await qrPng(securePayload(v2Text(QR_ADDRESS)));
+  const doc = (v: string) => ({ value: v, source: 'document', documentType: 'aadhaar', documentId: 'f1', confidence: 0.9, needsReview: false });
+  const suggested: Record<string, any> = {
+    name: doc('Test Person'),
+    address: doc('12 Main Rd Ward 4 Rampura Purnea Bihar 854301'),
+    village: doc('Rampura'),
+    district: doc('Purnea'),
+    pincode: doc('854301'),
+  };
+  const out = await enrichAadhaarSuggestion(db, [page], suggested, { documentId: 'f1' }, keys);
+  assert.equal(out.qr.status, 'used');
+  assert.equal(out.qr.signature, 'valid');
+  assert.equal(suggested.name.value, 'Test Person', 'identity fields untouched');
+  assert.equal(suggested.village.value, 'Rampur');
+  assert.equal(suggested.village.addressSource, 'aadhaar_qr');
+  assert.equal(suggested.village.readValue, 'Rampura');
+  assert.equal(suggested.address.value, '12, Main Road, Ward 4, Rampur, Purnia East, Purnia, Bihar - 854301');
+  assert.equal(suggested.block.value, 'Purnia East');
+  assert.equal(suggested.block.addressSource, 'reference');
+  assert.equal(suggested.block.documentId, 'f1');
+  assert.equal(suggested.block.source, 'document');
+});
+
+test('Aadhaar extraction without a QR: the engine cleans the AI reading', { skip }, async () => {
+  const { enrichAadhaarSuggestion } = await import('./document-enrich.js');
+  const doc = (v: string) => ({ value: v, source: 'document', documentType: 'aadhaar', documentId: 'f2', confidence: 0.9, needsReview: false });
+  const suggested: Record<string, any> = { village: doc('Belaurii'), pincode: doc('854302') };
+  const out = await enrichAadhaarSuggestion(db, [Buffer.from('no image')], suggested, { documentId: 'f2' }, keys);
+  assert.equal(out.qr.status, 'absent');
+  assert.equal(suggested.village.value, 'Belauri');
+  assert.equal(suggested.village.addressSource, 'reference');
+  assert.equal(suggested.district.value, 'Purnia');
+  assert.equal(suggested.police_station.value, 'K. Nagar', 'verified learned fact');
+  assert.equal(suggested.police_station.addressSource, 'learned');
+});
+
+test('engine-written values are not counted as new evidence; a later edit is a correction', { skip }, async () => {
+  const p = '00000000-0000-4000-8000-000000000009';
+  const before = (await db.query(`SELECT support_count, correction_count FROM address_facts WHERE value = 'K. Nagar'`)).rows[0];
+  const engineFilled = { ...profile('K. Nagar', 'document_corrected'), police_station: { value: 'K. Nagar', source: 'document_corrected', addressSource: 'learned' } };
+  await learnFromProfile(db, { workspaceId: WS_A, profileId: p, before: {}, after: engineFilled });
+  const same = (await db.query(`SELECT support_count FROM address_facts WHERE value = 'K. Nagar'`)).rows[0];
+  assert.equal(same.support_count, before.support_count);
+
+  await learnFromProfile(db, { workspaceId: WS_A, profileId: p, before: engineFilled, after: profile('Sadar') });
+  const after = (await db.query(`SELECT correction_count FROM address_facts WHERE value = 'K. Nagar'`)).rows[0];
+  assert.equal(after.correction_count, before.correction_count + 1);
+});

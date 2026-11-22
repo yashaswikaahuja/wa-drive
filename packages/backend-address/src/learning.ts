@@ -145,7 +145,7 @@ export async function learnFromQr(db: Db, result: ResolveResult, workspaceId: st
   });
 }
 
-type ProfileData = Record<string, { value?: unknown; source?: string } | undefined>;
+type ProfileData = Record<string, { value?: unknown; source?: string; addressSource?: string } | undefined>;
 
 const PROFILE_KEYS: Record<keyof AddressInput, string[]> = {
   address: ['address', 'permanent_address'],
@@ -159,13 +159,21 @@ const PROFILE_KEYS: Record<keyof AddressInput, string[]> = {
   pincode: ['pincode'],
 };
 
-function profileValue(data: ProfileData, keys: string[]): { value: string; source: string } | null {
+interface ProfileValue { value: string; source: string; addressSource?: string }
+
+function profileValue(data: ProfileData, keys: string[]): ProfileValue | null {
   for (const k of keys) {
     const v = data[k]?.value;
-    if (typeof v === 'string' && v.trim()) return { value: v.trim(), source: data[k]?.source || 'manual' };
+    if (typeof v === 'string' && v.trim()) {
+      return { value: v.trim(), source: data[k]?.source || 'manual', addressSource: data[k]?.addressSource };
+    }
   }
   return null;
 }
+
+/** Values the engine wrote itself during document extraction. Counting them again would self-reinforce. */
+const ENGINE_WRITTEN = new Set(['reference', 'learned', 'aadhaar_qr']);
+const isEngineSuggestion = (v: ProfileValue | null) => !!v && (v.source === ENGINE_SOURCE || ENGINE_WRITTEN.has(v.addressSource || ''));
 
 function evidenceForSource(source: string): EvidenceKind {
   if (source === 'manual') return 'operator_entered';
@@ -209,10 +217,18 @@ export async function learnFromProfile(db: Db, change: ProfileChange): Promise<v
     // The official data already answers this; nothing to learn.
     if (ref?.source === 'reference' && !ref.needsReview && valueKeyFor(kind, ref.value) === valueKeyFor(kind, a.value)) continue;
 
-    let evidence = evidenceForSource(a.source);
-    if (b && b.source === ENGINE_SOURCE && valueKeyFor(kind, b.value) !== valueKeyFor(kind, a.value)) {
+    const sameValue = !!b && valueKeyFor(kind, b.value) === valueKeyFor(kind, a.value);
+    let evidence: EvidenceKind;
+    if (b && isEngineSuggestion(b) && !sameValue) {
       await recordCorrection(db, kind, resolved.scopeKey, b.value);
       evidence = 'operator_corrected';
+    } else if (ENGINE_WRITTEN.has(a.addressSource || '')) {
+      // Saved straight from an extraction the engine filled. Only a signed QR is real evidence;
+      // official and learned values came from our own tables.
+      if (a.addressSource !== 'aadhaar_qr') continue;
+      evidence = 'document';
+    } else {
+      evidence = evidenceForSource(a.source);
     }
     await recordEvidence(db, {
       kind, scopeKey: resolved.scopeKey, value: a.value,

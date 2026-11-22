@@ -196,6 +196,12 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
           confidence: fieldInfo.confidence || 1.0,
           confirmedBy: req.user.userId,
           confirmedAt: now,
+          // Address engine origin (aadhaar_qr | reference | learned). Kept so learning can tell its
+          // own suggestions from operator input. Dropped when the operator edits the value.
+          ...(typeof fieldInfo.addressSource === 'string' && /^(aadhaar_qr|reference|learned)$/.test(fieldInfo.addressSource)
+            && fieldInfo.source !== 'manual'
+            ? { addressSource: fieldInfo.addressSource }
+            : {}),
         };
       }
     }
