@@ -11,7 +11,7 @@
       "description": "Hub API: auth, customers, documents, drive, forms, jobs, WhatsApp orchestration, realtime.",
       "units": [
         "apps/backend",
-        "packages/backend-auth", "packages/backend-communications", "packages/backend-core",
+        "packages/backend-address", "packages/backend-auth", "packages/backend-communications", "packages/backend-core",
         "packages/backend-customers", "packages/backend-dashboard", "packages/backend-documents",
         "packages/backend-drive", "packages/backend-forms", "packages/backend-jobs",
         "packages/backend-operations", "packages/backend-owner", "packages/backend-process",

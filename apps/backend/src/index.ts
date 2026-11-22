@@ -36,6 +36,7 @@ import dashboardRoutes from '@cybercontrol/backend-dashboard';
 import formsRoutes from '@cybercontrol/backend-forms';
 import usersRoutes from '@cybercontrol/backend-users';
 import ownerRoutes from '@cybercontrol/backend-owner';
+import addressRoutes from '@cybercontrol/backend-address';
 
 const app: Express = express();
 setPool(createPool());
@@ -104,6 +105,7 @@ app.use('/api/jobs', jobsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/forms', formsRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/address', addressRoutes);
 
 // GET /api/services
 app.get('/api/services', authMiddleware, async (req: any, res) => {

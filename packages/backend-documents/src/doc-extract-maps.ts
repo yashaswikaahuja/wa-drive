@@ -42,7 +42,7 @@ export const LABEL_TO_DOC_TYPE: Record<string, string> = {
 export const DEFAULT_EXTRACT_MAPS: Record<string, string[]> = {
   aadhaar: [
     'name', 'first_name', 'middle_name', 'last_name', 'father_name', 'husband_name',
-    'dob', 'gender', 'address', 'village', 'post_office', 'police_station', 'block',
+    'dob', 'gender', 'address', 'village', 'post_office', 'police_station', 'block', 'sub_district',
     'sub_division', 'ward_no', 'city', 'district', 'state', 'pincode', 'aadhaar_number',
   ],
   pan: ['name', 'first_name', 'last_name', 'father_name', 'dob', 'pan_number'],

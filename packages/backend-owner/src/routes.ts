@@ -4,6 +4,7 @@ import { computeHealth } from './health.js';
 import { runHealthSweep } from '@cybercontrol/backend-operations';
 import ownerFormsRouter from './forms.js';
 import ownerLearningRouter from './learning.js';
+import { ownerAddressRouter } from '@cybercontrol/backend-address';
 
 const router: ExpressRouter = Router();
 
@@ -15,6 +16,9 @@ router.use('/forms', ownerFormsRouter);
 
 // Learning/config formerly on Hub /admin (mappings, sessions, corrections)
 router.use('/learning', ownerLearningRouter);
+
+// Address engine review queue: verify or reject learned police stations, post offices, blocks
+router.use('/address', ownerAddressRouter);
 
 /**
  * GET /owner/metrics — the top-line Level-1 customer numbers.

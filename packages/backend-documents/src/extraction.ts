@@ -1,4 +1,5 @@
 import { pool } from '@cybercontrol/backend-core';
+import { enrichAadhaarSuggestion } from '@cybercontrol/backend-address';
 import {
   DOC_TYPES,
   DOC_TYPE_LABELS,
@@ -85,15 +86,15 @@ function validateField(key: string, value: string): { confidence: number; needsR
 }
 
 /** Convert PDF pages (up to 3) to JPEG buffers via pdftoppm. Marks are often on page 2+. */
-async function pdfToImages(buffer: Buffer): Promise<Buffer[]> {
+async function pdfToImages(buffer: Buffer, dpi = 150): Promise<Buffer[]> {
   const { execSync } = await import('child_process');
   const { writeFileSync, readFileSync, unlinkSync, existsSync } = await import('fs');
-  const base = '/tmp/extract_' + Date.now();
+  const base = '/tmp/extract_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   const tmpPdf = base + '.pdf';
   writeFileSync(tmpPdf, buffer);
   const imgs: Buffer[] = [];
   try {
-    execSync(`pdftoppm -jpeg -r 150 -f 1 -l 3 ${tmpPdf} ${base}`);
+    execSync(`pdftoppm -jpeg -r ${dpi} -f 1 -l 3 ${tmpPdf} ${base}`);
     // pdftoppm names pages base-1.jpg, base-2.jpg, ... (or base-01.jpg for 10+)
     for (const suffix of ['-1.jpg', '-2.jpg', '-3.jpg', '-01.jpg', '-02.jpg', '-03.jpg']) {
       if (existsSync(base + suffix)) { imgs.push(readFileSync(base + suffix)); try { unlinkSync(base + suffix); } catch {} }
@@ -408,6 +409,59 @@ export async function ensureExtractRule(
   };
 }
 
+/** Bump when the QR/address step changes enough that old Aadhaar results should be redone. */
+export const QR_STEP_VERSION = 'v1';
+
+/**
+ * Saved Aadhaar results from before the QR/address step existed. The Extract button re-runs
+ * these once instead of returning the old cache.
+ */
+export function needsQrStepRerun(cached: any): boolean {
+  const dt = cached?.document_type;
+  if (!dt || typeof dt !== 'object') return false;
+  if (normalizeDocTypeKey(String(dt.value || '')) !== 'aadhaar') return false;
+  return !dt.qrStep;
+}
+
+/**
+ * QR step, run on every document (except photos and signatures).
+ *
+ * Aadhaar documents: find and read the Secure QR (signed UIDAI data beats OCR), then let the
+ * address engine fix spellings and fill block, sub-district, district and police station.
+ * Falls back to the AI-read fields when no QR can be read.
+ * Other documents: a quick QR search; if the page carries an Aadhaar QR (forms, printouts,
+ * combined scans), its address is added the same way. Otherwise nothing changes.
+ * Never fails the extraction.
+ */
+async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId: string, suggested: any): Promise<void> {
+  const aadhaar = type === 'aadhaar';
+  try {
+    const isPdf = buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46;
+    // The Secure QR needs more pixels than the vision model does; re-render PDFs at 300 dpi.
+    // Other documents use the pages already rendered for the vision model (no second render).
+    const images = isPdf && aadhaar ? await pdfToImages(buffer, 300) : base64s.map((b) => Buffer.from(b, 'base64'));
+    const t0 = Date.now();
+    const { qr, changed } = await enrichAadhaarSuggestion(
+      pool, images, suggested, { documentId: fileId, documentType: type }, undefined,
+      aadhaar ? {} : { requireQr: true, quick: true },
+    );
+    if (aadhaar || qr.status !== 'absent') {
+      console.log(`[Extract] ${fileId} ${type} qr=${qr.status}${qr.signature ? `/${qr.signature}` : ''}${qr.reason ? ` (${qr.reason})` : ''} address fields=${changed.length} ${Date.now() - t0}ms`);
+    }
+    // Marks that this result already went through the QR/address step (see /process/extract),
+    // and tells the review dialog what happened with the QR.
+    if (suggested.document_type) {
+      suggested.document_type.qrStep = QR_STEP_VERSION;
+      if (aadhaar || qr.status !== 'absent') {
+        suggested.document_type.qr = { status: qr.status, ...(qr.signature ? { signature: qr.signature } : {}), ...(qr.reason ? { reason: qr.reason } : {}) };
+      }
+    }
+  } catch (e: any) {
+    // Address tables not migrated yet: mark it so the Extract button does not re-run the AI each time.
+    if (e?.code === '42P01' && suggested.document_type) suggested.document_type.qrStep = 'unavailable';
+    console.warn(`[Extract] ${fileId} QR/address step skipped:`, e?.code || e?.message);
+  }
+}
 /** Phase 2 — extract ONLY the configured fields for a known type. */
 export async function extractFieldsForType(
   buffer: Buffer,
@@ -483,6 +537,7 @@ export async function extractFieldsForType(
     const { confidence, needsReview } = validateField(k, String(v));
     suggested[k] = { value: v, source: 'document', documentType: type, documentId: fileId, confidence, needsReview };
   }
+  await addQrData(type, buffer, base64s, fileId, suggested);
   return { suggested, raw: parsed };
 }
 
