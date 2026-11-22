@@ -43,22 +43,14 @@ else
   contract "cc-ensure-resolved-stub.service not enabled"
 fi
 
-# --- 2) Discover whether this host needs private DB ---
-needs_db=0
-if [ -d /opt/cybercontrol-docker ]; then
-  if grep -lR '^DATABASE_URL=' /opt/cybercontrol-docker/*.env 2>/dev/null | grep -q .; then
-    needs_db=1
-  fi
-fi
-# Also if any running container has DATABASE_URL
-if command -v docker >/dev/null 2>&1; then
-  for cid in $(sudo docker ps -q 2>/dev/null || true); do
-    if sudo docker exec "$cid" sh -c 'test -n "$DATABASE_URL"' 2>/dev/null; then
-      needs_db=1
-      break
-    fi
-  done
-fi
+# --- 2) Discover the database each container actually uses ---
+# The host comes from the container's own DATABASE_URL (only host and port are read; the URL,
+# with its password, is never printed). Hosts that run Postgres beside the app use a Docker
+# network name, the old VMs use the MagicDNS name; both are valid.
+db_target() {
+  sudo docker exec "$1" sh -c 'printf %s "$DATABASE_URL"' 2>/dev/null \
+    | sed -nE 's#^[a-zA-Z0-9+.-]+://([^@/]*@)?(\[[^]/]*\]|[^:/?]+)(:([0-9]+))?.*#\2 \4#p'
+}
 
 tcp_check() {
   local h=$1 p=$2
@@ -69,17 +61,30 @@ tcp_check() {
   fi
 }
 
-# --- 3) Host MagicDNS + TCP for discovered deps ---
-if [ "$needs_db" = "1" ]; then
-  if getent hosts "$DB_FQDN" >/dev/null 2>&1; then
-    ok "host MagicDNS $DB_FQDN -> $(getent hosts "$DB_FQDN" | awk '{print $1; exit}')"
-  else
-    bad "host cannot resolve $DB_FQDN"
-  fi
-  tcp_check "$DB_FQDN" 5432
-else
-  info "no DATABASE_URL on this host — skip DB probes"
+declare -A db_hosts=()
+if command -v docker >/dev/null 2>&1; then
+  for cid in $(sudo docker ps -q 2>/dev/null || true); do
+    read -r dbh dbp <<< "$(db_target "$cid")" || true
+    [ -n "${dbh:-}" ] && db_hosts["$dbh"]="${dbp:-5432}"
+  done
 fi
+
+# --- 3) Host MagicDNS + TCP for tailnet databases (Docker network names only resolve inside Docker) ---
+if [ "${#db_hosts[@]}" -eq 0 ]; then
+  info "no container with DATABASE_URL on this host — skip DB probes"
+fi
+for dbh in "${!db_hosts[@]}"; do
+  if [[ "$dbh" == *.ts.net ]]; then
+    if getent hosts "$dbh" >/dev/null 2>&1; then
+      ok "host MagicDNS $dbh -> $(getent hosts "$dbh" | awk '{print $1; exit}')"
+    else
+      bad "host cannot resolve $dbh"
+    fi
+    tcp_check "$dbh" "${db_hosts[$dbh]}"
+  else
+    info "database host $dbh is not a tailnet name — checked from the containers"
+  fi
+done
 
 # Optional extras: EXTRA_TCP_CHECKS=cybercontrol-redis.taild72c71.ts.net:6379,...
 if [ -n "${EXTRA_TCP_CHECKS:-}" ]; then
@@ -100,34 +105,29 @@ fi
 if [ "${SKIP_CONTAINER_PROBES:-0}" != "1" ] && command -v docker >/dev/null 2>&1; then
   for cid in $(sudo docker ps -q 2>/dev/null || true); do
     name=$(sudo docker inspect -f '{{.Name}}' "$cid" 2>/dev/null | sed 's#^/##')
-    has_db=0
-    if sudo docker exec "$cid" sh -c 'test -n "$DATABASE_URL"' 2>/dev/null; then
-      has_db=1
-    fi
-    [ "$has_db" = "0" ] && continue
+    read -r dbh dbp <<< "$(db_target "$cid")" || true
+    [ -z "${dbh:-}" ] && continue
+    dbp="${dbp:-5432}"
 
-    # resolv inside container should reach MagicDNS (host networking uses host stub)
-    if sudo docker exec "$cid" getent hosts "$DB_FQDN" >/dev/null 2>&1; then
-      ok "container[$name] resolves $DB_FQDN"
+    # The container must resolve and reach the database it is configured with.
+    if sudo docker exec "$cid" getent hosts "$dbh" >/dev/null 2>&1; then
+      ok "container[$name] resolves $dbh"
     else
-      bad "container[$name] cannot resolve $DB_FQDN"
+      bad "container[$name] cannot resolve $dbh"
     fi
 
     if sudo docker exec "$cid" node -e "
 const net=require('net');
-const h=process.argv[1];
-new Promise((res,rej)=>{const s=net.connect(5432,h,()=>{s.end();res();});
+const h=process.argv[1], p=Number(process.argv[2]);
+new Promise((res,rej)=>{const s=net.connect(p,h,()=>{s.end();res();});
   s.setTimeout(4000,()=>rej(new Error('timeout'))); s.on('error',rej);
 }).then(()=>process.exit(0)).catch(e=>{console.error(e.message);process.exit(1);});
-" "$DB_FQDN" >/dev/null 2>&1; then
-      ok "container[$name] tcp $DB_FQDN:5432"
+" "$dbh" "$dbp" >/dev/null 2>&1; then
+      ok "container[$name] tcp $dbh:$dbp"
+    elif sudo docker exec "$cid" sh -c "timeout 3 bash -c 'echo >/dev/tcp/$dbh/$dbp'" 2>/dev/null; then
+      ok "container[$name] tcp $dbh:$dbp (bash)"
     else
-      # Fallback without node
-      if sudo docker exec "$cid" sh -c "timeout 3 bash -c 'echo >/dev/tcp/$DB_FQDN/5432'" 2>/dev/null; then
-        ok "container[$name] tcp $DB_FQDN:5432 (bash)"
-      else
-        bad "container[$name] tcp $DB_FQDN:5432"
-      fi
+      bad "container[$name] tcp $dbh:$dbp"
     fi
 
     # Logical identity must not be a MagicDNS FQDN
