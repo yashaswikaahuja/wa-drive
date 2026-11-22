@@ -355,6 +355,39 @@ export function recordVerificationFailure(recordId: any, details: any = {}) {
 // ── Promotion Decision ──────────────────────────────────────────────
 
 /**
+ * In-memory state is lost on restart, but promotion needs evidence that spans
+ * many fills. Rebuild it from what the knowledge record persists:
+ *   execution_stats.operators            distinct operators who filled successfully
+ *   execution_stats.verified_executions  fills whose postcondition was verified
+ *   successful / total executions        mapping correctness (corrections and
+ *                                        failures already count in total)
+ *   payload.correction_history           corrections, including critical ones
+ * Persisted evidence can only add to blockers seen in memory, never clear them.
+ */
+function syncPersistedEvidence(state: any, stats: any, correctionHistory: any) {
+  if (Array.isArray(stats.operators)) {
+    for (const op of stats.operators) if (op) state.operators.add(String(op));
+  }
+  if ((stats.verified_executions || 0) > 0) state.verificationPassed = true;
+
+  const total = Number(stats.total_executions) || 0;
+  if (total > 0) {
+    const ratio = (Number(stats.successful_executions) || 0) / total;
+    state.dimensions.field_mapping_correctness = state.totalCorrections > 0
+      ? Math.min(ratio, state.dimensions.field_mapping_correctness)
+      : ratio;
+  }
+
+  if (Array.isArray(correctionHistory) && correctionHistory.length) {
+    state.totalCorrections = Math.max(state.totalCorrections, correctionHistory.length);
+    if (correctionHistory.some((c: any) => c && c.is_critical)) {
+      state.criticalFieldError = true;
+      state.dimensions.critical_field_correctness = 0;
+    }
+  }
+}
+
+/**
  * Determine whether a knowledge record should be promoted.
  * This is the core multi-dimensional decision — NOT a single threshold.
  *
@@ -375,6 +408,7 @@ export function getPromotionDecision(recordId: any, context: any) {
   if (context.executionStats) {
     state.totalExecutions = context.executionStats.total_executions || state.totalExecutions;
     state.successfulExecutions = context.executionStats.successful_executions || state.successfulExecutions;
+    syncPersistedEvidence(state, context.executionStats, context.correctionHistory);
   }
   if (context.lifecycle) {
     state.lifecycle = context.lifecycle;

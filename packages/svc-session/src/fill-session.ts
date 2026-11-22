@@ -202,6 +202,9 @@ export function attachPlan(session_id: any, plan_id: any, totalSteps: any, stepI
 
   const labels = Array.isArray(meta.labels) ? meta.labels : [];
   const semanticKeys = Array.isArray(meta.semanticKeys) ? meta.semanticKeys : [];
+  // Server-private mapping provenance per step. Never sent to the extension;
+  // read back by execution evidence (learning feedback) and mapping observations.
+  const stepMeta = Array.isArray(meta.stepMeta) ? meta.stepMeta : [];
 
   // Initialize step progress
   session.steps = stepIds.map((step_id, i) => ({
@@ -209,6 +212,7 @@ export function attachPlan(session_id: any, plan_id: any, totalSteps: any, stepI
     node_id: nodeIds[i] || 'unknown',
     label: labels[i] || null,
     semantic_key: semanticKeys[i] || null,
+    ...pickStepMeta(stepMeta[i]),
     status: 'pending',
     error_code: null,
     started_at: null,
@@ -217,6 +221,20 @@ export function attachPlan(session_id: any, plan_id: any, totalSteps: any, stepI
   }));
 
   return session;
+}
+
+const STEP_META_KEYS = [
+  'knowledge_record_id', 'profile_key', 'context_id', 'action_op', 'transformation',
+  'mapping_source', 'mapping_status', 'mapping_confidence', 'mapping_scope',
+];
+
+function pickStepMeta(meta: any) {
+  const out: Record<string, unknown> = {};
+  if (!meta || typeof meta !== 'object') return out;
+  for (const key of STEP_META_KEYS) {
+    if (meta[key] !== undefined && meta[key] !== null) out[key] = meta[key];
+  }
+  return out;
 }
 
 /**

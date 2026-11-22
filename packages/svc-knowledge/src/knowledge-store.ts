@@ -185,7 +185,10 @@ export async function update(id: any, changes: any) {
     source: changes.source || existing.source,
     payload: changes.payload || existing.payload,
     scope: changes.scope || existing.scope,
-    status: changes.status || 'active',
+    // A stats or payload update must not change lifecycle state. Promotion and
+    // demotion always pass an explicit status. (The old default, 'active',
+    // made any update of a draft an unchecked promotion.)
+    status: changes.status || existing.status,
   };
   return create(newRecord);
 }
