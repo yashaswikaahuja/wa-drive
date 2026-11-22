@@ -117,4 +117,25 @@ const resolve = async (queries, emb, options) => {
   assert.deepEqual(out.remaining.map((f) => f.node_id), ['h1']);
 }
 
+// An operator-taught mapping (admin page, form_mappings shape) must produce the
+// same signature as /semantic-map's lookup of that field (sequentialFieldToPseudoNode
+// in apps/extension-service/src/http/routes/fill.ts builds field_type from type).
+{
+  const { taughtFieldQuery, fieldSignature } = await import('@cybercontrol/svc-knowledge');
+  let captured;
+  const capture = async (queries) => { captured = queries; return queries.map(() => ({ ok: true, path: 'semantic', action: 'fallback', reason: 'no_candidates', candidates: [] })); };
+  const pseudo = {
+    node_id: 'sel1', kind: 'input', label: 'Gender *', field_type: 'select',
+    options: [{ label: 'Male' }, { label: 'Female' }], affordances: ['select_one'],
+    state: { visible: true, hidden: false, enabled: true, readonly: false },
+  };
+  await recallFromSemanticMemory({ fields: [pseudo], scope: { organization_id: 'ws1', portal_id: 'portal.example' } }, { config: on, resolve: capture });
+  const taught = taughtFieldQuery(
+    { label: 'Gender *', type: 'Select', options: [{ label: 'Male', value: 'M' }, { label: 'Female', value: 'F' }] },
+    'gender', { workspaceId: 'ws1', portalId: 'portal.example' },
+  );
+  assert.equal(fieldSignature(taught), fieldSignature(captured[0]), 'taught and looked-up signatures differ');
+  assert.deepEqual(taughtFieldQuery({ label: 'District', options: 'dynamic' }, 'district', { workspaceId: 'ws1' }).optionLabels, []);
+}
+
 console.log('svc-ai-mapper semantic recall tests ok');

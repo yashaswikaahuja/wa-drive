@@ -28,6 +28,7 @@ Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, 
 | `apps/owner-panel` | owner-only | Tailnet-only owner control panel for CyberControl. Talks to the owner API on the VM's tailscale IP. |
 | `apps/whatsapp-resolver` | whatsapp | CyberControl WhatsApp LID resolver (thin entry). Logic in @cybercontrol/wa-resolver. |
 | `apps/whatsapp-service` | whatsapp | CyberControl WhatsApp Baileys worker (thin entry). Logic in @cybercontrol/wa-service + wa-auth. |
+| `packages/backend-address` | backend |  |
 | `packages/backend-auth` | backend |  |
 | `packages/backend-communications` | backend |  |
 | `packages/backend-core` | backend |  |

@@ -26,6 +26,8 @@ Repo map: `docs/REPO-MAP.md`.
 | `GET  /api/profiles/:id` | Full profile with `data` JSONB (used by autofill) | Bearer JWT | DB `profiles` |
 | `GET  /api/mappings/:formKey` | Saved field → profileKey mappings | none (extension-only) | `data/form_mappings.json` |
 | `POST /api/mappings/:formKey` | Update mapping confidence stats | none | `data/form_mappings.json` |
+| `PATCH /api/mappings/:formKey/:label` | Admin page: set one field's mapping (`source: manual`). Also adds it to the workspace's semantic memory, or rejects it there when the profile key is cleared (#367) | Bearer JWT | `form_mappings` + `mapping_memory` |
+| `DELETE /api/mappings/:formKey/:label` | Admin page: remove one mapping. Also rejects it in semantic memory | Bearer JWT | `form_mappings` + `mapping_memory` |
 | `GET  /api/adapters` | All site adapters | none | `data/adapters.json` |
 | `GET  /api/adapters/:hostname` | Adapters for a hostname | none | `data/adapters.json` |
 | `POST /api/adapters/:hostname` | Save/update an adapter (component selectors) | none | `data/adapters.json` |

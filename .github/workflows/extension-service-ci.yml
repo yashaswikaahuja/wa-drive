@@ -10,6 +10,8 @@ on:
       - 'packages/cc-*/**'
       - 'packages/svc-*/**'
       - 'packages/backend-core/**'
+      - 'packages/backend-address/**'
+      - 'apps/backend/migrations/021_address_engine.sql'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/extension-service-ci.yml'
@@ -17,6 +19,8 @@ on:
     branches: [master]
     paths:
       - 'packages/backend-core/**'
+      - 'packages/backend-address/**'
+      - 'apps/backend/migrations/021_address_engine.sql'
       - 'apps/extension-service/**'
       - 'apps/extension/**'
       - 'apps/frontend/**'
@@ -61,6 +65,12 @@ jobs:
           pnpm --filter @cybercontrol/svc-ai-mapper test
           pnpm --filter @cybercontrol/svc-session test
           pnpm --filter @cybercontrol/svc-learning test
+      - name: Address engine tests (pg_trgm, #367)
+        env:
+          ADDRESS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:5432/cybercontrol
+        run: |
+          pnpm --filter "@cybercontrol/backend-address..." run build
+          pnpm --filter @cybercontrol/backend-address test
       - name: Extension-service tests
         run: pnpm --filter cybercontrol-extension-service test
       - name: Extension-service typecheck

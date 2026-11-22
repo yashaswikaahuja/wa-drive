@@ -225,7 +225,7 @@ export function attachPlan(session_id: any, plan_id: any, totalSteps: any, stepI
 
 const STEP_META_KEYS = [
   'knowledge_record_id', 'profile_key', 'context_id', 'action_op', 'transformation',
-  'mapping_source', 'mapping_status', 'mapping_confidence', 'mapping_scope',
+  'mapping_source', 'mapping_status', 'mapping_confidence', 'mapping_scope', 'mapping_disposition',
 ];
 
 function pickStepMeta(meta: any) {

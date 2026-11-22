@@ -100,6 +100,21 @@ assert.equal((await sem.resolveFieldMapping(field, embedder)).action, 'fallback'
   const hit = await sem.resolveFieldMappings([{ workspaceId: bws, label: 'Father Name', sectionLabel: 'Family', inputType: 'text', mappingType: 'profile_attribute' }], embedder);
   assert.equal(hit[0].path, 'exact');
   assert.equal(hit[0].candidate.canonicalKey, 'father_name');
+
+  // Operator-taught (admin page) mapping: remembered, then forgotten on delete.
+  const taughtApi = await import('../dist/semantic/promotion.js');
+  const scope = { workspaceId: bws, portalId: 'portal.example' };
+  const taught = { label: 'Category', type: 'select', options: [{ label: 'General' }, { label: 'OBC' }], profileKey: 'caste_category' };
+  assert.ok(await taughtApi.rememberTaughtMapping(taught, 'category', scope, config));
+  const q = taughtApi.taughtFieldQuery(taught, 'category', scope);
+  assert.equal((await sem.resolveFieldMapping(q, embedder)).path, 'exact');
+  assert.equal(await taughtApi.forgetTaughtMapping(taught, 'category', scope, config), 1);
+  assert.equal((await sem.resolveFieldMapping(q, embedder)).action, 'fallback');
+  // Re-teaching validates it again.
+  await taughtApi.rememberTaughtMapping(taught, 'category', scope, config);
+  assert.equal((await sem.resolveFieldMapping(q, embedder)).path, 'exact');
+  // Memory disabled: no writes.
+  assert.equal(await taughtApi.rememberTaughtMapping(taught, 'category', scope, { enabled: false, embedder: null, autoAcceptSemantic: false }), null);
 }
 
 // Addresses.
