@@ -4,6 +4,7 @@ import { pool, authMiddleware } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
 import { autoExtractInBackground, deriveProfile } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
+import { learnFromProfile } from '@cybercontrol/backend-address';
 
 const router: ExpressRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -218,6 +219,11 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
     }
     params.push(personId, req.user.workspaceId);
     await pool.query(`UPDATE profiles SET ${updates.join(', ')} WHERE id = $${pi} AND workspace_id = $${pi + 1}`, params);
+    // Address engine layer 3: police station, post office and block evidence. Never blocks the save.
+    if (fields) {
+      void learnFromProfile(pool, { workspaceId: req.user.workspaceId, profileId: personId, before: current, after: merged })
+        .catch((e: any) => console.warn('[Customers] address learning skipped:', e?.code || e?.message));
+    }
     res.json({
       ok: true,
       id: personId,

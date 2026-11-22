@@ -1,0 +1,187 @@
+// Runs against a real Postgres (pg_trgm needed). Skipped unless ADDRESS_TEST_DATABASE_URL is set.
+//   ADDRESS_TEST_DATABASE_URL=postgres://postgres:test@localhost:55432/cc_address_test pnpm test
+// The database is wiped: every table this migration creates is dropped first.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { learnFromProfile, recordEvidence, subjectHash, verifyFact } from './learning.js';
+import { resolveAddress } from './resolver.js';
+import { fixtureSigner, fixtureStranger, securePayload, v2Text } from './qr-fixture.js';
+
+const url = process.env.ADDRESS_TEST_DATABASE_URL;
+const skip = url ? false : 'ADDRESS_TEST_DATABASE_URL not set';
+const migration = fileURLToPath(new URL('../../../apps/backend/migrations/021_address_engine.sql', import.meta.url));
+
+let db: pg.Pool;
+const WS_A = '00000000-0000-4000-8000-00000000000a';
+const WS_B = '00000000-0000-4000-8000-00000000000b';
+const keys = [fixtureSigner.publicKey];
+
+before(async () => {
+  if (skip) return;
+  db = new pg.Pool({ connectionString: url, max: 2 });
+  await db.query('DROP TABLE IF EXISTS address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices CASCADE');
+  await db.query(readFileSync(migration, 'utf8'));
+  // Keys written the way the import scripts write them.
+  const { placeKey, postOfficeKey } = await import('./normalize.js');
+  const office = (name: string, pin: string) => db.query(
+    `INSERT INTO geo_post_offices (office_name, office_key, pincode, district_name, district_key, state_name, state_key)
+     VALUES ($1, $2, $3, 'Purnia', $4, 'Bihar', $5)`,
+    [name, postOfficeKey(name), pin, placeKey('Purnia'), placeKey('Bihar')],
+  );
+  await office('Rampur B.O', '854301');
+  await office('Kasba S.O', '854301');
+  await office('Belauri B.O', '854302');
+  const village = (code: number, name: string, sub: string, block: string) => db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES ($1, $2, $3, $4, $5, 209, 'Purnia', $6, 10, 'Bihar', $7)`,
+    [code, name, placeKey(name), sub, block, placeKey('Purnia'), placeKey('Bihar')],
+  );
+  await village(1001, 'Rampur', 'Purnia East', 'Purnia East');
+  await village(1002, 'Rampur', 'Kasba', 'Kasba');
+  await village(1003, 'Belauri', 'Purnia East', 'Purnia East');
+  await village(1004, 'Bhawanipur', 'Dhamdaha', 'Bhawanipur');
+  await db.query(
+    `INSERT INTO geo_districts VALUES (209, 'Purnia', $1, 10, 'Bihar', $2)`,
+    [placeKey('Purnia'), placeKey('Bihar')],
+  );
+});
+
+after(async () => { await db?.end(); });
+
+const QR_ADDRESS = {
+  house: '12', street: 'Main Road', location: 'Ward 4', vtc: 'Rampur', post_office: 'Rampur',
+  sub_district: 'Purnia East', district: 'Purnia', state: 'Bihar', pincode: '854301',
+};
+
+test('a valid QR is used first and the engine fills the block', { skip }, async () => {
+  const r = await resolveAddress(db, { qr: securePayload(v2Text(QR_ADDRESS)), input: { village: 'Something else' } }, keys);
+  assert.equal(r.qr.status, 'used');
+  assert.equal(r.qr.signature, 'valid');
+  assert.equal(r.fields.village?.source, 'aadhaar_qr');
+  assert.deepEqual(r.fields.village?.alternatives, ['Something else']);
+  assert.equal(r.fields.address?.value, '12, Main Road, Ward 4');
+  assert.equal(r.village?.code, 1001, 'sub-district from the QR picks the right Rampur');
+  assert.equal(r.fields.block?.value, 'Purnia East');
+  assert.equal(r.fields.block?.source, 'reference');
+  assert.equal(r.scopeKey, 'v:1001');
+});
+
+test('a QR with a bad signature is ignored and the engine takes over', { skip }, async () => {
+  const qr = securePayload(v2Text(QR_ADDRESS));
+  const r = await resolveAddress(db, { qr, input: { pincode: '854302', village: 'Belauri' } }, [fixtureStranger.publicKey]);
+  assert.equal(r.qr.status, 'rejected');
+  assert.equal(r.fields.village?.source, 'reference');
+  assert.equal(r.village?.code, 1003);
+});
+
+test('an unreadable QR falls back to the engine', { skip }, async () => {
+  const r = await resolveAddress(db, { qr: 'not a qr', input: { pincode: '854301' } }, keys);
+  assert.equal(r.qr.status, 'failed');
+  assert.equal(r.fields.district?.value, 'Purnia');
+  assert.equal(r.fields.district?.source, 'reference');
+  assert.equal(r.fields.state?.value, 'Bihar');
+  assert.deepEqual(r.options.post_office, ['Kasba', 'Rampur']);
+});
+
+test('two villages with one name need review until the block decides', { skip }, async () => {
+  const unsure = await resolveAddress(db, { input: { pincode: '854301', village: 'Vill. Rampura' } });
+  assert.equal(unsure.village, null);
+  assert.equal(unsure.fields.village?.needsReview, true);
+  assert.equal(unsure.options.village?.length, 2);
+
+  const sure = await resolveAddress(db, { input: { pincode: '854301', village: 'Vill. Rampura', block: 'kasba' } });
+  assert.equal(sure.village?.code, 1002);
+  assert.equal(sure.fields.village?.value, 'Rampur');
+  assert.equal(sure.fields.block?.value, 'Kasba');
+  assert.equal(sure.fields.sub_district?.value, 'Kasba');
+});
+
+test('Hindi input resolves to the official English name', { skip }, async () => {
+  const r = await resolveAddress(db, { input: { pincode: '854302', village: 'ग्राम बेलौरी' } });
+  assert.equal(r.village?.code, 1003);
+  assert.equal(r.fields.village?.value, 'Belauri');
+  assert.equal(r.fields.post_office?.value, 'Belauri', 'single office for the pincode');
+});
+
+test('a wrong pincode for the district is flagged', { skip }, async () => {
+  const r = await resolveAddress(db, { input: { pincode: '854301', district: 'Patna' } });
+  assert.equal(r.fields.pincode?.needsReview, true);
+  assert.equal(r.fields.district?.needsReview, true);
+  assert.ok(r.fields.district?.alternatives?.includes('Purnia'));
+});
+
+const profile = (police: string, source = 'manual') => ({
+  village: { value: 'Belauri', source: 'manual' },
+  pincode: { value: '854302', source: 'manual' },
+  police_station: { value: police, source },
+});
+
+test('police stations are learned, trusted after enough evidence, and conflicts are kept', { skip }, async () => {
+  const p1 = '00000000-0000-4000-8000-000000000001';
+  const p2 = '00000000-0000-4000-8000-000000000002';
+  const p3 = '00000000-0000-4000-8000-000000000003';
+  await learnFromProfile(db, { workspaceId: WS_A, profileId: p1, before: {}, after: profile('Sadar') });
+  let r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belauri' } });
+  assert.equal(r.fields.police_station?.value, 'Sadar');
+  assert.equal(r.fields.police_station?.source, 'learned');
+  assert.equal(r.fields.police_station?.needsReview, true, 'one operator is only a candidate');
+
+  // Saving the same profile again adds no evidence.
+  await learnFromProfile(db, { workspaceId: WS_A, profileId: p1, before: {}, after: profile('Sadar') });
+  await learnFromProfile(db, { workspaceId: WS_A, profileId: p2, before: {}, after: profile('P.S. Sadar') });
+  await learnFromProfile(db, { workspaceId: WS_B, profileId: p3, before: {}, after: profile('Sadar') });
+  const fact = await db.query(`SELECT status, support_count, workspace_count FROM address_facts WHERE value_key = 'sadar'`);
+  assert.deepEqual(fact.rows[0], { status: 'trusted', support_count: 3, workspace_count: 2 });
+
+  r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belauri' } });
+  assert.equal(r.fields.police_station?.needsReview, false);
+  assert.ok(r.fields.police_station!.confidence >= 0.8);
+
+  // A rival value with comparable support makes it a conflict, not an overwrite.
+  for (const [i, ws] of [[4, WS_A], [5, WS_B]] as const) {
+    await recordEvidence(db, {
+      kind: 'police_station', scopeKey: 'v:1003', value: 'K. Nagar', workspaceId: ws,
+      subject: subjectHash(`p${i}`), evidence: 'operator_entered',
+    });
+  }
+  r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belauri' } });
+  assert.equal(r.fields.police_station?.value, 'Sadar');
+  assert.equal(r.fields.police_station?.conflict, true);
+  assert.equal(r.fields.police_station?.needsReview, true);
+  assert.deepEqual(r.fields.police_station?.alternatives, ['K. Nagar']);
+});
+
+test('an operator correction counts against the suggestion; an employee settles it', { skip }, async () => {
+  const p6 = '00000000-0000-4000-8000-000000000006';
+  await learnFromProfile(db, {
+    workspaceId: WS_B, profileId: p6,
+    before: profile('Sadar', 'address_engine'),
+    after: profile('K. Nagar', 'manual'),
+  });
+  const rows = (await db.query(
+    `SELECT value, correction_count, support_count FROM address_facts WHERE scope_key = 'v:1003' ORDER BY value`,
+  )).rows;
+  assert.deepEqual(rows, [
+    { value: 'K. Nagar', correction_count: 0, support_count: 4 },
+    { value: 'Sadar', correction_count: 1, support_count: 3 },
+  ]);
+
+  const kNagar = (await db.query(`SELECT id FROM address_facts WHERE value = 'K. Nagar'`)).rows[0].id;
+  assert.equal(await verifyFact(db, kNagar, 'field-team'), true);
+  const r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belauri' } });
+  assert.equal(r.fields.police_station?.value, 'K. Nagar');
+  assert.equal(r.fields.police_station?.confidence, 0.97);
+  assert.equal(r.fields.police_station?.conflict, undefined);
+  assert.equal(r.fields.police_station?.needsReview, false);
+});
+
+test('a typed police station that disagrees with a verified fact is flagged', { skip }, async () => {
+  const r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belauri', police_station: 'Sadar' } });
+  assert.equal(r.fields.police_station?.source, 'operator');
+  assert.equal(r.fields.police_station?.needsReview, true);
+  assert.deepEqual(r.fields.police_station?.alternatives, ['K. Nagar']);
+});
