@@ -56,7 +56,8 @@
         "packages/cc-plugins",
         "packages/cc-shared",
         "packages/cc-wss",
-        "packages/cc-mapper"
+        "packages/cc-mapper",
+        "packages/cc-mapper-core"
       ],
       "sharedUnits": [],
       "rootFiles": [
@@ -79,19 +80,13 @@
         "packages/svc-runtime",
         "packages/svc-session",
         "packages/svc-shared",
-        "packages/svc-teach"
+        "packages/svc-teach",
+        "packages/svc-mapping-core"
       ],
-      "sharedUnits": [
-        "packages/cc-mapper"
-      ],
+      "sharedUnits": [],
       "excludeFiles": [
         "apps/extension-service/src/http/mcp-rpc.test.ts"
       ],
-      "scriptOverrides": {
-        "packages/cc-mapper": {
-          "build": "pnpm run build:node"
-        }
-      },
       "rootFiles": [
         "tooling/tsconfig.base.json",
         "tooling/find-repo-root.ts",

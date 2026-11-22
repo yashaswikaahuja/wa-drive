@@ -1,10 +1,10 @@
 /**
  * match-profile-fields — Name parts, DOB split, longest-alias win
  */
-import type { FormField, Mapping, MatchHelpers, NameParts, Profile } from './types.ts';
-import { parseDobParts, refusesDobSplit, isFullDateWidget } from './split-dob.ts';
-import { aliasHitsIdent, isTravelJourneyField, optionTexts, profileKeyAgreesWithField } from './field-ident.ts';
-import { profileAtom } from './mapping-relation.ts';
+import type { FormField, Mapping, MatchHelpers, NameParts, Profile } from '@cc/mapper-core/types';
+import { parseDobParts, refusesDobSplit, isFullDateWidget } from '@cc/mapper-core/split-dob';
+import { aliasHitsIdent, isTravelJourneyField, optionTexts, profileKeyAgreesWithField } from '@cc/mapper-core/field-ident';
+import { profileAtom } from '@cc/mapper-core/mapping-relation';
 
 /** Canonical keys that must not bind a different profile atom (panchayat≠village, circle≠sub_division). */
 const LOCKED_CANONICAL = new Set([

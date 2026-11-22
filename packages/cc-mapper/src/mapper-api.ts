@@ -5,7 +5,7 @@ import { fuzzyMatch as fuzzyMatchImpl } from './fuzzy-match.ts';
 import { aiMatch as aiMatchImpl } from './ai-match.ts';
 import { resolveChoiceToOption as resolveChoiceToOptionImpl } from './resolve-choice.ts';
 import { decideConditionalChoice as decideConditionalChoiceImpl } from './decide-conditional.ts';
-import type { FormField, Mapping, Profile } from './types.ts';
+import type { FormField, Mapping, Profile } from '@cc/mapper-core/types';
 
 export function fuzzyMatch(formFields: FormField[], profile: Profile): Mapping {
   return fuzzyMatchImpl(formFields, profile);

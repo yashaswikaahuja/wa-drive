@@ -1,7 +1,7 @@
 /**
  * decide-conditional — Decide Yes/No for conditional radio/checkbox fields
  */
-import type { FormField, Profile } from './types.ts';
+import type { FormField, Profile } from '@cc/mapper-core/types';
 
 function normalizeIdent(s: string): string {
   return String(s || '').toLowerCase().replace(/[-\s:*()'./\\]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');

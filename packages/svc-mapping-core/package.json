@@ -1,0 +1,41 @@
+{
+  "name": "@cybercontrol/svc-mapping-core",
+  "version": "1.0.0",
+  "description": "extension-service's own copy of the DOB split, mapping relation and option-persist rules (types and field identity included). Independent of the extension's @cc/mapper-core: changes here do not reach the extension.",
+  "type": "module",
+  "main": "./src/types.ts",
+  "exports": {
+    "./types": "./src/types.ts",
+    "./field-ident": "./src/field-ident.ts",
+    "./split-dob": {
+      "types": "./src/split-dob.ts",
+      "node": "./dist/split-dob.js",
+      "default": "./src/split-dob.ts"
+    },
+    "./mapping-relation": {
+      "types": "./src/mapping-relation.ts",
+      "node": "./dist/mapping-relation.js",
+      "default": "./src/mapping-relation.ts"
+    },
+    "./persist-options": {
+      "types": "./src/persist-options.ts",
+      "node": "./dist/persist-options.js",
+      "default": "./src/persist-options.ts"
+    }
+  },
+  "scripts": {
+    "build": "node --experimental-strip-types scripts/build-node.ts",
+    "build:node": "node --experimental-strip-types scripts/build-node.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --experimental-strip-types tests/split-dob.test.ts && node --experimental-strip-types tests/mapping-relation.test.ts && node --experimental-strip-types tests/persist-options.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

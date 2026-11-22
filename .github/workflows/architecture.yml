@@ -281,8 +281,9 @@ jobs:
             --filter=@cybercontrol/wa-service \
             --filter=@cybercontrol/wa-resolver
           # @cc/mapper browser sources must not be pulled into NodeNext tsc;
-          # emit node dist for split-dob / mapping-relation first (paths remap).
-          pnpm --filter @cc/mapper run build:node
+          # emit node dist for the mapping cores first (split-dob / mapping-relation; paths remap).
+          pnpm --filter @cybercontrol/svc-mapping-core run build:node
+          pnpm --filter @cc/mapper-core run build:node
           pnpm --filter cybercontrol-extension-service run build:tsc
 
       - name: Build extension-legacy-best JS emit for unit suites
