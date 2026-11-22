@@ -92,7 +92,7 @@ function qrFields(address: AadhaarQrAddress, signature: SignatureStatus): Partia
   return out;
 }
 
-function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { outcome: QrOutcome; fields: Partial<Record<AddressField, ResolvedField>> } {
+function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { outcome: QrOutcome; fields: Partial<Record<AddressField, ResolvedField>>; address?: AadhaarQrAddress } {
   if (!qr || !qr.trim()) return { outcome: { status: 'absent' }, fields: {} };
   if (isLegacyXmlQr(qr)) {
     // Old cards carry the address as plain XML with no signature: usable, but less certain.
@@ -101,6 +101,7 @@ function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { out
       return {
         outcome: { status: 'used', signature: 'unsigned', version: decoded.version },
         fields: qrFields(decoded.address, decoded.signature),
+        address: decoded.address,
       };
     } catch (e) {
       return { outcome: { status: 'failed', reason: e instanceof AadhaarQrError ? e.code : 'legacy_xml_qr' }, fields: {} };
@@ -114,6 +115,7 @@ function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { out
     return {
       outcome: { status: 'used', signature: decoded.signature, version: decoded.version },
       fields: qrFields(decoded.address, decoded.signature),
+      address: decoded.address,
     };
   } catch (e) {
     return { outcome: { status: 'failed', reason: e instanceof AadhaarQrError ? e.code : 'decode_error' }, fields: {} };
@@ -381,9 +383,64 @@ export async function resolveAddress(db: Db, req: ResolveRequest, keys?: KeyObje
   }
 
   const { districtCodes, offices } = await layerReference(db, out);
+  if (zero.address) await preferLocationAsVillage(db, out, zero.address, districtCodes);
   await layerVillage(db, out, districtCodes);
   layerPostOffice(out, offices);
   out.scopeKey = scopeKeyFor(out.village, out.fields);
   await layerLearned(db, out);
+  guessPoliceStation(out);
   return out;
+}
+
+/** Words that mark a locality inside a village or town, not a village itself. */
+const LOCALITY = /\d|\b(ward|tola|tole|mohalla|muhalla|colony|nagar|road|rd|lane|gali|sector|near|block|chowk|bazar|bazaar|market|basti|para|pada)\b/i;
+
+/**
+ * UIDAI often stores the village as "location" and the post-office or block town as "vtc"
+ * (location "charwara", vtc "Atri", PO "Atri", sub-district "Atri"). The village is then the
+ * location; the vtc town is still kept as the post office or sub-district. Checked against
+ * the LGD village list when the district has one, so "Ward 4, Rampur" stays as it is.
+ */
+async function preferLocationAsVillage(db: Db, out: ResolveResult, address: AadhaarQrAddress, districtCodes: number[]) {
+  const location = clean(address.location);
+  const vtc = clean(address.vtc);
+  const key = placeKey(location);
+  if (!key || key === placeKey(vtc) || LOCALITY.test(location)) return;
+  const vtcKey = placeKey(vtc);
+  const vtcIsTown = !vtcKey || vtcKey === placeKey(clean(address.post_office)) || vtcKey === placeKey(clean(address.sub_district));
+  if (!vtcIsTown) return;
+
+  if (districtCodes.length) {
+    const { rows } = await db.query(
+      `SELECT count(*)::int AS villages,
+              count(*) FILTER (WHERE similarity(village_key, $1) >= 0.6)::int AS hits
+         FROM geo_villages WHERE district_code = ANY($2::int[])`,
+      [key, districtCodes],
+    );
+    // With the district's village list loaded, the location must be one of its villages.
+    if (rows[0]?.villages > 0 && !rows[0]?.hits) return;
+  }
+
+  const village = out.fields.village;
+  const confidence = out.fields.pincode?.confidence ?? village?.confidence ?? 0.9;
+  out.fields.village = { value: location, source: 'aadhaar_qr', confidence, needsReview: false };
+  for (const alt of village?.alternatives ?? []) addAlternative(out.fields.village, alt);
+  const line = [address.house, address.street, address.landmark].map(clean).filter(Boolean).join(', ');
+  if (line && out.fields.address) out.fields.address.value = line;
+  else if (!line && out.fields.address?.source === 'aadhaar_qr') delete out.fields.address;
+}
+
+/**
+ * Neither the Aadhaar QR nor the official data has a police station. When nothing has been
+ * learned for the village yet, offer the block or sub-district town, which in most rural
+ * areas has a thana of the same name. Always marked for review, and never counted as
+ * evidence by the learning layer.
+ */
+function guessPoliceStation(out: ResolveResult) {
+  const f = out.fields;
+  if (f.police_station) return;
+  const towns = [...new Set([f.block?.value, f.sub_district?.value].map(clean).filter(Boolean))];
+  if (!towns.length) return;
+  f.police_station = { value: towns[0], source: 'reference', confidence: 0.5, needsReview: true };
+  if (towns.length > 1) f.police_station.alternatives = towns.slice(1);
 }

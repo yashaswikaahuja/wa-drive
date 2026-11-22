@@ -130,5 +130,18 @@ export async function enrichAadhaarSuggestion(
     };
     changed.push(key);
   }
+  // A QR with no house or street line still gives a full address from its place fields.
+  if (result.qr.status === 'used' && !result.fields.address) {
+    const conf = result.fields.pincode ?? result.fields.village;
+    const value = fullQrAddress(result.fields);
+    if (value && conf) {
+      const previous = suggestionValue(suggested.address);
+      suggested.address = {
+        ...base, value, confidence: conf.confidence, needsReview: false, addressSource: 'aadhaar_qr',
+        ...(previous && previous.toLowerCase() !== value.toLowerCase() ? { readValue: previous } : {}),
+      };
+      changed.push('address');
+    }
+  }
   return { qr: result.qr, changed };
 }

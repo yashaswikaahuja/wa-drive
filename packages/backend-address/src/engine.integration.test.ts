@@ -70,6 +70,20 @@ test('a valid QR is used first and the engine fills the block', { skip }, async 
   assert.equal(r.scopeKey, 'v:1001');
 });
 
+test('a QR whose vtc is the post-office town takes the village from the location', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    location: 'Belauri', vtc: 'Rampur', post_office: 'Rampur', sub_district: 'Purnia East',
+    district: 'Purnia', state: 'Bihar', pincode: '854302',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'Belauri');
+  assert.equal(r.fields.address, undefined, 'the location is not repeated in the address line');
+  assert.equal(r.village?.code, 1003);
+  assert.equal(r.fields.police_station?.value, 'Purnia East', 'block town offered as the thana');
+  assert.equal(r.fields.police_station?.source, 'reference');
+  assert.equal(r.fields.police_station?.needsReview, true);
+});
+
 test('a QR with a bad signature is ignored and the engine takes over', { skip }, async () => {
   const qr = securePayload(v2Text(QR_ADDRESS));
   const r = await resolveAddress(db, { qr, input: { pincode: '854302', village: 'Belauri' } }, [fixtureStranger.publicKey]);
