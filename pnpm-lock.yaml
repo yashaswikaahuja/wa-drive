@@ -653,6 +653,9 @@ importers:
       pg:
         specifier: ^8.20.0
         version: 8.23.0
+      sharp:
+        specifier: ^0.34.5
+        version: 0.34.5
       zxing-wasm:
         specifier: ^3.1.7
         version: 3.1.7(@types/emscripten@1.41.6)

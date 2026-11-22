@@ -409,20 +409,51 @@ export async function ensureExtractRule(
   };
 }
 
+/** Bump when the QR/address step changes enough that old Aadhaar results should be redone. */
+export const QR_STEP_VERSION = 'v1';
+
 /**
- * Aadhaar address: read the Secure QR from the page (signed UIDAI data beats OCR), then let
- * the address engine fix spellings and fill block, sub-district, district and police station.
- * Falls back to the AI-read fields when there is no readable QR. Never fails the extraction.
+ * Saved Aadhaar results from before the QR/address step existed. The Extract button re-runs
+ * these once instead of returning the old cache.
  */
-async function addAadhaarAddress(buffer: Buffer, base64s: string[], fileId: string, suggested: any): Promise<void> {
+export function needsQrStepRerun(cached: any): boolean {
+  const dt = cached?.document_type;
+  if (!dt || typeof dt !== 'object') return false;
+  if (normalizeDocTypeKey(String(dt.value || '')) !== 'aadhaar') return false;
+  return !dt.qrStep;
+}
+
+/**
+ * QR step, run on every document (except photos and signatures).
+ *
+ * Aadhaar documents: find and read the Secure QR (signed UIDAI data beats OCR), then let the
+ * address engine fix spellings and fill block, sub-district, district and police station.
+ * Falls back to the AI-read fields when no QR can be read.
+ * Other documents: a quick QR search; if the page carries an Aadhaar QR (forms, printouts,
+ * combined scans), its address is added the same way. Otherwise nothing changes.
+ * Never fails the extraction.
+ */
+async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId: string, suggested: any): Promise<void> {
+  const aadhaar = type === 'aadhaar';
   try {
     const isPdf = buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46;
     // The Secure QR needs more pixels than the vision model does; re-render PDFs at 300 dpi.
-    const images = isPdf ? await pdfToImages(buffer, 300) : base64s.map((b) => Buffer.from(b, 'base64'));
-    const { qr, changed } = await enrichAadhaarSuggestion(pool, images, suggested, { documentId: fileId, documentType: 'aadhaar' });
-    console.log(`[Extract] ${fileId} aadhaar address: qr=${qr.status}${qr.signature ? `/${qr.signature}` : ''} filled=${changed.length}`);
+    // Other documents use the pages already rendered for the vision model (no second render).
+    const images = isPdf && aadhaar ? await pdfToImages(buffer, 300) : base64s.map((b) => Buffer.from(b, 'base64'));
+    const t0 = Date.now();
+    const { qr, changed } = await enrichAadhaarSuggestion(
+      pool, images, suggested, { documentId: fileId, documentType: type }, undefined,
+      aadhaar ? {} : { requireQr: true, quick: true },
+    );
+    if (aadhaar || qr.status !== 'absent') {
+      console.log(`[Extract] ${fileId} ${type} qr=${qr.status}${qr.signature ? `/${qr.signature}` : ''}${qr.reason ? ` (${qr.reason})` : ''} address fields=${changed.length} ${Date.now() - t0}ms`);
+    }
+    // Marks that this result already went through the QR/address step (see /process/extract).
+    if (suggested.document_type) suggested.document_type.qrStep = QR_STEP_VERSION;
   } catch (e: any) {
-    console.warn(`[Extract] ${fileId} address engine skipped:`, e?.code || e?.message);
+    // Address tables not migrated yet: mark it so the Extract button does not re-run the AI each time.
+    if (e?.code === '42P01' && suggested.document_type) suggested.document_type.qrStep = 'unavailable';
+    console.warn(`[Extract] ${fileId} QR/address step skipped:`, e?.code || e?.message);
   }
 }
 /** Phase 2 — extract ONLY the configured fields for a known type. */
@@ -500,7 +531,7 @@ export async function extractFieldsForType(
     const { confidence, needsReview } = validateField(k, String(v));
     suggested[k] = { value: v, source: 'document', documentType: type, documentId: fileId, confidence, needsReview };
   }
-  if (type === 'aadhaar') await addAadhaarAddress(buffer, base64s, fileId, suggested);
+  await addQrData(type, buffer, base64s, fileId, suggested);
   return { suggested, raw: parsed };
 }
 

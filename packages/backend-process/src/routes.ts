@@ -263,11 +263,12 @@ router.post('/extract', async (req: any, res: Response) => {
   if (!fileId) { res.status(400).json({ error: 'fileId required' }); return; }
 
   try {
-    const { getCachedExtraction } = await import('@cybercontrol/backend-documents');
+    const { getCachedExtraction, needsQrStepRerun } = await import('@cybercontrol/backend-documents');
     const cached = await getCachedExtraction(fileId);
     const needsType = !!(cached?.needs_type || cached?.document_type?.needsReview || cached?.document_type?.decision === 'unknown' || cached?.document_type?.decision === 'uncertain');
-    // Return cache when we have real fields, or when waiting on type (unless force / forcedType)
-    if (!force && !documentType && cached && Object.keys(cached).length > 0) {
+    // Return cache when we have real fields, or when waiting on type (unless force / forcedType).
+    // Old Aadhaar results made before the QR/address step are redone once.
+    if (!force && !documentType && cached && Object.keys(cached).length > 0 && !needsQrStepRerun(cached)) {
       res.json({ ok: true, suggested: cached, cached: true, needsType });
       return;
     }

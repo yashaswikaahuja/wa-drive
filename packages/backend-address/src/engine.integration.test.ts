@@ -248,3 +248,21 @@ test('an old unsigned XML QR is used, at lower confidence than a signed one', { 
   assert.equal(r.village?.code, 1003);
   assert.equal(r.fields.block?.value, 'Purnia East');
 });
+
+test('non-Aadhaar documents: unchanged without an Aadhaar QR, address added when one is on the page', { skip }, async () => {
+  const { enrichAadhaarSuggestion } = await import('./document-enrich.js');
+  const { qrPng } = await import('./qr-fixture-image.js');
+  const doc = (v: string) => ({ value: v, source: 'document', documentType: 'form', documentId: 'f3', confidence: 0.9, needsReview: false });
+
+  const plain: Record<string, any> = { village: doc('Belaurii'), pincode: doc('854302') };
+  const none = await enrichAadhaarSuggestion(db, [await qrPng('https://example.org/verify/123')], plain, { documentId: 'f3', documentType: 'form' }, keys, { requireQr: true, quick: true });
+  assert.equal(none.qr.status, 'absent');
+  assert.deepEqual(none.changed, []);
+  assert.equal(plain.village.value, 'Belaurii', 'non-Aadhaar fields untouched');
+
+  const withQr: Record<string, any> = { name: doc('Test Person') };
+  const out = await enrichAadhaarSuggestion(db, [await qrPng(securePayload(v2Text(QR_ADDRESS)))], withQr, { documentId: 'f3', documentType: 'form' }, keys, { requireQr: true, quick: true });
+  assert.equal(out.qr.status, 'used');
+  assert.equal(withQr.village.value, 'Rampur');
+  assert.equal(withQr.village.documentType, 'form', 'keeps the real document type, so Aadhaar documents still outrank it');
+});

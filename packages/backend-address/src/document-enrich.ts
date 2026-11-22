@@ -11,7 +11,8 @@
  * Any failure leaves the AI suggestions untouched.
  */
 import type { KeyObject } from 'node:crypto';
-import { looksLikeAadhaarQr, readQrTexts } from './qr-image.js';
+import { looksLikeAadhaarQr } from './qr-image.js';
+import { locateAndReadQr } from './qr-locate.js';
 import { resolveAddress, type AddressField, type AddressInput, type Db, type QrOutcome, type ResolvedField } from './resolver.js';
 
 const SUGGESTION_KEYS: Record<AddressField, string> = {
@@ -49,19 +50,42 @@ function fullQrAddress(fields: Partial<Record<AddressField, ResolvedField>>): st
   return [...pieces, tail].filter(Boolean).join(', ');
 }
 
+/** Find Aadhaar QR texts across page images; stops at the first page that has one. */
+export async function findAadhaarQrs(images: Buffer[], opts: { quick?: boolean } = {}): Promise<{ texts: string[]; seenUnreadable: boolean; method: string }> {
+  let seenUnreadable = false;
+  for (const image of images) {
+    try {
+      const r = await locateAndReadQr(image, looksLikeAadhaarQr, opts);
+      const texts = r.texts.filter(looksLikeAadhaarQr);
+      if (texts.length) return { texts, seenUnreadable: false, method: r.method };
+      seenUnreadable ||= r.detectedButUnreadable;
+    } catch {
+      // unreadable image: try the next page
+    }
+  }
+  return { texts: [], seenUnreadable, method: 'none' };
+}
+
 export async function enrichAadhaarSuggestion(
   db: Db,
   images: Buffer[],
   suggested: Record<string, any>,
   meta: { documentId: string; documentType?: string },
   keys?: KeyObject[],
+  opts: {
+    /** Not an Aadhaar document: only act when an Aadhaar QR is actually found on it. */
+    requireQr?: boolean;
+    /** Skip the slow tile search (used for non-Aadhaar documents). */
+    quick?: boolean;
+    /** QR texts already found by the caller. */
+    qrTexts?: string[];
+  } = {},
 ): Promise<EnrichOutcome> {
-  let qrTexts: string[] = [];
-  try {
-    qrTexts = (await readQrTexts(images)).filter(looksLikeAadhaarQr);
-  } catch {
-    qrTexts = [];
-  }
+  const found = opts.qrTexts
+    ? { texts: opts.qrTexts.filter(looksLikeAadhaarQr), seenUnreadable: false }
+    : await findAadhaarQrs(images, { quick: opts.quick });
+  const qrTexts = found.texts;
+  if (opts.requireQr && !qrTexts.length) return { qr: { status: 'absent' }, changed: [] };
 
   const input = inputFromSuggestions(suggested);
   let result = null as Awaited<ReturnType<typeof resolveAddress>> | null;
@@ -71,10 +95,12 @@ export async function enrichAadhaarSuggestion(
     if (r.qr.status === 'used') { result = r; break; }
     result = result ?? r;
   }
+  if (opts.requireQr && result?.qr.status !== 'used') return { qr: result?.qr ?? { status: 'absent' }, changed: [] };
   if (!result || result.qr.status !== 'used') {
-    if (!Object.keys(input).length) return { qr: result?.qr ?? { status: 'absent' }, changed: [] };
+    const missed: QrOutcome = result?.qr ?? (found.seenUnreadable ? { status: 'failed', reason: 'qr_unreadable' } : { status: 'absent' });
+    if (!Object.keys(input).length) return { qr: missed, changed: [] };
     const fallback = await resolveAddress(db, { input }, keys);
-    fallback.qr = result?.qr ?? { status: 'absent' };
+    fallback.qr = missed;
     result = fallback;
   }
 

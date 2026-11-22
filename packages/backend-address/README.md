@@ -14,15 +14,20 @@
 Address engine for issue #367. Fills village, post office, police station, block,
 sub-district, district, state and pincode, with a source and a confidence for every field.
 
-**Main entry: the Aadhaar extraction.** When backend-documents extracts a document typed
-`aadhaar`, it calls `enrichAadhaarSuggestion` (`src/document-enrich.ts`) with the page images
-and the AI-read fields. There is no separate address screen; the result lands in the same
-extraction suggestions the operator already confirms on the profile.
+**Main entry: document extraction.** backend-documents runs the QR step on every document
+except photos and signatures. Documents typed `aadhaar` get the full QR search and the address
+engine (`enrichAadhaarSuggestion` in `src/document-enrich.ts`), with the AI-read fields as the
+fallback. Other documents get a quick QR search and change only when an Aadhaar QR is found on
+the page. There is no separate address screen; the result lands in the same extraction
+suggestions the operator already confirms on the profile. Old XML QRs (cards before about
+2019) are read too, marked `unsigned`.
 
 Layers, in order:
 
-0. **Aadhaar Secure QR.** `src/qr-image.ts` finds the QR in the page (zxing-wasm, wasm loaded
-   from node_modules), `src/aadhaar-qr.ts` decodes it offline: decimal number to bytes,
+0. **Aadhaar Secure QR.** `src/qr-locate.ts` finds the QR in the page: whole image first, then
+   zxing's position of a QR it saw but could not decode, cropped, enlarged and cleaned, then
+   overlapping tiles. `src/qr-image.ts` holds the zxing setup (wasm loaded from node_modules).
+   `src/aadhaar-qr.ts` decodes offline: decimal number to bytes,
    gunzip, fields split on 0xFF, RSA-SHA256 signature checked against the UIDAI keys in
    `AADHAAR_QR_CERT_PEM` or `AADHAAR_QR_CERT_PATH`. Signed UIDAI data replaces the AI reading.
    No QR, an unreadable QR or a bad signature falls through to the AI-read fields.

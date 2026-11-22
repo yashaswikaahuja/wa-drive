@@ -10,7 +10,7 @@ import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 
 let prepared: Promise<unknown> | null = null;
 
-function ensureModule(): Promise<unknown> {
+export function ensureZxing(): Promise<unknown> {
   if (!prepared) {
     const require = createRequire(import.meta.url);
     const wasmPath = require.resolve('zxing-wasm/reader/zxing_reader.wasm');
@@ -25,7 +25,7 @@ function ensureModule(): Promise<unknown> {
 
 /** QR texts found across the images, in page order, without duplicates. */
 export async function readQrTexts(images: Buffer[]): Promise<string[]> {
-  await ensureModule();
+  await ensureZxing();
   const found: string[] = [];
   for (const image of images) {
     let results;
