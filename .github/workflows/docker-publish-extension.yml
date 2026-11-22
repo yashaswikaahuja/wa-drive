@@ -17,7 +17,7 @@ jobs:
       packages: write
     services:
       postgres:
-        image: postgres:15
+        image: pgvector/pgvector:pg15
         env:
           POSTGRES_USER: cc
           POSTGRES_PASSWORD: ccpass
