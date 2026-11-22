@@ -229,7 +229,8 @@ function exportDepartment(name) {
   write(out, 'docs/contracts/README.md', '# Contracts\n\nDescribe each interface this department shares with another one (HTTP routes, WSS messages, shared types): owner, shape, errors, and who consumes it.\n');
   write(out, 'docs/decisions/README.md', '# Decisions\n\nOne short file per decision future developers would ask "why" about: context, decision, consequences.\n');
   write(out, 'docs/handoff/README.md', '# Handoff notes\n\nOne file per unfinished issue: `<issue-number>.md` with what is done, what is left, the branch, and gotchas.\n');
-  write(out, 'EXPORTED_FROM', `monorepo commit ${sha}\nexported ${new Date().toISOString()}\n`);
+  const dirtyTree = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: repoRoot, encoding: 'utf8' }).trim() !== '';
+  write(out, 'EXPORTED_FROM', `monorepo commit ${sha}${dirtyTree ? ' (dirty working tree)' : ''}\nexported ${new Date().toISOString()}\n`);
 
   // Leak report: names of other departments' packages that still appear in the export.
   const foreign = [...units.keys()].filter((d) => !scope.has(d));
