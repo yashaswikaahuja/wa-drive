@@ -170,9 +170,10 @@ async function matchDistricts(db: Db, districtKey: string, stateKey: string | nu
 }
 
 /** Pincode check, district and state from India Post, LGD district code. */
-async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCodes: number[]; offices: Office[] }> {
+async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCodes: number[]; offices: Office[]; pinConflict: boolean }> {
   const f = out.fields;
   let offices: Office[] = [];
+  let pinConflict = false;
 
   if (f.pincode) {
     const pin = normalizePincode(f.pincode.value);
@@ -198,7 +199,7 @@ async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCod
       f.state = { value: states[0].state_name, source: 'reference', confidence: states.length === 1 ? 0.95 : 0.7, needsReview: states.length > 1 };
     } else {
       const best = Math.max(...states.map((s) => keySimilarity(placeKey(f.state!.value), s.state_key)));
-      if (best < 0.5) { f.state.needsReview = true; f.pincode!.needsReview = true; states.forEach((s) => addAlternative(f.state!, s.state_name)); }
+      if (best < 0.5) { pinConflict = true; f.state.needsReview = true; f.pincode!.needsReview = true; states.forEach((s) => addAlternative(f.state!, s.state_name)); }
     }
     if (!f.district) {
       f.district = { value: districts[0].district_name, source: 'reference', confidence: districts.length === 1 ? 0.95 : 0.7, needsReview: districts.length > 1 };
@@ -207,6 +208,7 @@ async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCod
       const typedKey = placeKey(f.district.value);
       const best = Math.max(...districts.map((d) => keySimilarity(typedKey, d.district_key)));
       if (best < 0.5) {
+        pinConflict = true;
         f.district.needsReview = true;
         f.pincode!.needsReview = true;
         districts.forEach((d) => addAlternative(f.district!, d.district_name));
@@ -226,7 +228,7 @@ async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCod
       }
     }
   }
-  return { districtCodes, offices };
+  return { districtCodes, offices, pinConflict };
 }
 
 /** Village in LGD, and the sub-district and block that come with it. */
@@ -286,6 +288,19 @@ async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[])
   }
   if (best.subdistrict_name) adopt(f, 'sub_district', best.subdistrict_name, f.sub_district ? keySimilarity(placeKey(f.sub_district.value), placeKey(best.subdistrict_name)) : 0.9);
   if (best.block_name) adopt(f, 'block', best.block_name, f.block ? keySimilarity(placeKey(f.block.value), placeKey(best.block_name)) : 0.9);
+}
+
+/**
+ * The pincode points to another district than the one given, so the village was looked up
+ * in a district that may be wrong. Keep the values but make the operator check them, and
+ * do not tie learned facts to that village.
+ */
+function distrustVillageMatch(out: ResolveResult) {
+  for (const key of ['village', 'sub_district', 'block'] as const) {
+    const field = out.fields[key];
+    if (field && field.source !== 'aadhaar_qr') field.needsReview = true;
+  }
+  out.village = null;
 }
 
 /** Post office from the pincode's office list. */
@@ -382,9 +397,10 @@ export async function resolveAddress(db: Db, req: ResolveRequest, keys?: KeyObje
     else out.fields[key] = { value: typed, source: 'operator', confidence: 0.8, needsReview: false };
   }
 
-  const { districtCodes, offices } = await layerReference(db, out);
+  const { districtCodes, offices, pinConflict } = await layerReference(db, out);
   if (zero.address) await preferLocationAsVillage(db, out, zero.address, districtCodes);
   await layerVillage(db, out, districtCodes);
+  if (pinConflict) distrustVillageMatch(out);
   layerPostOffice(out, offices);
   out.scopeKey = scopeKeyFor(out.village, out.fields);
   await layerLearned(db, out);

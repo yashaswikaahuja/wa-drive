@@ -280,3 +280,19 @@ test('non-Aadhaar documents: unchanged without an Aadhaar QR, address added when
   assert.equal(withQr.village.value, 'Rampur');
   assert.equal(withQr.village.documentType, 'form', 'keeps the real document type, so Aadhaar documents still outrank it');
 });
+
+test('a village matched in a district the pincode does not belong to needs review', { skip }, async () => {
+  const { placeKey } = await import('./normalize.js');
+  await db.query(`INSERT INTO geo_districts VALUES (230, 'Katihar', $1, 10, 'Bihar', $2) ON CONFLICT DO NOTHING`, [placeKey('Katihar'), placeKey('Bihar')]);
+  await db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES (2001, 'Belauri', $1, 'Barsoi', 'Barsoi', 230, 'Katihar', $2, 10, 'Bihar', $3) ON CONFLICT DO NOTHING`,
+    [placeKey('Belauri'), placeKey('Katihar'), placeKey('Bihar')],
+  );
+  const r = await resolveAddress(db, { input: { pincode: '854302', district: 'Katihar', village: 'Belauri' } });
+  assert.equal(r.fields.pincode?.needsReview, true);
+  assert.equal(r.fields.village?.needsReview, true, 'pincode is in Purnia, village found in Katihar');
+  assert.equal(r.fields.block?.needsReview, true);
+  assert.equal(r.village, null, 'no learned facts tied to an unsure village');
+});
