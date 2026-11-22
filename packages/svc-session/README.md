@@ -13,4 +13,16 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Fill sessions and what happens after a plan runs.
+
+- `fill-session.ts`: in-memory sessions. `attachPlan(..., meta)` stores per-step labels and, through `meta.stepMeta`, server-private mapping provenance (`knowledge_record_id`, `profile_key`, `mapping_status`, ...). Only whitelisted keys are kept; values and selectors never are.
+- `execution-evidence.ts`: `persistExecutionEvidence` writes the `sessions` row, journals mapping observations, and feeds learning:
+  - Step `succeeded` with `postcondition_met === true` goes to svc-learning `recordSuccessfulExecution` with `userId` and `verified: true`. Failed steps go to `recordFailedExecution`.
+  - When a record is promoted, it is copied into semantic memory (`rememberPromotedMapping`). Memory errors never fail the learning update.
+  - Steps whose record id is `semantic:<uuid>` came from semantic memory; their outcome goes to `recordSemanticOutcome` instead.
+- `execution-mode.ts`: merges operator preference with the system classification.
+
+Rules:
+
+- Step provenance is server-only. Never return it to the extension.
+- Tests: `pnpm test` (`test/step-meta.test.mjs`).

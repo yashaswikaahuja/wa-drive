@@ -576,6 +576,27 @@ async function triggerRemap(record: any, correction: any, context: any) {
 
 // ── Execution Outcome Tracking ──────────────────────────────────────
 
+/** Distinct operator ids kept per record; enough for the 2-operator rule. */
+const MAX_TRACKED_OPERATORS = 20;
+
+/**
+ * Persist the evidence AI-generated records need for promotion, so it
+ * survives restarts: who filled it, and whether the fill was verified.
+ * context.verified must be true only when the post-fill check confirmed the
+ * value landed (ExecutionObservation postcondition_met === true).
+ */
+function recordPromotionEvidence(stats: any, context: any = {}) {
+  if (context.userId) {
+    const operators = Array.isArray(stats.operators) ? stats.operators.map(String) : [];
+    const id = String(context.userId);
+    if (!operators.includes(id)) operators.push(id);
+    stats.operators = operators.slice(-MAX_TRACKED_OPERATORS);
+  }
+  if (context.verified === true) {
+    stats.verified_executions = (stats.verified_executions || 0) + 1;
+  }
+}
+
 /**
  * Record a successful fill execution (no correction was made).
  * Called when a fill session completes without operator intervention.
@@ -605,12 +626,14 @@ export async function recordSuccessfulExecution(recordId: any, context: any) {
   payload.execution_stats.successful_executions += 1;
   payload.execution_stats.total_executions += 1;
   payload.execution_stats.last_executed_at = new Date().toISOString();
+  recordPromotionEvidence(payload.execution_stats, context);
 
   // Check for promotion via confidence-manager
   const promotionDecision = getPromotionDecision(recordId, {
     currentStatus: record.status,
     lifecycle: lifecycle.type,
     executionStats: payload.execution_stats,
+    correctionHistory: payload.correction_history,
     confidence: record.confidence,
     tags: record.tags,
   });

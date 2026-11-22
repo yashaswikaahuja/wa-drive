@@ -60,6 +60,7 @@ jobs:
           pnpm --filter @cybercontrol/svc-knowledge test
           pnpm --filter @cybercontrol/svc-ai-mapper test
           pnpm --filter @cybercontrol/svc-session test
+          pnpm --filter @cybercontrol/svc-learning test
       - name: Extension-service tests
         run: pnpm --filter cybercontrol-extension-service test
       - name: Extension-service typecheck

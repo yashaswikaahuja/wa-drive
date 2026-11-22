@@ -113,6 +113,8 @@ async function recordLearning(session: any, observation: any, context: any) {
         userId: context.userId,
         stepId: progress.step_id,
         nodeId: progress.node_id,
+        // Only reached when postcondition_met === true: the post-fill check passed.
+        verified: true,
       }).then((outcome: any) => rememberIfPromoted(outcome, progress.knowledge_record_id, context.workspaceId)));
     } else if (result.status === 'failed') {
       updates.push(recordFailedExecution(progress.knowledge_record_id, {

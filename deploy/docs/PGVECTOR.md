@@ -92,8 +92,11 @@ All commands on the AWS host in `/opt/cybercontrol-docker`.
 
 1. An unknown field goes to the mapper AI. The result is stored as a `draft` knowledge record.
 2. Each fill reports per-step results. Steps now carry the record id (server-side only),
-   so successful fills count toward promotion. After at least 3 successful fills (and the
-   learning engine's other checks) the record is promoted to `active`.
+   so verified fills (postcondition met) count toward promotion, together with the operator
+   who ran them. The evidence is saved on the record, so restarts don't lose it. An AI draft
+   becomes `active` after at least 3 successful verified fills, a success ratio of 0.7 or
+   more, no corrections, and fills by at least 2 different operators. A workspace with one
+   operator never auto-promotes AI drafts (existing svc-learning policy).
 3. On promotion the mapping is copied into `mapping_memory` with an embedding.
 4. Next time, the same field (exact signature) or a similar one (vector similarity above
    the threshold, with a clear gap to the runner-up) is answered from memory without the AI.

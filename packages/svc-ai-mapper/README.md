@@ -13,4 +13,16 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Maps form fields the planner could not map to profile keys. Server only; the extension never calls an AI.
+
+`mapUnknownFields(request)`:
+
+1. **Semantic memory first** (`src/semantic-recall.ts`, #367), when `SEMANTIC_MEMORY_ENABLED=1`. Eligible fields are looked up with `resolveFieldMappings` from svc-knowledge. An exact signature hit becomes an `auto_accept` candidate. A similar (vector) hit becomes `needs_confirmation`, unless `SEMANTIC_AUTO_ACCEPT=1`. Hits carry `knowledgeRecordId: semantic:<uuid>`.
+2. **AI for the rest** (`mapUnknownFieldsWithAI`): classify, rate-limit (10 per minute per portal, or per workspace when there is no portal; 60 globally), prompt, evaluate confidence, and store each result as a `draft` knowledge record with `field_context` (label, section, input type, options). Promotion later uses that context, so the memory signature matches future lookups.
+
+Rules:
+
+- Any memory failure (no pgvector, embedding API down) sends every field to the AI. The AI path must keep working with memory off.
+- AI results are always `draft`. Promotion happens in svc-learning after verified fills, never here.
+- `resolveFieldType` and `optionLabels` (`src/field-type.ts`) are shared by both steps; keep them in sync with what the AI step stores.
+- Tests: `pnpm test` (`test/semantic-recall.test.mjs`, no database needed).
