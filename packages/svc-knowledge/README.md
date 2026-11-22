@@ -26,6 +26,7 @@ Server-side knowledge storage. It owns:
 
 Rules:
 
+- `knowledgeStore.update(id, changes)` supersedes the record and writes a new version with a new id. The status stays the same unless `changes.status` is given. (It used to default to `active`, which turned any draft update into an unchecked promotion.)
 - PostgreSQL rows are the source of truth. Embeddings are a rebuildable index, versioned by model and source text.
 - Every semantic read and write is scoped to one workspace. Never query across workspaces.
 - Never embed identity data. `fieldSourceText` and `addressSourceText` reject Aadhaar, PAN and phone patterns.

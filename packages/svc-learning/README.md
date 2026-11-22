@@ -22,6 +22,7 @@ Promotion of a draft to `active` needs at least 3 successful fills and a success
 
 Rules:
 
+- Plan steps keep the record id they were planned with, but every update writes a new version. `recordSuccessfulExecution` and `recordFailedExecution` follow the lineage to the current version, and a promotion returns the new version as `outcome.record`.
 - `verified: true` only when the post-fill check confirmed the value (`postcondition_met === true`).
 - Any critical-field correction blocks promotion permanently.
 - Tests: `pnpm test`. The integration test (AI draft, verified fills by 2 operators, then promotion and copy into semantic memory) needs `SEMANTIC_TEST_DATABASE_URL`.

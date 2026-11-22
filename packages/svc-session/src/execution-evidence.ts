@@ -17,7 +17,8 @@ import { getSession } from './fill-session.js';
 async function rememberIfPromoted(outcome: any, recordId: string, workspaceId: string) {
   if (!outcome?.promoted) return outcome;
   try {
-    const record = await knowledgeStore.getById(recordId);
+    // The promotion wrote a new version; the step's id now points at a superseded one.
+    const record = outcome.record || await knowledgeStore.getById(recordId);
     await rememberPromotedMapping(record, workspaceId);
   } catch (error) {
     console.warn('[execution-evidence] semantic memory save failed:', (error as Error).message);

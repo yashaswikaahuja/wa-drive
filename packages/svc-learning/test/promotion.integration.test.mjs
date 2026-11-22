@@ -52,27 +52,39 @@ const draft = await kn.knowledgeStore.create({
   },
 });
 
+// Plan steps keep the original draft id, so every call below uses that stale id.
+// Each update writes a new version; feedback must follow the lineage.
 const fill = (userId) => recordSuccessfulExecution(draft.id, {
   sessionId: `s-${randomUUID()}`, workspaceId, userId, verified: true,
 });
+const current = async () => {
+  const versions = await kn.knowledgeStore.getByLineage(draft.lineage_id);
+  const live = versions.filter((v) => v.status !== 'superseded');
+  assert.equal(live.length, 1, `lineage forked: ${versions.map((v) => v.status).join(',')}`);
+  return live[0];
+};
 
-// Same operator three times: verified, but only one operator.
+// Same operator three times: verified, but only one operator. A stats-only
+// update must keep the draft a draft (it used to default to 'active').
+assert.equal((await fill('op-a')).promoted, false);
+assert.equal((await current()).status, 'draft');
 assert.equal((await fill('op-a')).promoted, false);
 assert.equal((await fill('op-a')).promoted, false);
-assert.equal((await fill('op-a')).promoted, false);
-let stored = await kn.knowledgeStore.getById(draft.id);
+let stored = await current();
 assert.equal(stored.status, 'draft');
+assert.equal(stored.payload.execution_stats.successful_executions, 3);
 assert.deepEqual(stored.payload.execution_stats.operators, ['op-a']);
 assert.equal(stored.payload.execution_stats.verified_executions, 3);
 
 // A second operator supplies cross-operator evidence: promoted.
 const outcome = await fill('op-b');
 assert.equal(outcome.promoted, true, JSON.stringify(outcome));
-stored = await kn.knowledgeStore.getById(draft.id);
+stored = await current();
 assert.equal(stored.status, 'active');
+assert.equal(outcome.record.id, stored.id, 'outcome carries the promoted version');
 
 // What execution-evidence does on promotion: copy into semantic memory.
-const memId = await kn.rememberPromotedMapping(stored, workspaceId, { enabled: true, embedder, autoAcceptSemantic: false });
+const memId = await kn.rememberPromotedMapping(outcome.record, workspaceId, { enabled: true, embedder, autoAcceptSemantic: false });
 assert.ok(memId);
 const [hit] = await kn.resolveFieldMappings([{
   workspaceId, label: "Father's Name", sectionLabel: 'Family details', inputType: 'text',
