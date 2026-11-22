@@ -7,6 +7,7 @@
 #   TS_TAILNET_SUFFIX=taild72c71.ts.net
 #   EXTRA_TCP_CHECKS=host:port,host:port   optional extra probes
 #   SKIP_CONTAINER_PROBES=0
+#   REQUIRE_RESOLVER_CONTRACT=1   0 = report the resolver contract, do not fail on it and do not touch the host
 set -euo pipefail
 
 TS_TAILNET_SUFFIX="${TS_TAILNET_SUFFIX:-taild72c71.ts.net}"
@@ -20,8 +21,12 @@ info() { echo "INFO $*"; }
 
 info "host=$HOST"
 
+REQUIRE_RESOLVER_CONTRACT="${REQUIRE_RESOLVER_CONTRACT:-1}"
+# Hosts outside the contract (the AWS host) are only reported on.
+contract() { if [ "$REQUIRE_RESOLVER_CONTRACT" = "0" ]; then info "contract: $*"; else bad "$*"; fi; }
+
 # Re-assert stub before probing (Tailscale may rewrite resolv.conf asynchronously).
-if [ -x /usr/local/sbin/cc-ensure-resolved-stub.sh ]; then
+if [ "$REQUIRE_RESOLVER_CONTRACT" != "0" ] && [ -x /usr/local/sbin/cc-ensure-resolved-stub.sh ]; then
   /usr/local/sbin/cc-ensure-resolved-stub.sh >/dev/null 2>&1 || true
 fi
 
@@ -29,13 +34,13 @@ fi
 if [ -L /etc/resolv.conf ] && readlink -f /etc/resolv.conf 2>/dev/null | grep -q 'stub-resolv.conf'; then
   ok "resolv.conf -> systemd-resolved stub"
 else
-  bad "resolv.conf is not systemd-resolved stub ($(ls -l /etc/resolv.conf 2>/dev/null || echo missing))"
+  contract "resolv.conf is not systemd-resolved stub ($(ls -l /etc/resolv.conf 2>/dev/null || echo missing))"
 fi
 
 if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled cc-ensure-resolved-stub.service >/dev/null 2>&1; then
   ok "cc-ensure-resolved-stub.service enabled"
 else
-  bad "cc-ensure-resolved-stub.service not enabled"
+  contract "cc-ensure-resolved-stub.service not enabled"
 fi
 
 # --- 2) Discover whether this host needs private DB ---
