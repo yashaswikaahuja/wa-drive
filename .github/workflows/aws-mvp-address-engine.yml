@@ -62,7 +62,7 @@ jobs:
       - name: Build backend-address
         run: |
           pnpm install --frozen-lockfile --filter "@cybercontrol/backend-address..."
-          pnpm --filter @cybercontrol/backend-address build
+          pnpm --filter "@cybercontrol/backend-address..." build
 
       - name: SSH key
         env:
