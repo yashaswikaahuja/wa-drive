@@ -1,17 +1,22 @@
 # Address engine rollout
 
 Backend package: `packages/backend-address`. It runs inside the Aadhaar document extraction
-(backend-documents): QR first, then the engine on the extracted fields. Also exposed as
+(backend-documents): the Aadhaar QR is read before the AI and, when usable, supplies the
+address (the AI then reads only name, date of birth, gender and number); otherwise the engine
+cleans the AI-read address. Villages are confirmed against LGD (similarity 0.8 or more); the
+police station is never guessed. Also exposed as
 `POST /api/address/resolve` (operator JWT)
 and `/owner/address/facts` (owner panel, tailnet + owner key).
 
 ## 0. Production (AWS host)
 
 Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
-`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migration 021, loads both
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 and 022 (022 adds village hamlets and links Charwara to Bikaipur), loads both
 datasets below through an SSH tunnel to the postgres container, and prints row counts. Re-run
 it monthly with `migrate` off to refresh the data. Then deploy the backend (Deploy (manual),
 target `backend`). The UIDAI keys ship inside the backend image, so no env change is needed.
+
+Migration 022 alone (no data reload): run the workflow with `migrate` on and both imports off.
 
 The sections below describe the same steps by hand.
 

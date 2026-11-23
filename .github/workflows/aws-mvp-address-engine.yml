@@ -1,6 +1,6 @@
 name: AWS MVP address engine data
 
-# One-off and monthly: back up Postgres, apply migration 021 (address engine tables), and load
+# One-off and monthly: back up Postgres, apply migrations 021 and 022 (address engine tables, village hamlets), and load
 # the India Post pincode directory and the LGD village lists. See deploy/docs/ADDRESS-ENGINE.md.
 # Imports upsert, so re-running is the monthly refresh. Postgres is reached through an SSH
 # tunnel to the postgres container; it is never exposed on the host.
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       migrate:
-        description: "Back up the database and apply migration 021"
+        description: "Back up the database and apply migrations 021 and 022"
         type: boolean
         default: true
       import_pincodes:
@@ -91,13 +91,16 @@ jobs:
           ls -lh "$f"
           REMOTE
 
-      - name: Apply migration 021
+      - name: Apply migrations 021 and 022
         if: ${{ inputs.migrate }}
         run: |
           set -euo pipefail
-          $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""' \
-            < apps/backend/migrations/021_address_engine.sql
-          echo "migration 021 applied"
+          # Both are idempotent (IF NOT EXISTS, ON CONFLICT DO NOTHING).
+          for m in 021_address_engine 022_address_village_aliases; do
+            $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""' \
+              < "apps/backend/migrations/$m.sql"
+            echo "migration $m applied"
+          done
 
       - name: Open a tunnel to Postgres
         if: ${{ inputs.import_pincodes || inputs.import_villages }}
@@ -164,9 +167,9 @@ jobs:
             import pg from "pg";
             const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
             await c.connect();
-            for (const t of ["geo_post_offices", "geo_villages", "geo_districts", "address_facts"]) {
+            for (const t of ["geo_post_offices", "geo_villages", "geo_districts", "geo_village_aliases", "address_facts"]) {
               const { rows } = await c.query(`SELECT count(*)::int AS n FROM ${t}`);
-              console.log(t.padEnd(18), rows[0].n);
+              console.log(t.padEnd(20), rows[0].n);
             }
             await c.end();'
 

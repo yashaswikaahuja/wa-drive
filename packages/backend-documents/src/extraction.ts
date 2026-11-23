@@ -1,5 +1,5 @@
 import { pool } from '@cybercontrol/backend-core';
-import { enrichAadhaarSuggestion } from '@cybercontrol/backend-address';
+import { enrichAadhaarSuggestion, scanAadhaarQr, type QrScan } from '@cybercontrol/backend-address';
 import {
   DOC_TYPES,
   DOC_TYPE_LABELS,
@@ -410,40 +410,60 @@ export async function ensureExtractRule(
 }
 
 /** Bump when the QR/address step changes enough that old Aadhaar results should be redone. */
-export const QR_STEP_VERSION = 'v1';
+export const QR_STEP_VERSION = 'v2';
 
 /**
- * Saved Aadhaar results from before the QR/address step existed. The Extract button re-runs
- * these once instead of returning the old cache.
+ * Saved Aadhaar results from an older QR/address step (v1 guessed the police station and
+ * accepted villages LGD had not confirmed). The Extract button re-runs these once instead of
+ * returning the old cache.
  */
 export function needsQrStepRerun(cached: any): boolean {
   const dt = cached?.document_type;
   if (!dt || typeof dt !== 'object') return false;
   if (normalizeDocTypeKey(String(dt.value || '')) !== 'aadhaar') return false;
-  return !dt.qrStep;
+  return dt.qrStep !== QR_STEP_VERSION && dt.qrStep !== 'unavailable';
+}
+
+/**
+ * Address keys an Aadhaar QR answers (with the address engine filling block and the learned
+ * police station). When the QR is usable the AI is not asked for these.
+ */
+export const QR_ADDRESS_KEYS = new Set([
+  'address', 'village', 'post_office', 'police_station', 'block', 'sub_district', 'district', 'state', 'pincode',
+]);
+
+/** Fields the AI still reads from the card image, given whether the QR address is usable. */
+export function aiFieldsFor(fields: string[], qrUsable: boolean): string[] {
+  return qrUsable ? fields.filter((k) => !QR_ADDRESS_KEYS.has(k)) : fields;
+}
+
+const isPdfBuffer = (b: Buffer) => b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46;
+
+/** Images for the QR search. The Secure QR needs more pixels than the vision model does. */
+async function qrImages(aadhaar: boolean, buffer: Buffer, base64s: string[]): Promise<Buffer[]> {
+  // Aadhaar PDFs are re-rendered at 300 dpi; other documents reuse the vision pages.
+  return isPdfBuffer(buffer) && aadhaar ? pdfToImages(buffer, 300) : base64s.map((b) => Buffer.from(b, 'base64'));
 }
 
 /**
  * QR step, run on every document (except photos and signatures).
  *
- * Aadhaar documents: find and read the Secure QR (signed UIDAI data beats OCR), then let the
- * address engine fix spellings and fill block, sub-district, district and police station.
- * Falls back to the AI-read fields when no QR can be read.
+ * Aadhaar documents: the Secure QR was already searched before the AI call (see
+ * extractFieldsForType). Its address is written here and the address engine confirms the
+ * village against LGD and fills block, sub-district and a learned police station. With no
+ * usable QR the engine cleans the AI-read address instead.
  * Other documents: a quick QR search; if the page carries an Aadhaar QR (forms, printouts,
  * combined scans), its address is added the same way. Otherwise nothing changes.
  * Never fails the extraction.
  */
-async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId: string, suggested: any): Promise<void> {
+async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId: string, suggested: any, scan?: QrScan | null): Promise<void> {
   const aadhaar = type === 'aadhaar';
   try {
-    const isPdf = buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46;
-    // The Secure QR needs more pixels than the vision model does; re-render PDFs at 300 dpi.
-    // Other documents use the pages already rendered for the vision model (no second render).
-    const images = isPdf && aadhaar ? await pdfToImages(buffer, 300) : base64s.map((b) => Buffer.from(b, 'base64'));
+    const images = scan ? [] : await qrImages(aadhaar, buffer, base64s);
     const t0 = Date.now();
     const { qr, changed } = await enrichAadhaarSuggestion(
       pool, images, suggested, { documentId: fileId, documentType: type }, undefined,
-      aadhaar ? {} : { requireQr: true, quick: true },
+      aadhaar ? { ...(scan ? { scan } : {}) } : { requireQr: true, quick: true },
     );
     if (aadhaar || qr.status !== 'absent') {
       console.log(`[Extract] ${fileId} ${type} qr=${qr.status}${qr.signature ? `/${qr.signature}` : ''}${qr.reason ? ` (${qr.reason})` : ''} address fields=${changed.length} ${Date.now() - t0}ms`);
@@ -460,8 +480,20 @@ async function addQrData(type: string, buffer: Buffer, base64s: string[], fileId
     // Address tables not migrated yet: mark it so the Extract button does not re-run the AI each time.
     if (e?.code === '42P01' && suggested.document_type) suggested.document_type.qrStep = 'unavailable';
     console.warn(`[Extract] ${fileId} QR/address step skipped:`, e?.code || e?.message);
+    // The AI was not asked for the address because the QR had it: write the QR address
+    // without the reference data (every place value then needs review) rather than none.
+    if (scan?.qr.status === 'used') {
+      try {
+        await enrichAadhaarSuggestion(NO_REFERENCE_DB, [], suggested, { documentId: fileId, documentType: type }, undefined, { scan });
+      } catch (e2: any) {
+        console.warn(`[Extract] ${fileId} QR address not written:`, e2?.message);
+      }
+    }
   }
 }
+
+/** Stand-in when the address tables cannot be read: no reference rows, no learned facts. */
+const NO_REFERENCE_DB = { query: async () => ({ rows: [] as any[] }) };
 /** Phase 2 — extract ONLY the configured fields for a known type. */
 export async function extractFieldsForType(
   buffer: Buffer,
@@ -496,13 +528,38 @@ export async function extractFieldsForType(
   }
 
   const base64s = await bufferToVisionBase64s(buffer, fileId);
-  let parsed: any = {};
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await callVision(base64s, buildTypedExtractPrompt(type, fields), 1800);
-    parsed = parseJsonObject(text);
-    if (Object.values(parsed).some((v) => v && String(v).trim())) break;
-    if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
+
+  // Aadhaar: read the QR before the AI. A usable QR answers the address, so the AI is asked
+  // only for the rest (name, dob, gender, number). Blurred, missing or badly signed QR: the
+  // AI reads everything as before and the engine cleans its address.
+  let scan: QrScan | null = null;
+  if (type === 'aadhaar') {
+    try {
+      scan = await scanAadhaarQr(await qrImages(true, buffer, base64s));
+    } catch (e: any) {
+      console.warn(`[Extract] ${fileId} QR pre-scan failed:`, e?.message);
+    }
   }
+  const qrUsable = scan?.qr.status === 'used';
+  const aiFields = aiFieldsFor(fields, qrUsable);
+  if (qrUsable) console.log(`[Extract] ${fileId} aadhaar address from QR; AI reads ${aiFields.length}/${fields.length} fields`);
+
+  let parsed: any = {};
+  try {
+    for (let attempt = 0; aiFields.length && attempt < 2; attempt++) {
+      const text = await callVision(base64s, buildTypedExtractPrompt(type, aiFields), 1800);
+      parsed = parseJsonObject(text);
+      if (Object.values(parsed).some((v) => v && String(v).trim())) break;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 800));
+    }
+  } catch (e: any) {
+    // With a usable QR the address is still good; return it instead of failing.
+    if (!qrUsable) throw e;
+    console.warn(`[Extract] ${fileId} AI read failed, keeping the QR address:`, e?.message);
+    parsed = {};
+  }
+  // The QR address wins: drop any address keys the model returned anyway.
+  if (qrUsable) for (const k of QR_ADDRESS_KEYS) delete parsed[k];
   parsed.document_type = type;
   parsed = normalizeKeys(parsed, type);
 
@@ -537,7 +594,7 @@ export async function extractFieldsForType(
     const { confidence, needsReview } = validateField(k, String(v));
     suggested[k] = { value: v, source: 'document', documentType: type, documentId: fileId, confidence, needsReview };
   }
-  await addQrData(type, buffer, base64s, fileId, suggested);
+  await addQrData(type, buffer, base64s, fileId, suggested, scan);
   return { suggested, raw: parsed };
 }
 

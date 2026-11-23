@@ -1,10 +1,13 @@
 /**
  * Address step of the Aadhaar extraction (called by backend-documents).
  *
- *   1. Look for the Secure QR in the page images and decode it offline.
- *   2. Run the address engine on the QR address, or on the AI-read fields when there is no
- *      usable QR, and write the result back into the extraction suggestions.
+ *   1. scanAadhaarQr: find the Secure QR in the page images and check it offline. The caller
+ *      runs this before the AI, so a usable QR means the AI is not asked for the address.
+ *   2. enrichAadhaarSuggestion: run the address engine on the QR address, or on the AI-read
+ *      fields when there is no usable QR, and write the result into the suggestions.
  *
+ * Only the address comes from the QR. Name, date of birth, gender and the Aadhaar number
+ * stay with the AI reading of the card.
  * Every written field keeps `source: 'document'` (so the profile still treats it as coming
  * from this document) and adds `addressSource` (aadhaar_qr, reference, learned) so the
  * learning layer never counts the engine's own output as new evidence.
@@ -13,7 +16,7 @@
 import type { KeyObject } from 'node:crypto';
 import { looksLikeAadhaarQr } from './qr-image.js';
 import { locateAndReadQr } from './qr-locate.js';
-import { resolveAddress, type AddressField, type AddressInput, type Db, type QrOutcome, type ResolvedField } from './resolver.js';
+import { checkAadhaarQr, resolveAddress, type AddressField, type AddressInput, type Db, type Place, type QrOutcome, type ResolvedField } from './resolver.js';
 
 const SUGGESTION_KEYS: Record<AddressField, string> = {
   address: 'address', village: 'village', post_office: 'post_office', police_station: 'police_station',
@@ -24,6 +27,8 @@ export interface EnrichOutcome {
   qr: QrOutcome;
   /** Suggestion keys the engine filled or replaced. */
   changed: string[];
+  /** What the village part turned out to be (LGD village, colony/society, or unconfirmed). */
+  place: Place | null;
 }
 
 function suggestionValue(s: any): string {
@@ -50,20 +55,43 @@ function fullQrAddress(fields: Partial<Record<AddressField, ResolvedField>>): st
   return [...pieces, tail].filter(Boolean).join(', ');
 }
 
-/** Find Aadhaar QR texts across page images; stops at the first page that has one. */
-export async function findAadhaarQrs(images: Buffer[], opts: { quick?: boolean } = {}): Promise<{ texts: string[]; seenUnreadable: boolean; method: string }> {
+export interface QrScan {
+  /** Aadhaar QR texts found, usable ones first. */
+  texts: string[];
+  /** Best outcome: used when one decodes with a good or no signature. */
+  qr: QrOutcome;
+  method: string;
+}
+
+/**
+ * Find the Aadhaar QR in the page images and check it offline, before any AI call.
+ * Keeps searching later pages while the QRs found so far are unreadable or badly signed.
+ */
+export async function scanAadhaarQr(images: Buffer[], keys?: KeyObject[], opts: { quick?: boolean } = {}): Promise<QrScan> {
+  const texts: string[] = [];
   let seenUnreadable = false;
+  let firstMiss: QrOutcome | null = null;
+  let method = 'none';
   for (const image of images) {
+    let found: string[] = [];
     try {
       const r = await locateAndReadQr(image, looksLikeAadhaarQr, opts);
-      const texts = r.texts.filter(looksLikeAadhaarQr);
-      if (texts.length) return { texts, seenUnreadable: false, method: r.method };
+      found = r.texts.filter(looksLikeAadhaarQr);
       seenUnreadable ||= r.detectedButUnreadable;
+      if (found.length) method = r.method;
     } catch {
-      // unreadable image: try the next page
+      continue; // unreadable image: try the next page
+    }
+    for (const text of found) {
+      if (texts.includes(text)) continue;
+      const outcome = checkAadhaarQr(text, keys);
+      if (outcome.status === 'used') return { texts: [text, ...texts], qr: outcome, method };
+      texts.push(text);
+      firstMiss ??= outcome;
     }
   }
-  return { texts: [], seenUnreadable, method: 'none' };
+  const qr = firstMiss ?? (seenUnreadable ? { status: 'failed' as const, reason: 'qr_unreadable' } : { status: 'absent' as const });
+  return { texts, qr, method: texts.length ? method : 'none' };
 }
 
 export async function enrichAadhaarSuggestion(
@@ -77,15 +105,13 @@ export async function enrichAadhaarSuggestion(
     requireQr?: boolean;
     /** Skip the slow tile search (used for non-Aadhaar documents). */
     quick?: boolean;
-    /** QR texts already found by the caller. */
-    qrTexts?: string[];
+    /** Result of scanAadhaarQr already run by the caller (no second search). */
+    scan?: QrScan;
   } = {},
 ): Promise<EnrichOutcome> {
-  const found = opts.qrTexts
-    ? { texts: opts.qrTexts.filter(looksLikeAadhaarQr), seenUnreadable: false }
-    : await findAadhaarQrs(images, { quick: opts.quick });
-  const qrTexts = found.texts;
-  if (opts.requireQr && !qrTexts.length) return { qr: { status: 'absent' }, changed: [] };
+  const scan = opts.scan ?? await scanAadhaarQr(images, keys, { quick: opts.quick });
+  const qrTexts = scan.texts;
+  if (opts.requireQr && !qrTexts.length) return { qr: { status: 'absent' }, changed: [], place: null };
 
   const input = inputFromSuggestions(suggested);
   let result = null as Awaited<ReturnType<typeof resolveAddress>> | null;
@@ -95,10 +121,10 @@ export async function enrichAadhaarSuggestion(
     if (r.qr.status === 'used') { result = r; break; }
     result = result ?? r;
   }
-  if (opts.requireQr && result?.qr.status !== 'used') return { qr: result?.qr ?? { status: 'absent' }, changed: [] };
+  if (opts.requireQr && result?.qr.status !== 'used') return { qr: result?.qr ?? { status: 'absent' }, changed: [], place: null };
   if (!result || result.qr.status !== 'used') {
-    const missed: QrOutcome = result?.qr ?? (found.seenUnreadable ? { status: 'failed', reason: 'qr_unreadable' } : { status: 'absent' });
-    if (!Object.keys(input).length) return { qr: missed, changed: [] };
+    const missed: QrOutcome = result?.qr ?? scan.qr;
+    if (!Object.keys(input).length) return { qr: missed, changed: [], place: null };
     const fallback = await resolveAddress(db, { input }, keys);
     fallback.qr = missed;
     result = fallback;
@@ -143,5 +169,9 @@ export async function enrichAadhaarSuggestion(
       changed.push('address');
     }
   }
-  return { qr: result.qr, changed };
+  if (result.place && suggested.village && typeof suggested.village === 'object') {
+    suggested.village.placeKind = result.place.kind;
+    if (result.place.village) suggested.village.lgdVillage = result.place.village;
+  }
+  return { qr: result.qr, changed, place: result.place };
 }

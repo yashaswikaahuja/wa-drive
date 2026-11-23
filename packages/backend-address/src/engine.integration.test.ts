@@ -13,6 +13,7 @@ import { fixtureSigner, fixtureStranger, securePayload, v2Text } from './qr-fixt
 const url = process.env.ADDRESS_TEST_DATABASE_URL;
 const skip = url ? false : 'ADDRESS_TEST_DATABASE_URL not set';
 const migration = fileURLToPath(new URL('../../../apps/backend/migrations/021_address_engine.sql', import.meta.url));
+const aliasMigration = fileURLToPath(new URL('../../../apps/backend/migrations/022_address_village_aliases.sql', import.meta.url));
 
 let db: pg.Pool;
 const WS_A = '00000000-0000-4000-8000-00000000000a';
@@ -22,7 +23,7 @@ const keys = [fixtureSigner.publicKey];
 before(async () => {
   if (skip) return;
   db = new pg.Pool({ connectionString: url, max: 2 });
-  await db.query('DROP TABLE IF EXISTS address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices CASCADE');
+  await db.query('DROP TABLE IF EXISTS geo_village_aliases, address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices CASCADE');
   await db.query(readFileSync(migration, 'utf8'));
   // Keys written the way the import scripts write them.
   const { placeKey, postOfficeKey } = await import('./normalize.js');
@@ -48,6 +49,29 @@ before(async () => {
     `INSERT INTO geo_districts VALUES (209, 'Purnia', $1, 10, 'Bihar', $2)`,
     [placeKey('Purnia'), placeKey('Bihar')],
   );
+  // Gaya: the Atri case (village in "location", post-office town in "vtc").
+  await db.query(`INSERT INTO geo_districts VALUES (204, 'Gaya', $1, 10, 'Bihar', $2)`, [placeKey('Gaya'), placeKey('Bihar')]);
+  await db.query(
+    `INSERT INTO geo_post_offices (office_name, office_key, pincode, district_name, district_key, state_name, state_key)
+     VALUES ('Atri S.O', $1, '805101', 'Gaya', $2, 'Bihar', $3)`,
+    [postOfficeKey('Atri S.O'), placeKey('Gaya'), placeKey('Bihar')],
+  );
+  for (const [code, name] of [[3002, 'Atri'], [3003, 'Kharanti']] as const) {
+    await db.query(
+      `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+         district_code, district_name, district_key, state_code, state_name, state_key)
+       VALUES ($1, $2, $3, 'Atri', 'Atri', 204, 'Gaya', $4, 10, 'Bihar', $5)`,
+      [code, name, placeKey(name), placeKey('Gaya'), placeKey('Bihar')],
+    );
+  }
+  // Bikaipur (Muhra, Gaya) as in LGD; migration 022 links its hamlet Charwara to it.
+  await db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES (255133, 'Bikaipur', $1, 'Muhra', 'Mohra', 204, 'Gaya', $2, 10, 'Bihar', $3)`,
+    [placeKey('Bikaipur'), placeKey('Gaya'), placeKey('Bihar')],
+  );
+  await db.query(readFileSync(aliasMigration, 'utf8'));
 });
 
 after(async () => { await db?.end(); });
@@ -79,9 +103,82 @@ test('a QR whose vtc is the post-office town takes the village from the location
   assert.equal(r.fields.village?.value, 'Belauri');
   assert.equal(r.fields.address, undefined, 'the location is not repeated in the address line');
   assert.equal(r.village?.code, 1003);
-  assert.equal(r.fields.police_station?.value, 'Purnia East', 'block town offered as the thana');
-  assert.equal(r.fields.police_station?.source, 'reference');
-  assert.equal(r.fields.police_station?.needsReview, true);
+  assert.deepEqual(r.place, { kind: 'village', name: 'Belauri', confirmedBy: 'lgd' });
+  assert.equal(r.fields.police_station, undefined, 'no police station is guessed');
+});
+
+test('Atri-style QR: lower-case location is the LGD village, the vtc stays the post-office town', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    location: 'kharanti', vtc: 'Atri', post_office: 'Atri', sub_district: 'Atri',
+    district: 'Gaya', state: 'Bihar', pincode: '805101',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'Kharanti', 'official LGD spelling');
+  assert.equal(r.fields.village?.source, 'aadhaar_qr');
+  assert.equal(r.fields.village?.needsReview, false);
+  assert.equal(r.fields.post_office?.value, 'Atri');
+  assert.equal(r.fields.block?.value, 'Atri');
+  assert.equal(r.village?.code, 3003);
+  assert.equal(r.place?.kind, 'village');
+  assert.equal(r.fields.police_station, undefined);
+});
+
+test('a hamlet LGD does not list stays the village, for review, when vtc is only the PO town', { skip }, async () => {
+  // Real Atri cards: "charwara" is not an LGD village and Atri is the PO and sub-district.
+  const qr = securePayload(v2Text({
+    location: 'harpur', vtc: 'Atri', post_office: 'Atri', sub_district: 'Atri',
+    district: 'Gaya', state: 'Bihar', pincode: '805101',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'harpur', 'not replaced by the PO town');
+  assert.equal(r.fields.village?.needsReview, true);
+  assert.deepEqual(r.fields.village?.alternatives, ['Atri']);
+  assert.deepEqual(r.place, { kind: 'unconfirmed', name: 'harpur', confirmedBy: null });
+  assert.equal(r.fields.address, undefined, 'the location is not repeated in the address line');
+  assert.equal(r.village, null);
+});
+
+test('a colony or society is not taken as the village; it stays in the address line', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    house: 'Flat 3', location: 'Shanti Vihar Society', vtc: 'Purnia City', post_office: 'Kasba',
+    district: 'Purnia', state: 'Bihar', pincode: '854301',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.deepEqual(r.place, { kind: 'locality', name: 'Shanti Vihar Society', confirmedBy: null });
+  assert.equal(r.fields.address?.value, 'Flat 3, Shanti Vihar Society');
+  assert.equal(r.fields.village?.value, 'Purnia City', 'QR town kept, not replaced by a village');
+  assert.equal(r.fields.village?.needsReview, true);
+  assert.equal(r.village, null, 'no learned facts tied to an unconfirmed place');
+});
+
+test('a QR village LGD does not know is kept but marked for review; near names are only offered', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    vtc: 'Belaur', post_office: 'Belauri', district: 'Purnia', state: 'Bihar', pincode: '854302',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'Belaur');
+  assert.equal(r.fields.village?.needsReview, true);
+  assert.ok(r.fields.village!.confidence <= 0.7);
+  assert.equal(r.place?.kind, 'unconfirmed');
+  assert.equal(r.village, null);
+});
+
+test('a district with no LGD villages leaves the QR village unconfirmed', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    location: 'Kothi', vtc: 'Kothi', post_office: 'Kothi', district: 'Nowhere', state: 'Bihar', pincode: '999999',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'Kothi');
+  assert.equal(r.fields.village?.needsReview, true);
+  assert.equal(r.place?.kind, 'unconfirmed');
+});
+
+test('a typed village below the confirmation threshold is not replaced', { skip }, async () => {
+  const r = await resolveAddress(db, { input: { pincode: '854302', village: 'Belaur' } });
+  assert.equal(r.fields.village?.value, 'Belaur');
+  assert.equal(r.fields.village?.source, 'operator');
+  assert.equal(r.fields.village?.needsReview, true);
+  assert.equal(r.village, null);
 });
 
 test('a QR with a bad signature is ignored and the engine takes over', { skip }, async () => {
@@ -295,4 +392,42 @@ test('a village matched in a district the pincode does not belong to needs revie
   assert.equal(r.fields.village?.needsReview, true, 'pincode is in Purnia, village found in Katihar');
   assert.equal(r.fields.block?.needsReview, true);
   assert.equal(r.village, null, 'no learned facts tied to an unsure village');
+});
+test('Charwara cards: the hamlet stays the village, confirmed through its LGD village Bikaipur', { skip }, async () => {
+  const qr = securePayload(v2Text({
+    location: 'charwara', vtc: 'Atri', post_office: 'Atri', sub_district: 'Atri',
+    district: 'Gaya', state: 'Bihar', pincode: '805101',
+  }));
+  const r = await resolveAddress(db, { qr }, keys);
+  assert.equal(r.fields.village?.value, 'Charwara');
+  assert.equal(r.fields.village?.needsReview, false);
+  assert.deepEqual(r.place, { kind: 'hamlet', name: 'Charwara', confirmedBy: 'lgd', village: 'Bikaipur' });
+  assert.equal(r.village?.code, 255133);
+  assert.equal(r.fields.block?.value, 'Mohra');
+  assert.equal(r.scopeKey, 'v:255133', 'learned facts are shared with Bikaipur');
+});
+
+test('a typed hamlet resolves the same way', { skip }, async () => {
+  const r = await resolveAddress(db, { input: { village: 'Charwara', district: 'Gaya', state: 'Bihar' } });
+  assert.equal(r.fields.village?.value, 'Charwara');
+  assert.equal(r.place?.kind, 'hamlet');
+  assert.equal(r.fields.sub_district?.value, 'Muhra');
+  assert.equal(r.fields.block?.value, 'Mohra');
+});
+
+test('village search: prefix first, hamlets included, narrowed by district', { skip }, async () => {
+  const { searchVillages } = await import('./village-search.js');
+  const bika = await searchVillages(db, 'bika', { district: 'Gaya' });
+  assert.equal(bika[0]?.name, 'Bikaipur');
+  assert.equal(bika[0]?.lgdVillage, null);
+  assert.equal(bika[0]?.subDistrict, 'Muhra');
+
+  const hamlet = await searchVillages(db, 'Charw', { district: 'Gaya', state: 'Bihar' });
+  assert.deepEqual(hamlet[0], {
+    code: 255133, name: 'Charwara', lgdVillage: 'Bikaipur', subDistrict: 'Muhra', block: 'Mohra', district: 'Gaya', state: 'Bihar',
+  });
+
+  assert.equal((await searchVillages(db, 'bika', { district: 'Purnia' })).length, 0, 'other district');
+  assert.ok((await searchVillages(db, 'Rampur')).length >= 2, 'no district: all of India');
+  assert.deepEqual(await searchVillages(db, 'b'), [], 'one letter is too short');
 });

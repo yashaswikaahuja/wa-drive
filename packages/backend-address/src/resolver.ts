@@ -53,10 +53,27 @@ export interface VillageMatch {
   state: string;
 }
 
+/**
+ * What the village part of the address turned out to be.
+ *   village      an LGD village in the resolved district (name is the LGD spelling)
+ *   hamlet       a hamlet or local name linked to an LGD village (geo_village_aliases);
+ *                name is the hamlet, village the LGD village it belongs to
+ *   locality     a colony, society, ward, tola or similar; it stays in the address line
+ *   unconfirmed  no LGD match (a town, a spelling LGD does not know, or no LGD data)
+ */
+export interface Place {
+  kind: 'village' | 'hamlet' | 'locality' | 'unconfirmed';
+  name: string;
+  confirmedBy: 'lgd' | null;
+  /** LGD village a hamlet belongs to. */
+  village?: string;
+}
+
 export interface ResolveResult {
   fields: Partial<Record<AddressField, ResolvedField>>;
   qr: QrOutcome;
   village: VillageMatch | null;
+  place: Place | null;
   /** Choices for the operator when no single value is safe to fill. */
   options: Partial<Record<AddressField, string[]>>;
   /** Key under which learned facts for this place are stored. */
@@ -122,13 +139,18 @@ function layerZero(qr: string | undefined, keys: KeyObject[] | undefined): { out
   }
 }
 
+/** Decode and check one QR text without touching the database. */
+export function checkAadhaarQr(qr: string, keys?: KeyObject[]): QrOutcome {
+  return layerZero(qr, keys).outcome;
+}
+
 function addAlternative(field: ResolvedField, value: string) {
   if (!value || placeKey(value) === placeKey(field.value)) return;
   field.alternatives = [...new Set([...(field.alternatives ?? []), value])];
 }
 
 interface Office { office_name: string; office_key: string; district_name: string; district_key: string; state_name: string; state_key: string }
-interface District { district_code: number; district_name: string; district_key: string; state_name: string; sim: number }
+export interface District { district_code: number; district_name: string; district_key: string; state_name: string; sim: number }
 
 /** Replace an operator value with the official spelling when the match is close. */
 function adopt(fields: ResolveResult['fields'], key: AddressField, official: string, sim: number) {
@@ -157,7 +179,7 @@ async function postOfficesFor(db: Db, pincode: string): Promise<Office[]> {
   return rows;
 }
 
-async function matchDistricts(db: Db, districtKey: string, stateKey: string | null): Promise<District[]> {
+export async function matchDistricts(db: Db, districtKey: string, stateKey: string | null): Promise<District[]> {
   const { rows } = await db.query(
     `SELECT district_code, district_name, district_key, state_name, similarity(district_key, $1) AS sim
        FROM geo_districts
@@ -231,12 +253,60 @@ async function layerReference(db: Db, out: ResolveResult): Promise<{ districtCod
   return { districtCodes, offices, pinConflict };
 }
 
-/** Village in LGD, and the sub-district and block that come with it. */
-async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[]) {
-  const f = out.fields;
-  if (!f.village || !districtCodes.length) return;
-  const key = placeKey(f.village.value);
-  if (!key) return;
+/** A village name counts as confirmed by LGD only at this similarity or above. */
+export const VILLAGE_CONFIRM_SIMILARITY = 0.8;
+
+/** Never a village name: house numbers, wards, colonies, societies, streets. */
+const NOT_A_VILLAGE = /\d|\b(ward|sector|colony|society|soc|apartments?|apt|flats?|residency|enclave|complex|heights|towers?|housing|cooperative|layout|phase|plot|house|lane|gali|road|rd|street|marg|near|opp|behind|chowk|market|bazaa?r)\b/i;
+/** Locality words that also occur in real village names; LGD decides. */
+const LOCALITY_WORD = /\b(tola|tole|mohalla|muhalla|nagar|vihar|puram|park|basti|para|pada|block|extension)\b/i;
+const looksLikeLocality = (name: string) => NOT_A_VILLAGE.test(name) || LOCALITY_WORD.test(name);
+
+export interface VillageRow {
+  village_code: number; village_name: string; subdistrict_name: string | null; block_name: string | null;
+  district_name: string; state_name: string; sim: number;
+  /** Set when the match is a hamlet or local name of this LGD village (geo_village_aliases). */
+  alias_name?: string | null;
+}
+
+const isMissingTable = (e: any) => e?.code === '42P01';
+
+/**
+ * Hamlets and local names that match `key`, as their LGD village. Empty when migration 022
+ * (geo_village_aliases) is not applied yet, so the resolver keeps working without it.
+ */
+export async function aliasRows(db: Db, key: string, where: string, params: unknown[], limit: number): Promise<VillageRow[]> {
+  try {
+    const { rows } = await db.query(
+      `SELECT v.village_code, v.village_name, v.subdistrict_name, v.block_name, v.district_name, v.state_name,
+              a.alias_name, similarity(a.alias_key, $1) AS sim
+         FROM geo_village_aliases a JOIN geo_villages v ON v.village_code = a.village_code
+        WHERE (a.alias_key % $1 OR a.alias_key LIKE $1 || '%') ${where}
+        ORDER BY sim DESC, a.alias_name
+        LIMIT ${limit}`,
+      [key, ...params],
+    );
+    return rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
+  } catch (e) {
+    if (isMissingTable(e)) return [];
+    throw e;
+  }
+}
+
+/** One row per LGD village, the better-matching name winning, best first. */
+export function mergeVillageRows(rows: VillageRow[], limit: number): VillageRow[] {
+  const best = new Map<number, VillageRow>();
+  for (const r of rows) {
+    const seen = best.get(r.village_code);
+    if (!seen || r.sim > seen.sim) best.set(r.village_code, r);
+  }
+  return [...best.values()].sort((a, b) => b.sim - a.sim || a.village_name.localeCompare(b.village_name)).slice(0, limit);
+}
+
+/** LGD villages (and their hamlets) in the district that look like `name`, narrowed by sub-district and block. */
+async function lookupVillage(db: Db, name: string, districtCodes: number[], f: ResolveResult['fields']): Promise<{ candidates: VillageRow[]; tied: VillageRow[] }> {
+  const key = placeKey(name);
+  if (!key || !districtCodes.length) return { candidates: [], tied: [] };
   const { rows } = await db.query(
     `SELECT village_code, village_name, subdistrict_name, block_name, district_name, state_name,
             similarity(village_key, $1) AS sim
@@ -246,33 +316,38 @@ async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[])
       LIMIT 8`,
     [key, districtCodes],
   );
-  let candidates = rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
-  if (!candidates.length) {
-    if (f.village.source === 'operator') f.village.needsReview = true;
-    return;
-  }
-
+  const hamlets = await aliasRows(db, key, 'AND v.district_code = ANY($2::int[]) AND a.alias_key % $1', [districtCodes], 4);
+  const candidates = mergeVillageRows([...rows.map((r: any) => ({ ...r, sim: Number(r.sim) })), ...hamlets], 8);
+  if (!candidates.length) return { candidates, tied: [] };
   const topSim = candidates[0].sim;
-  let tied = candidates.filter((c: any) => c.sim >= topSim - 0.02);
+  let tied = candidates.filter((c) => c.sim >= topSim - 0.02);
   // Same village name twice in one district is common. Narrow with sub-district or block.
   for (const narrow of ['sub_district', 'block'] as const) {
     if (tied.length <= 1 || !f[narrow]) continue;
     const want = placeKey(f[narrow]!.value);
     const column = narrow === 'sub_district' ? 'subdistrict_name' : 'block_name';
-    const hit = tied.filter((c: any) => c[column] && keySimilarity(want, placeKey(c[column])) >= 0.6);
+    const hit = tied.filter((c) => c[column] && keySimilarity(want, placeKey(c[column]!)) >= 0.6);
     if (hit.length) tied = hit;
   }
+  return { candidates, tied };
+}
 
-  const label = (c: any) => [c.village_name, c.subdistrict_name].filter(Boolean).join(', ');
-  if (tied.length > 1) {
-    f.village.needsReview = true;
-    out.options.village = tied.map(label);
-    return;
-  }
+const villageLabel = (c: VillageRow) => [c.alias_name ? ` ()` : c.village_name, c.subdistrict_name].filter(Boolean).join(', ');
+/** Name to show as the village: the hamlet when that is what matched (it is what the card or operator said). */
+const villageName = (c: VillageRow) => c.alias_name || c.village_name;
 
-  const best = tied[0];
-  const runnerUp = candidates.find((c: any) => c.village_code !== best.village_code);
-  const margin = runnerUp ? best.sim - runnerUp.sim : 1;
+/** The one LGD village the lookup settles on, or null when it is not certain. */
+function confirmedVillage(m: { candidates: VillageRow[]; tied: VillageRow[] }): VillageRow | null {
+  if (m.tied.length !== 1 || m.tied[0].sim < VILLAGE_CONFIRM_SIMILARITY) return null;
+  const best = m.tied[0];
+  const runnerUp = m.candidates.find((c) => c.village_code !== best.village_code);
+  // A close rival with another name (Rampur / Rampura) is not a confirmation either.
+  if (runnerUp && best.sim - runnerUp.sim < 0.1 && placeKey(runnerUp.village_name) !== placeKey(best.village_name)) return null;
+  return best;
+}
+
+function setVillageMatch(out: ResolveResult, best: VillageRow) {
+  const f = out.fields;
   out.village = {
     code: best.village_code,
     name: best.village_name,
@@ -281,13 +356,95 @@ async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[])
     district: best.district_name,
     state: best.state_name,
   };
-  if (f.village.source !== 'aadhaar_qr') {
-    adopt(f, 'village', best.village_name, best.sim);
-    if (margin < 0.1) f.village!.needsReview = true;
-    if (f.village!.needsReview) out.options.village = candidates.slice(0, 5).map(label);
-  }
+  out.place = best.alias_name
+    ? { kind: 'hamlet', name: best.alias_name, confirmedBy: 'lgd', village: best.village_name }
+    : { kind: 'village', name: best.village_name, confirmedBy: 'lgd' };
   if (best.subdistrict_name) adopt(f, 'sub_district', best.subdistrict_name, f.sub_district ? keySimilarity(placeKey(f.sub_district.value), placeKey(best.subdistrict_name)) : 0.9);
   if (best.block_name) adopt(f, 'block', best.block_name, f.block ? keySimilarity(placeKey(f.block.value), placeKey(best.block_name)) : 0.9);
+}
+
+/**
+ * QR address: the village must be an LGD village of the district.
+ *
+ * UIDAI often stores the village as "location" and the post-office or block town as "vtc"
+ * (location "charwara", vtc "Atri", PO "Atri", sub-district "Atri"), so both are checked,
+ * location first when vtc is that town. A colony, society or ward is never taken as the
+ * village; it stays in the address line. When nothing matches, the QR value is kept but
+ * marked for review, with LGD near-matches offered and never applied.
+ */
+async function confirmQrVillage(db: Db, out: ResolveResult, address: AadhaarQrAddress, districtCodes: number[]) {
+  const f = out.fields;
+  const location = clean(address.location);
+  const vtc = clean(address.vtc);
+  const vtcKey = placeKey(vtc);
+  const vtcIsTown = !vtcKey || vtcKey === placeKey(clean(address.post_office)) || vtcKey === placeKey(clean(address.sub_district));
+  const locationCandidate = placeKey(location) && placeKey(location) !== vtcKey && !NOT_A_VILLAGE.test(location) ? location : '';
+  // vtc is only the post-office or block town and the location names a place: the village is
+  // the location, so the town is not tried as the village. A tola or mohalla location is part
+  // of the vtc village, so the vtc is tried after it.
+  const order = (vtcIsTown
+    ? [locationCandidate, locationCandidate && !LOCALITY_WORD.test(locationCandidate) ? '' : vtc]
+    : [vtc, locationCandidate]).filter(Boolean);
+
+  const near = new Map<number, VillageRow>();
+  for (const name of order) {
+    const m = await lookupVillage(db, name, districtCodes, f);
+    const best = confirmedVillage(m);
+    if (!best) {
+      for (const c of m.candidates) if (c.sim >= 0.6 && !near.has(c.village_code)) near.set(c.village_code, c);
+      continue;
+    }
+    const previous = f.village;
+    const official = villageName(best);
+    f.village = { value: official, source: 'aadhaar_qr', confidence: previous?.confidence ?? f.pincode?.confidence ?? 0.9, needsReview: false };
+    for (const alt of previous?.alternatives ?? []) addAlternative(f.village, alt);
+    if (name.toLowerCase() !== official.toLowerCase()) addAlternative(f.village, name);
+    if (name === location) {
+      // The location is the village: do not repeat it in the address line.
+      const line = [address.house, address.street, address.landmark].map(clean).filter(Boolean).join(', ');
+      if (line && f.address) f.address.value = line;
+      else if (!line && f.address?.source === 'aadhaar_qr') delete f.address;
+    }
+    setVillageMatch(out, best);
+    return;
+  }
+
+  const locality = location && placeKey(location) !== vtcKey && looksLikeLocality(location) ? location : '';
+  if (!locality && locationCandidate && vtcIsTown) {
+    // vtc is only the post-office or block town, so the location is the better village
+    // name (often a hamlet LGD lists under a revenue village). Kept, but not confirmed.
+    const town = f.village?.value;
+    f.village = { value: location, source: 'aadhaar_qr', confidence: f.village?.confidence ?? f.pincode?.confidence ?? 0.9, needsReview: true };
+    if (town) addAlternative(f.village, town);
+    const line = [address.house, address.street, address.landmark].map(clean).filter(Boolean).join(', ');
+    if (line && f.address) f.address.value = line;
+    else if (!line && f.address?.source === 'aadhaar_qr') delete f.address;
+  }
+  out.place = locality
+    ? { kind: 'locality', name: locality, confirmedBy: null }
+    : { kind: 'unconfirmed', name: f.village?.value ?? location, confirmedBy: null };
+  if (f.village) {
+    f.village.needsReview = true;
+    f.village.confidence = Math.min(f.village.confidence, 0.7);
+  }
+  if (near.size) out.options.village = [...near.values()].sort((a, b) => b.sim - a.sim).slice(0, 5).map(villageLabel);
+}
+
+/** Typed or AI-read village: adopt the LGD spelling only when LGD confirms it. */
+async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[]) {
+  const f = out.fields;
+  if (!f.village) return;
+  const typed = f.village.value;
+  const m = await lookupVillage(db, typed, districtCodes, f);
+  const best = confirmedVillage(m);
+  if (!best) {
+    f.village.needsReview = true;
+    if (m.candidates.length) out.options.village = (m.tied.length > 1 ? m.tied : m.candidates.slice(0, 5)).map(villageLabel);
+    out.place = { kind: looksLikeLocality(typed) ? 'locality' : 'unconfirmed', name: typed, confirmedBy: null };
+    return;
+  }
+  adopt(f, 'village', villageName(best), best.sim);
+  setVillageMatch(out, best);
 }
 
 /**
@@ -301,6 +458,7 @@ function distrustVillageMatch(out: ResolveResult) {
     if (field && field.source !== 'aadhaar_qr') field.needsReview = true;
   }
   out.village = null;
+  if (out.place?.confirmedBy) out.place = { kind: 'unconfirmed', name: out.place.name, confirmedBy: null };
 }
 
 /** Post office from the pincode's office list. */
@@ -387,7 +545,7 @@ export interface ResolveRequest {
 
 export async function resolveAddress(db: Db, req: ResolveRequest, keys?: KeyObject[]): Promise<ResolveResult> {
   const zero = layerZero(req.qr, keys);
-  const out: ResolveResult = { fields: { ...zero.fields }, qr: zero.outcome, village: null, options: {}, scopeKey: null };
+  const out: ResolveResult = { fields: { ...zero.fields }, qr: zero.outcome, village: null, place: null, options: {}, scopeKey: null };
 
   for (const key of ADDRESS_FIELDS) {
     const typed = clean(req.input?.[key]);
@@ -398,65 +556,14 @@ export async function resolveAddress(db: Db, req: ResolveRequest, keys?: KeyObje
   }
 
   const { districtCodes, offices, pinConflict } = await layerReference(db, out);
-  if (zero.address) await preferLocationAsVillage(db, out, zero.address, districtCodes);
-  await layerVillage(db, out, districtCodes);
+  if (zero.address) await confirmQrVillage(db, out, zero.address, districtCodes);
+  else await layerVillage(db, out, districtCodes);
   if (pinConflict) distrustVillageMatch(out);
   layerPostOffice(out, offices);
   out.scopeKey = scopeKeyFor(out.village, out.fields);
+  // Police station: only from the operator or learned facts. Neither the QR nor the
+  // official data has one, and a guess would be copied into forms as if it were known.
   await layerLearned(db, out);
-  guessPoliceStation(out);
   return out;
 }
 
-/** Words that mark a locality inside a village or town, not a village itself. */
-const LOCALITY = /\d|\b(ward|tola|tole|mohalla|muhalla|colony|nagar|road|rd|lane|gali|sector|near|block|chowk|bazar|bazaar|market|basti|para|pada)\b/i;
-
-/**
- * UIDAI often stores the village as "location" and the post-office or block town as "vtc"
- * (location "charwara", vtc "Atri", PO "Atri", sub-district "Atri"). The village is then the
- * location; the vtc town is still kept as the post office or sub-district. Checked against
- * the LGD village list when the district has one, so "Ward 4, Rampur" stays as it is.
- */
-async function preferLocationAsVillage(db: Db, out: ResolveResult, address: AadhaarQrAddress, districtCodes: number[]) {
-  const location = clean(address.location);
-  const vtc = clean(address.vtc);
-  const key = placeKey(location);
-  if (!key || key === placeKey(vtc) || LOCALITY.test(location)) return;
-  const vtcKey = placeKey(vtc);
-  const vtcIsTown = !vtcKey || vtcKey === placeKey(clean(address.post_office)) || vtcKey === placeKey(clean(address.sub_district));
-  if (!vtcIsTown) return;
-
-  if (districtCodes.length) {
-    const { rows } = await db.query(
-      `SELECT count(*)::int AS villages,
-              count(*) FILTER (WHERE similarity(village_key, $1) >= 0.6)::int AS hits
-         FROM geo_villages WHERE district_code = ANY($2::int[])`,
-      [key, districtCodes],
-    );
-    // With the district's village list loaded, the location must be one of its villages.
-    if (rows[0]?.villages > 0 && !rows[0]?.hits) return;
-  }
-
-  const village = out.fields.village;
-  const confidence = out.fields.pincode?.confidence ?? village?.confidence ?? 0.9;
-  out.fields.village = { value: location, source: 'aadhaar_qr', confidence, needsReview: false };
-  for (const alt of village?.alternatives ?? []) addAlternative(out.fields.village, alt);
-  const line = [address.house, address.street, address.landmark].map(clean).filter(Boolean).join(', ');
-  if (line && out.fields.address) out.fields.address.value = line;
-  else if (!line && out.fields.address?.source === 'aadhaar_qr') delete out.fields.address;
-}
-
-/**
- * Neither the Aadhaar QR nor the official data has a police station. When nothing has been
- * learned for the village yet, offer the block or sub-district town, which in most rural
- * areas has a thana of the same name. Always marked for review, and never counted as
- * evidence by the learning layer.
- */
-function guessPoliceStation(out: ResolveResult) {
-  const f = out.fields;
-  if (f.police_station) return;
-  const towns = [...new Set([f.block?.value, f.sub_district?.value].map(clean).filter(Boolean))];
-  if (!towns.length) return;
-  f.police_station = { value: towns[0], source: 'reference', confidence: 0.5, needsReview: true };
-  if (towns.length > 1) f.police_station.alternatives = towns.slice(1);
-}
