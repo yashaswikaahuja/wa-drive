@@ -65,7 +65,8 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `POST /api/address/resolve` exposes the same engine for other callers (extension, tools).
 `GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages, hamlets and towns
 (India Post head and sub offices, because LGD lists no urban places) while the operator types the
-profile village. The profile's district ranks first, then its state, then India; contract in
+profile village. The profile's district ranks first (sound-alikes matched only there), then its
+state, then India (name start only, for speed); contract in
 `docs/contracts/address-api.md`.
 
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
