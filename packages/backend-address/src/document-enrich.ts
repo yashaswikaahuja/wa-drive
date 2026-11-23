@@ -169,6 +169,9 @@ export async function enrichAadhaarSuggestion(
       changed.push('address');
     }
   }
-  if (result.place && suggested.village && typeof suggested.village === 'object') suggested.village.placeKind = result.place.kind;
+  if (result.place && suggested.village && typeof suggested.village === 'object') {
+    suggested.village.placeKind = result.place.kind;
+    if (result.place.village) suggested.village.lgdVillage = result.place.village;
+  }
   return { qr: result.qr, changed, place: result.place };
 }

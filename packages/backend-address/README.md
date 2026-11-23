@@ -47,7 +47,7 @@ Layers, in order:
    A village counts as confirmed only when one LGD village of that district matches at
    similarity 0.8 or more (`VILLAGE_CONFIRM_SIMILARITY`). Only then are the LGD spelling,
    sub-district and block applied and learned facts tied to the village code. `ResolveResult.place`
-   says what the place turned out to be: `village` (LGD confirmed), `locality` (colony,
+   says what the place turned out to be: `village` (LGD confirmed), `hamlet` (linked to an LGD village), `locality` (colony,
    society, ward, tola: kept in the address line, never stored as the village) or `unconfirmed`
    (kept as read, `needsReview`, LGD near-matches only offered in `options.village`).
    For a QR whose vtc is just the post-office or sub-district town (location "charwara", vtc
@@ -63,6 +63,16 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `alternatives` when they differ. backend-customers stores `addressSource` on the profile.
 
 `POST /api/address/resolve` exposes the same engine for other callers (extension, tools).
+`GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages and hamlets while
+the operator types the profile village; contract in `docs/contracts/address-api.md`.
+
+**Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
+such as Charwara (a hamlet of Bikaipur, LGD 255133, Muhra, Gaya) is linked to its LGD village by
+an employee or the owner (`POST /owner/address/aliases { alias, villageCode, kind? }`,
+`GET /owner/address/aliases`), never learned automatically. The resolver then confirms the
+hamlet (`place.kind = 'hamlet'`, `place.village` the LGD village), keeps the hamlet name as the
+village value, fills sub-district and block from LGD and shares learned facts with the LGD
+village. The resolver works without the table until 022 is applied.
 
 Rules:
 

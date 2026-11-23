@@ -56,13 +56,17 @@ export interface VillageMatch {
 /**
  * What the village part of the address turned out to be.
  *   village      an LGD village in the resolved district (name is the LGD spelling)
+ *   hamlet       a hamlet or local name linked to an LGD village (geo_village_aliases);
+ *                name is the hamlet, village the LGD village it belongs to
  *   locality     a colony, society, ward, tola or similar; it stays in the address line
  *   unconfirmed  no LGD match (a town, a spelling LGD does not know, or no LGD data)
  */
 export interface Place {
-  kind: 'village' | 'locality' | 'unconfirmed';
+  kind: 'village' | 'hamlet' | 'locality' | 'unconfirmed';
   name: string;
   confirmedBy: 'lgd' | null;
+  /** LGD village a hamlet belongs to. */
+  village?: string;
 }
 
 export interface ResolveResult {
@@ -146,7 +150,7 @@ function addAlternative(field: ResolvedField, value: string) {
 }
 
 interface Office { office_name: string; office_key: string; district_name: string; district_key: string; state_name: string; state_key: string }
-interface District { district_code: number; district_name: string; district_key: string; state_name: string; sim: number }
+export interface District { district_code: number; district_name: string; district_key: string; state_name: string; sim: number }
 
 /** Replace an operator value with the official spelling when the match is close. */
 function adopt(fields: ResolveResult['fields'], key: AddressField, official: string, sim: number) {
@@ -175,7 +179,7 @@ async function postOfficesFor(db: Db, pincode: string): Promise<Office[]> {
   return rows;
 }
 
-async function matchDistricts(db: Db, districtKey: string, stateKey: string | null): Promise<District[]> {
+export async function matchDistricts(db: Db, districtKey: string, stateKey: string | null): Promise<District[]> {
   const { rows } = await db.query(
     `SELECT district_code, district_name, district_key, state_name, similarity(district_key, $1) AS sim
        FROM geo_districts
@@ -258,12 +262,48 @@ const NOT_A_VILLAGE = /\d|\b(ward|sector|colony|society|soc|apartments?|apt|flat
 const LOCALITY_WORD = /\b(tola|tole|mohalla|muhalla|nagar|vihar|puram|park|basti|para|pada|block|extension)\b/i;
 const looksLikeLocality = (name: string) => NOT_A_VILLAGE.test(name) || LOCALITY_WORD.test(name);
 
-interface VillageRow {
+export interface VillageRow {
   village_code: number; village_name: string; subdistrict_name: string | null; block_name: string | null;
   district_name: string; state_name: string; sim: number;
+  /** Set when the match is a hamlet or local name of this LGD village (geo_village_aliases). */
+  alias_name?: string | null;
 }
 
-/** LGD villages in the district that look like `name`, narrowed by sub-district and block. */
+const isMissingTable = (e: any) => e?.code === '42P01';
+
+/**
+ * Hamlets and local names that match `key`, as their LGD village. Empty when migration 022
+ * (geo_village_aliases) is not applied yet, so the resolver keeps working without it.
+ */
+export async function aliasRows(db: Db, key: string, where: string, params: unknown[], limit: number): Promise<VillageRow[]> {
+  try {
+    const { rows } = await db.query(
+      `SELECT v.village_code, v.village_name, v.subdistrict_name, v.block_name, v.district_name, v.state_name,
+              a.alias_name, similarity(a.alias_key, $1) AS sim
+         FROM geo_village_aliases a JOIN geo_villages v ON v.village_code = a.village_code
+        WHERE (a.alias_key % $1 OR a.alias_key LIKE $1 || '%') ${where}
+        ORDER BY sim DESC, a.alias_name
+        LIMIT ${limit}`,
+      [key, ...params],
+    );
+    return rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
+  } catch (e) {
+    if (isMissingTable(e)) return [];
+    throw e;
+  }
+}
+
+/** One row per LGD village, the better-matching name winning, best first. */
+export function mergeVillageRows(rows: VillageRow[], limit: number): VillageRow[] {
+  const best = new Map<number, VillageRow>();
+  for (const r of rows) {
+    const seen = best.get(r.village_code);
+    if (!seen || r.sim > seen.sim) best.set(r.village_code, r);
+  }
+  return [...best.values()].sort((a, b) => b.sim - a.sim || a.village_name.localeCompare(b.village_name)).slice(0, limit);
+}
+
+/** LGD villages (and their hamlets) in the district that look like `name`, narrowed by sub-district and block. */
 async function lookupVillage(db: Db, name: string, districtCodes: number[], f: ResolveResult['fields']): Promise<{ candidates: VillageRow[]; tied: VillageRow[] }> {
   const key = placeKey(name);
   if (!key || !districtCodes.length) return { candidates: [], tied: [] };
@@ -276,7 +316,8 @@ async function lookupVillage(db: Db, name: string, districtCodes: number[], f: R
       LIMIT 8`,
     [key, districtCodes],
   );
-  const candidates: VillageRow[] = rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
+  const hamlets = await aliasRows(db, key, 'AND v.district_code = ANY($2::int[]) AND a.alias_key % $1', [districtCodes], 4);
+  const candidates = mergeVillageRows([...rows.map((r: any) => ({ ...r, sim: Number(r.sim) })), ...hamlets], 8);
   if (!candidates.length) return { candidates, tied: [] };
   const topSim = candidates[0].sim;
   let tied = candidates.filter((c) => c.sim >= topSim - 0.02);
@@ -291,7 +332,9 @@ async function lookupVillage(db: Db, name: string, districtCodes: number[], f: R
   return { candidates, tied };
 }
 
-const villageLabel = (c: VillageRow) => [c.village_name, c.subdistrict_name].filter(Boolean).join(', ');
+const villageLabel = (c: VillageRow) => [c.alias_name ? ` ()` : c.village_name, c.subdistrict_name].filter(Boolean).join(', ');
+/** Name to show as the village: the hamlet when that is what matched (it is what the card or operator said). */
+const villageName = (c: VillageRow) => c.alias_name || c.village_name;
 
 /** The one LGD village the lookup settles on, or null when it is not certain. */
 function confirmedVillage(m: { candidates: VillageRow[]; tied: VillageRow[] }): VillageRow | null {
@@ -313,7 +356,9 @@ function setVillageMatch(out: ResolveResult, best: VillageRow) {
     district: best.district_name,
     state: best.state_name,
   };
-  out.place = { kind: 'village', name: best.village_name, confirmedBy: 'lgd' };
+  out.place = best.alias_name
+    ? { kind: 'hamlet', name: best.alias_name, confirmedBy: 'lgd', village: best.village_name }
+    : { kind: 'village', name: best.village_name, confirmedBy: 'lgd' };
   if (best.subdistrict_name) adopt(f, 'sub_district', best.subdistrict_name, f.sub_district ? keySimilarity(placeKey(f.sub_district.value), placeKey(best.subdistrict_name)) : 0.9);
   if (best.block_name) adopt(f, 'block', best.block_name, f.block ? keySimilarity(placeKey(f.block.value), placeKey(best.block_name)) : 0.9);
 }
@@ -350,9 +395,10 @@ async function confirmQrVillage(db: Db, out: ResolveResult, address: AadhaarQrAd
       continue;
     }
     const previous = f.village;
-    f.village = { value: best.village_name, source: 'aadhaar_qr', confidence: previous?.confidence ?? f.pincode?.confidence ?? 0.9, needsReview: false };
+    const official = villageName(best);
+    f.village = { value: official, source: 'aadhaar_qr', confidence: previous?.confidence ?? f.pincode?.confidence ?? 0.9, needsReview: false };
     for (const alt of previous?.alternatives ?? []) addAlternative(f.village, alt);
-    if (name.toLowerCase() !== best.village_name.toLowerCase()) addAlternative(f.village, name);
+    if (name.toLowerCase() !== official.toLowerCase()) addAlternative(f.village, name);
     if (name === location) {
       // The location is the village: do not repeat it in the address line.
       const line = [address.house, address.street, address.landmark].map(clean).filter(Boolean).join(', ');
@@ -397,7 +443,7 @@ async function layerVillage(db: Db, out: ResolveResult, districtCodes: number[])
     out.place = { kind: looksLikeLocality(typed) ? 'locality' : 'unconfirmed', name: typed, confirmedBy: null };
     return;
   }
-  adopt(f, 'village', best.village_name, best.sim);
+  adopt(f, 'village', villageName(best), best.sim);
   setVillageMatch(out, best);
 }
 
@@ -412,7 +458,7 @@ function distrustVillageMatch(out: ResolveResult) {
     if (field && field.source !== 'aadhaar_qr') field.needsReview = true;
   }
   out.village = null;
-  if (out.place?.kind === 'village') out.place = { kind: 'unconfirmed', name: out.place.name, confirmedBy: null };
+  if (out.place?.confirmedBy) out.place = { kind: 'unconfirmed', name: out.place.name, confirmedBy: null };
 }
 
 /** Post office from the pincode's office list. */

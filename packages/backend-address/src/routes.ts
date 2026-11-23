@@ -1,7 +1,9 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, authMiddleware } from '@cybercontrol/backend-core';
 import { learnFromQr, rejectFact, verifyFact } from './learning.js';
+import { placeKey } from './normalize.js';
 import { ADDRESS_FIELDS, resolveAddress, type AddressInput } from './resolver.js';
+import { searchVillages } from './village-search.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_QR_CHARS = 12_000;
@@ -67,8 +69,28 @@ router.post('/resolve', authMiddleware, async (req: any, res) => {
   }
 });
 
-export default router;
+/**
+ * GET /api/address/villages?q=bika&district=Gaya&state=Bihar
+ * Village and hamlet suggestions for the profile village field. Geography only; the query is
+ * not logged.
+ */
+router.get('/villages', authMiddleware, async (req: any, res) => {
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const q = text(req.query.q);
+  const district = text(req.query.district);
+  const state = text(req.query.state);
+  if (q.length < 2 || q.length > 80) return res.status(400).json({ error: 'q must be 2 to 80 characters' });
+  if (district.length > 80 || state.length > 80) return res.status(400).json({ error: 'district and state are at most 80 characters' });
+  try {
+    res.json(await searchVillages(pool, q, { district: district || undefined, state: state || undefined }));
+  } catch (e: any) {
+    if (missingTables(e)) return res.status(503).json({ error: 'address_engine_not_installed' });
+    console.error('[Address] village search failed:', e?.code || e?.message);
+    res.status(500).json({ error: 'address_village_search_failed' });
+  }
+});
 
+export default router;
 /**
  * Owner panel review queue, mounted under /owner/address behind the tailnet and owner key.
  *   GET  /facts?status=candidate&kind=police_station&limit=50
@@ -130,3 +152,51 @@ for (const [path, action] of [['verify', verifyFact], ['reject', rejectFact]] as
     }
   });
 }
+
+/**
+ * Hamlets and local names of LGD villages (geo_village_aliases).
+ *   GET  /aliases?villageCode=255133
+ *   POST /aliases  { alias, villageCode, kind?: 'hamlet' | 'local_name', by? }
+ */
+ownerAddressRouter.get('/aliases', async (req: any, res) => {
+  const code = req.query.villageCode ? Number(req.query.villageCode) : null;
+  if (code !== null && !Number.isInteger(code)) return res.status(400).json({ error: 'villageCode must be an integer' });
+  try {
+    const { rows } = await req.pool.query(
+      `SELECT a.id, a.alias_name AS alias, a.kind, a.added_by AS "addedBy", a.created_at AS "createdAt",
+              v.village_code AS "villageCode", v.village_name AS village, v.subdistrict_name AS "subDistrict",
+              v.district_name AS district, v.state_name AS state
+         FROM geo_village_aliases a JOIN geo_villages v ON v.village_code = a.village_code
+        WHERE ($1::int IS NULL OR a.village_code = $1)
+        ORDER BY a.created_at DESC LIMIT 200`,
+      [code],
+    );
+    res.json(rows);
+  } catch (e: any) {
+    if (missingTables(e)) return res.status(503).json({ error: 'address_aliases_not_installed' });
+    res.status(500).json({ error: 'address_aliases_failed' });
+  }
+});
+
+ownerAddressRouter.post('/aliases', async (req: any, res) => {
+  const alias = typeof req.body?.alias === 'string' ? req.body.alias.replace(/\s+/g, ' ').trim() : '';
+  const code = Number(req.body?.villageCode);
+  const kind = req.body?.kind === 'local_name' ? 'local_name' : 'hamlet';
+  const key = placeKey(alias);
+  if (!alias || alias.length > 80 || !key) return res.status(400).json({ error: 'alias must be a place name, at most 80 characters' });
+  if (!Number.isInteger(code)) return res.status(400).json({ error: 'villageCode must be an LGD village code' });
+  try {
+    const { rows } = await req.pool.query(
+      `INSERT INTO geo_village_aliases (alias_name, alias_key, village_code, kind, added_by)
+       SELECT $1, $2, village_code, $4, $5 FROM geo_villages WHERE village_code = $3
+       ON CONFLICT (alias_key, village_code) DO UPDATE SET alias_name = EXCLUDED.alias_name, kind = EXCLUDED.kind
+       RETURNING id`,
+      [alias, key, code, kind, reviewer(req.body)],
+    );
+    if (!rows[0]) return res.status(404).json({ error: 'LGD village not found' });
+    res.json({ ok: true, id: rows[0].id });
+  } catch (e: any) {
+    if (missingTables(e)) return res.status(503).json({ error: 'address_aliases_not_installed' });
+    res.status(500).json({ error: 'address_alias_add_failed' });
+  }
+});

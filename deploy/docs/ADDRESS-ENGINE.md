@@ -11,10 +11,12 @@ and `/owner/address/facts` (owner panel, tailnet + owner key).
 ## 0. Production (AWS host)
 
 Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
-`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migration 021, loads both
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 and 022 (022 adds village hamlets and links Charwara to Bikaipur), loads both
 datasets below through an SSH tunnel to the postgres container, and prints row counts. Re-run
 it monthly with `migrate` off to refresh the data. Then deploy the backend (Deploy (manual),
 target `backend`). The UIDAI keys ship inside the backend image, so no env change is needed.
+
+Migration 022 alone (no data reload): run the workflow with `migrate` on and both imports off.
 
 The sections below describe the same steps by hand.
 
