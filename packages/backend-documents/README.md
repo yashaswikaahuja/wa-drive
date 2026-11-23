@@ -14,4 +14,17 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Document extraction (classify, typed field read, cache, profile upsert) lives in
+`src/extraction.ts`. Only the Aadhaar QR order is described here so far:
+
+- **Aadhaar: QR first.** `extractFieldsForType` reads the Aadhaar QR (`scanAadhaarQr` from
+  backend-address) before the vision call. With a usable QR the AI is asked only for the
+  fields outside `QR_ADDRESS_KEYS` (address, village, post office, police station, block,
+  sub-district, district, state, pincode), and any address value the model returns is dropped.
+  The QR address, checked against LGD by the address engine, fills those keys.
+- No QR, a blurred or unreadable QR, or a bad signature: the AI reads every field as before and
+  the engine cleans its address.
+- A failing AI call with a usable QR keeps the QR address instead of failing. If the address
+  tables cannot be read, the QR address is still written, unconfirmed and marked for review.
+- `QR_STEP_VERSION` (now `v2`): cached Aadhaar results from an older step are re-extracted once
+  by the Extract button (`needsQrStepRerun`). v1 results carried a guessed police station.

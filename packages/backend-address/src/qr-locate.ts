@@ -7,8 +7,9 @@
  *
  *   1. whole image, as uploaded (fast path)
  *   2. locate: ask zxing for symbols it detected but could not decode, and take their position
- *   3. for each located QR: crop with a margin, enlarge to ~1400 px, grey, normalise, sharpen,
- *      and retry with two binarizers
+ *   3. for each located QR: crop with a margin, enlarge (1000 to 2000 px), grey, normalise,
+ *      sharpen (plain, thresholded, and gamma + strong sharpen for washed-out blur), and retry
+ *      with two binarizers
  *   4. no position found: overlapping tiles (2x2, 3x3), each enlarged the same way
  *
  * Stops at the first pass that yields a text accepted by `accept`. Never logs QR contents.
@@ -69,17 +70,37 @@ function boxOf(r: ReadResult, W: number, H: number): Box | null {
   };
 }
 
-/** Crop, enlarge so the QR is ~1400 px, add a white quiet zone, grey, normalise, sharpen. */
-async function enhance(src: sharp.Sharp, box: Box, threshold?: number): Promise<Buffer> {
-  const scale = Math.min(8, Math.max(1, TARGET_QR_SIDE / Math.max(box.width, box.height)));
+interface View { target: number; threshold?: number; gamma?: boolean; sigma: number }
+
+/**
+ * Located QR views, cheapest first. The gamma + strong sharpen views recover blurred JPEGs
+ * whose dark modules have washed out to grey; the other sizes help when zxing's sampling
+ * grid does not fit the default 1400 px enlargement.
+ */
+const LOCATED_VIEWS: View[] = [
+  { target: TARGET_QR_SIDE, sigma: 1.2 },
+  { target: TARGET_QR_SIDE, sigma: 1.2, threshold: 128 },
+  { target: TARGET_QR_SIDE, sigma: 1.2, threshold: 150 },
+  { target: TARGET_QR_SIDE, sigma: 1.2, threshold: 105 },
+  { target: TARGET_QR_SIDE, sigma: 2.5, gamma: true },
+  { target: 2000, sigma: 2.5, gamma: true },
+  { target: 1000, sigma: 1.2 },
+  { target: 2000, sigma: 1.2 },
+];
+
+/** Crop, enlarge so the QR is ~`target` px, add a white quiet zone, grey, normalise, sharpen. */
+async function enhance(src: sharp.Sharp, box: Box, view: Partial<View> = {}): Promise<Buffer> {
+  const target = view.target ?? TARGET_QR_SIDE;
+  const scale = Math.min(8, Math.max(1, target / Math.max(box.width, box.height)));
   let img = src.clone()
     .extract(box)
     .resize({ width: Math.round(box.width * scale), kernel: 'lanczos3' })
-    .grayscale()
-    .normalise()
-    .sharpen({ sigma: 1.2 })
+    .grayscale();
+  if (view.gamma) img = img.gamma(2.2);
+  img = img.normalise()
+    .sharpen(view.sigma && view.sigma > 2 ? { sigma: view.sigma, m1: 1, m2: 3 } : { sigma: view.sigma ?? 1.2 })
     .extend({ top: 60, bottom: 60, left: 60, right: 60, background: '#ffffff' });
-  if (threshold) img = img.threshold(threshold);
+  if (view.threshold) img = img.threshold(view.threshold);
   return img.png().toBuffer();
 }
 
@@ -136,8 +157,8 @@ export async function locateAndReadQr(
 
   // 3. Clean, enlarged view of each located QR.
   for (const box of boxes) {
-    for (const threshold of [undefined, 128, 150, 105]) {
-      const view = await enhance(src, box, threshold);
+    for (const v of LOCATED_VIEWS) {
+      const view = await enhance(src, box, v);
       for (const binarizer of ['LocalAverage', 'GlobalHistogram'] as const) {
         attempts++;
         if (take(await read(view, { binarizer }))) return done('located');
@@ -155,7 +176,7 @@ export async function locateAndReadQr(
       if (results.some((r) => !r.isValid)) {
         for (const threshold of [128, 150]) {
           attempts++;
-          if (take(await read(await enhance(src, tile, threshold)))) return done('tile');
+          if (take(await read(await enhance(src, tile, { threshold })))) return done('tile');
         }
       }
     }

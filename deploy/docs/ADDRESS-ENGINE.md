@@ -1,7 +1,10 @@
 # Address engine rollout
 
 Backend package: `packages/backend-address`. It runs inside the Aadhaar document extraction
-(backend-documents): QR first, then the engine on the extracted fields. Also exposed as
+(backend-documents): the Aadhaar QR is read before the AI and, when usable, supplies the
+address (the AI then reads only name, date of birth, gender and number); otherwise the engine
+cleans the AI-read address. Villages are confirmed against LGD (similarity 0.8 or more); the
+police station is never guessed. Also exposed as
 `POST /api/address/resolve` (operator JWT)
 and `/owner/address/facts` (owner panel, tailnet + owner key).
 

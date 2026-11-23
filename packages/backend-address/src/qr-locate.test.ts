@@ -51,6 +51,14 @@ test('finds and reads a small, blurred, rotated QR that the plain reader misses'
   assert.notEqual(r.method, 'full');
 });
 
+test('reads a located QR whose blurred JPEG modules washed out to grey', async () => {
+  // Needs the gamma + strong sharpen view: the plain and thresholded views all fail on it.
+  const r = await locateAndReadQr(await cardPhoto(2.2, 1.1, 6, 40, 20), looksLikeAadhaarQr);
+  assert.deepEqual(r.texts, [payload]);
+  assert.equal(r.method, 'located');
+  assert.ok(r.attempts > 10, `read only after the plain views (attempts ${r.attempts})`);
+});
+
 test('quick mode skips the slow search; bad input returns nothing', async () => {
   const r = await locateAndReadQr(await sharp({ create: { width: 900, height: 600, channels: 3, background: '#fff' } }).png().toBuffer(), looksLikeAadhaarQr, { quick: true });
   assert.equal(r.method, 'none');
