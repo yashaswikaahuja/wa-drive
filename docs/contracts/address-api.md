@@ -9,10 +9,14 @@ Village and town suggestions while the operator types.
 
 Query: `q` (2 to 80 characters, required), `district`, `state` (optional, at most 80 each).
 
-Ranking: the given district first, then its state, then the rest of India. Sound-alikes are
-matched only inside the district (spelling variants of the customer's own village); the state and
-India are searched by name start, which keeps each request fast. A town ranks just above a
-village with the same name. All of India is searched from 3 letters on.
+Ranking: how well the name matches first (names that start with what was typed), then the given
+district, then its state, then distance from the cafe. The cafe is the signed-in workspace's
+location (`workspaces.lat/lng`, captured by the location banner). With a district given, distance
+only orders places inside it. Without one, places near the cafe come first and the cafe's state
+counts as the state. An IP-guessed cafe location only sets the state. Sound-alikes are matched
+only inside the given district and the cafe's districts; the state and India are searched by name
+start, which keeps each request fast. A town ranks just above a village with the same name. All
+of India is searched from 3 letters on.
 
 Response: up to 10 items.
 
@@ -21,7 +25,7 @@ Response: up to 10 items.
   { "kind": "hamlet", "code": 255133, "name": "Charwara", "lgdVillage": "Bikaipur", "subDistrict": "Muhra",
     "block": "Mohra", "district": "Gaya", "state": "Bihar" },
   { "kind": "town", "code": null, "name": "Rajgir", "lgdVillage": null, "subDistrict": null, "block": null,
-    "district": "Nalanda", "state": "Bihar", "pincode": "803116", "postOffice": "Rajgir" }
+    "district": "Nalanda", "state": "Bihar", "pincode": "803116", "postOffice": "Rajgir", "distanceKm": 40 }
 ]
 ```
 
@@ -30,6 +34,9 @@ Response: up to 10 items.
   Post head or sub office, since LGD's village list has no urban places; `pincode` and
   `postOffice` set, `code` null).
 - `name` goes in the village field.
+- `distanceKm` (optional): straight-line km from the cafe, rounded. Present only when the cafe's
+  location is GPS or typed and the place's map point is its own or its sub-district's centre
+  (a district centre is too rough to show). Show it as approximate ("~40 km").
 
 Errors: 400 bad query, 503 `address_engine_not_installed`, 500 `address_village_search_failed`.
 

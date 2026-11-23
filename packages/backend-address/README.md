@@ -66,8 +66,14 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages, hamlets and towns
 (India Post head and sub offices, because LGD lists no urban places) while the operator types the
 profile village. The profile's district ranks first (sound-alikes matched only there), then its
-state, then India (name start only, for speed); contract in
-`docs/contracts/address-api.md`.
+state, then India (name start only, for speed). Results near the cafe rank higher and carry
+`distanceKm`: `src/cafe-location.ts` reads `workspaces.lat/lng` (GPS or typed is precise, an IP
+guess only sets the state; cached 5 minutes per workspace), and `src/coordinates.ts` builds a map
+point for every office, village and district from the raw India Post coordinates
+(`scripts/import-coordinates.mjs`, migration 023). A raw point is used only when it agrees with
+its district; a village takes the point of the one office named like it, else its sub-district's
+or district's centre. Every build starts from the raw data, so reruns give the same result.
+Contract in `docs/contracts/address-api.md`.
 
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
 such as Charwara (a hamlet of Bikaipur, LGD 255133, Muhra, Gaya) is linked to its LGD village by

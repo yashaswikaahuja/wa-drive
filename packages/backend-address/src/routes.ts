@@ -4,6 +4,7 @@ import { learnFromQr, rejectFact, verifyFact } from './learning.js';
 import { placeKey } from './normalize.js';
 import { ADDRESS_FIELDS, resolveAddress, type AddressInput } from './resolver.js';
 import { searchVillages } from './village-search.js';
+import { cafeLocation } from './cafe-location.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_QR_CHARS = 12_000;
@@ -71,8 +72,8 @@ router.post('/resolve', authMiddleware, async (req: any, res) => {
 
 /**
  * GET /api/address/villages?q=bika&district=Gaya&state=Bihar
- * Village and hamlet suggestions for the profile village field. Geography only; the query is
- * not logged.
+ * Village and hamlet suggestions for the profile village field, ranked near the customer's
+ * district and the cafe's location. Geography only; the query is not logged.
  */
 router.get('/villages', authMiddleware, async (req: any, res) => {
   const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -82,7 +83,8 @@ router.get('/villages', authMiddleware, async (req: any, res) => {
   if (q.length < 2 || q.length > 80) return res.status(400).json({ error: 'q must be 2 to 80 characters' });
   if (district.length > 80 || state.length > 80) return res.status(400).json({ error: 'district and state are at most 80 characters' });
   try {
-    res.json(await searchVillages(pool, q, { district: district || undefined, state: state || undefined }));
+    const near = await cafeLocation(pool, req.user?.workspaceId);
+    res.json(await searchVillages(pool, q, { district: district || undefined, state: state || undefined, near }));
   } catch (e: any) {
     if (missingTables(e)) return res.status(503).json({ error: 'address_engine_not_installed' });
     console.error('[Address] village search failed:', e?.code || e?.message);
