@@ -9,6 +9,17 @@ const DOC_AUTHORITY: Record<string, number> = {
 const IDENTITY_FIELDS = new Set(['name','first_name','middle_name','last_name','father_name','mother_name','husband_name','dob','gender','nationality','category','religion','marital_status','aadhaar_number','pan_number','voter_id_number','address','permanent_address','village','post_office','police_station','block','sub_district','sub_division','ward_no','phone','email','city','district','state','pincode']);
 
 /**
+ * Saved profile values (profiles.data) that win over document extractions: typed by the
+ * operator (manual), corrected in the extraction review (document_corrected), imported from a
+ * shared profile (shared), or address values the operator ticked after picking an LGD village
+ * (address_engine). Anything else is a document value and competes by document authority.
+ */
+const OPERATOR_SOURCES = new Set(['manual', 'document_corrected', 'shared', 'address_engine']);
+export function isOperatorConfirmed(source: unknown): boolean {
+  return typeof source === 'string' && OPERATOR_SOURCES.has(source);
+}
+
+/**
  * Derive a person's profile from their per-document extractions (NO stored blob).
  * overrides = operator-confirmed fields (profiles.data) which always win.
  */
@@ -98,7 +109,7 @@ export async function deriveProfile(workspaceId: string, phone: string, personKe
   for (const [k, v] of Object.entries(overrides || {})) {
     if (OVERRIDE_NOISE.has(k)) continue;
     const ov = v as any;
-    if (ov && (ov.source === 'manual' || ov.source === 'document_corrected' || ov.source === 'shared')) {
+    if (ov && isOperatorConfirmed(ov.source)) {
       const enriched = { ...ov };
       const id = enriched.documentId != null ? String(enriched.documentId) : '';
       if (id && !enriched.documentType && typeByDocId[id]) {

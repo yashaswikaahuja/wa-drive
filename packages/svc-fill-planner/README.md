@@ -15,6 +15,9 @@
 
 Turns a PageSnapshot plus a profile into an ActionPlan v3.
 
+`deriveProfile`: saved profile values with source `manual`, `document_corrected` or `address_engine`
+(address fields the operator ticked after picking an LGD village) replace the document extractions.
+
 `generateFillPlan`: derive scope, validate same-request candidates (`candidate-mappings.ts`), resolve stored mappings (`active`/`validated` knowledge records win over candidates), order by dependencies, build steps, then create the fill session.
 
 When attaching the plan to the session, it passes `stepMeta` for each step: the knowledge record id behind the mapping (none for `ephemeral:` candidates), profile key, action op, mapping status, confidence and scope, and `mapping_disposition`: `confirmed` when the operator confirmed the candidate on this request, `candidate` for other request-scoped candidates, and empty for stored mappings. svc-session needs the record id to send execution feedback to svc-learning; without it, drafts can never be promoted.

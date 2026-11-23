@@ -56,7 +56,8 @@ export function mergeExtractionRows(rows: any[], phone: any, overrides: any = {}
   }
   for (const [k, v] of Object.entries(overrides || {})) {
     const ov: any = v;
-    if (ov && (ov.source === 'manual' || ov.source === 'document_corrected')) result[k] = ov;
+    // address_engine: address values the operator ticked after picking an LGD village.
+    if (ov && (ov.source === 'manual' || ov.source === 'document_corrected' || ov.source === 'address_engine')) result[k] = ov;
   }
   if (!result.phone || !String(result.phone?.value ?? '').trim()) {
     const mobile = String(phone || '').slice(-10);

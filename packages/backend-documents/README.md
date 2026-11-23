@@ -28,3 +28,7 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   tables cannot be read, the QR address is still written, unconfirmed and marked for review.
 - `QR_STEP_VERSION` (now `v2`): cached Aadhaar results from an older step are re-extracted once
   by the Extract button (`needsQrStepRerun`). v1 results carried a guessed police station.
+- **Saved values win** (`deriveProfile`): the profile is rebuilt from the extractions on every read;
+  saved values replace them when `isOperatorConfirmed(source)`: `manual`, `document_corrected`,
+  `shared` or `address_engine` (address fields ticked after picking an LGD village). Any other source
+  in `profiles.data` is stored but hidden by the document values.
