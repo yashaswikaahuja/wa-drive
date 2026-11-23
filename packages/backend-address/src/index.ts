@@ -7,3 +7,6 @@ export * from './document-enrich.js';
 export * from './qr-image.js';
 export * from './qr-locate.js';
 export * from './village-search.js';
+export * from './geo.js';
+export * from './coordinates.js';
+export * from './cafe-location.js';

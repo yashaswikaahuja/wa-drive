@@ -267,6 +267,8 @@ export interface VillageRow {
   district_name: string; state_name: string; sim: number;
   /** Set when the match is a hamlet or local name of this LGD village (geo_village_aliases). */
   alias_name?: string | null;
+  /** Derived map point (migration 023, src/coordinates.ts); selected by village search only. */
+  place_lat?: number | null; place_lng?: number | null; place_coord?: string | null;
 }
 
 const isMissingTable = (e: any) => e?.code === '42P01';
@@ -279,7 +281,7 @@ export async function aliasRows(db: Db, key: string, where: string, params: unkn
   try {
     const { rows } = await db.query(
       `SELECT v.village_code, v.village_name, v.subdistrict_name, v.block_name, v.district_name, v.state_name,
-              a.alias_name, similarity(a.alias_key, $1) AS sim
+              v.place_lat, v.place_lng, v.place_coord, a.alias_name, similarity(a.alias_key, $1) AS sim
          FROM geo_village_aliases a JOIN geo_villages v ON v.village_code = a.village_code
         WHERE (a.alias_key % $1 OR a.alias_key LIKE $1 || '%') ${where}
         ORDER BY sim DESC, a.alias_name

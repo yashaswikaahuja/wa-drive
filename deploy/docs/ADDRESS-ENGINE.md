@@ -11,12 +11,17 @@ and `/owner/address/facts` (owner panel, tailnet + owner key).
 ## 0. Production (AWS host)
 
 Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
-`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 and 022 (022 adds village hamlets and links Charwara to Bikaipur), loads both
-datasets below through an SSH tunnel to the postgres container, and prints row counts. Re-run
-it monthly with `migrate` off to refresh the data. Then deploy the backend (Deploy (manual),
-target `backend`). The UIDAI keys ship inside the backend image, so no env change is needed.
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 to 023 (022 adds village hamlets and links Charwara to Bikaipur; 023 adds map points), loads the
+datasets below through an SSH tunnel to the postgres container, rebuilds the map points, and
+prints row counts. Re-run it monthly with `migrate` off to refresh the data. Then deploy the
+backend (Deploy (manual), target `backend`). The UIDAI keys ship inside the backend image, so no
+env change is needed.
 
-Migration 022 alone (no data reload): run the workflow with `migrate` on and both imports off.
+Migration 022 alone (no data reload): run the workflow with `migrate` on and all imports off.
+
+Migration 023 and map points only: `migrate` on, `import_coordinates` on, the other imports off.
+Apply 023 **before** deploying a backend that includes it: village search and the resolver read
+the new columns.
 
 The sections below describe the same steps by hand.
 
@@ -70,6 +75,24 @@ DATABASE_URL=... node scripts/import-lgd-villages.mjs ~/data/village-block-mappi
 
 Both scripts accept `--state <name>` to load one state and `--dry-run` to parse without
 writing. Re-running upserts, so monthly refreshes are the same command.
+
+Map points (migration 023), used to rank village and town suggestions by distance from the
+cafe. The monthly directory above has no coordinates; a copy of the same India Post directory
+with office coordinates (December 2021) is published at https://github.com/harshvardhaniimi/IndiaPIN.
+The workflow pins it to one commit and checks its SHA-256. Load it, then rebuild:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/harshvardhaniimi/IndiaPIN/1557f6433366d8ebb3792c5b70e9cce5de436c3d/data-raw/pincode.csv -o ~/data/coordinates.csv
+DATABASE_URL=... node scripts/import-coordinates.mjs ~/data/coordinates.csv
+# after any later import, rebuild only:
+DATABASE_URL=... node scripts/import-coordinates.mjs
+```
+
+The raw points stay in `geo_post_offices.latitude/longitude`; `place_lat/place_lng/place_coord`
+are rebuilt from them on every run (rules in `src/coordinates.ts`). On Bihar data: 8,126 of
+9,057 offices matched a point, 6,816 passed the district check, and every village got at least
+its district's point (2,051 their own, 36,394 their sub-district's). Monthly pincode imports keep
+the loaded points.
 
 Urban localities are not LGD villages. For them the engine still fills district and state
 from the pincode and lists the pincode's post offices.

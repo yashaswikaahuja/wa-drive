@@ -35,7 +35,9 @@ ON CONFLICT (pincode, office_key) DO UPDATE SET
   division_name = EXCLUDED.division_name, region_name = EXCLUDED.region_name, circle_name = EXCLUDED.circle_name,
   district_name = EXCLUDED.district_name, district_key = EXCLUDED.district_key,
   state_name = EXCLUDED.state_name, state_key = EXCLUDED.state_key,
-  latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude, imported_at = now()`;
+  -- The monthly directory has no coordinates; keep the ones import-coordinates.mjs loaded.
+  latitude = COALESCE(EXCLUDED.latitude, geo_post_offices.latitude),
+  longitude = COALESCE(EXCLUDED.longitude, geo_post_offices.longitude), imported_at = now()`;
 
 function coord(v) {
   const n = Number.parseFloat(v);

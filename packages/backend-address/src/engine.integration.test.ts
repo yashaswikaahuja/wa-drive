@@ -14,6 +14,7 @@ const url = process.env.ADDRESS_TEST_DATABASE_URL;
 const skip = url ? false : 'ADDRESS_TEST_DATABASE_URL not set';
 const migration = fileURLToPath(new URL('../../../apps/backend/migrations/021_address_engine.sql', import.meta.url));
 const aliasMigration = fileURLToPath(new URL('../../../apps/backend/migrations/022_address_village_aliases.sql', import.meta.url));
+const coordMigration = fileURLToPath(new URL('../../../apps/backend/migrations/023_address_coordinates.sql', import.meta.url));
 
 let db: pg.Pool;
 const WS_A = '00000000-0000-4000-8000-00000000000a';
@@ -74,6 +75,7 @@ before(async () => {
     [placeKey('Bikaipur'), placeKey('Gaya'), placeKey('Bihar')],
   );
   await db.query(readFileSync(aliasMigration, 'utf8'));
+  await db.query(readFileSync(coordMigration, 'utf8'));
 });
 
 after(async () => { await db?.end(); });
@@ -478,4 +480,98 @@ test('village search: a full match in the state beats a weak one in the district
   const patna = await searchVillages(db, 'Patna', { district: 'Gaya', state: 'Bihar' });
   assert.equal(patna[0]?.kind, 'town');
   assert.equal(patna[0]?.pincode, '800001');
+});
+
+test('map points: checked office points, villages from same-name offices, sub-district and district fallbacks', { skip }, async () => {
+  const { placeKey, postOfficeKey } = await import('./normalize.js');
+  const { buildCoordinates } = await import('./coordinates.js');
+  const office = (name: string, pin: string, district: string, lat: number, lng: number) => db.query(
+    `INSERT INTO geo_post_offices (office_name, office_key, office_type, pincode, district_name, district_key, state_name, state_key, latitude, longitude)
+     VALUES ($1, $2, $3, $4, $5, $6, 'Bihar', $7, $8, $9)
+     ON CONFLICT (pincode, office_key) DO UPDATE SET latitude = EXCLUDED.latitude, longitude = EXCLUDED.longitude`,
+    [name, postOfficeKey(name), /B\.O$/.test(name) ? 'BO' : 'SO', pin, district, placeKey(district), placeKey('Bihar'), lat, lng],
+  );
+  // Gaya: four points that agree, and one placed in Kerala (as seen in the India Post file).
+  await office('Tetar B.O', '824231', 'Gaya', 24.85, 85.05);
+  await office('Muhra S.O', '824232', 'Gaya', 24.9, 85.1);
+  await office('Atri S.O', '805101', 'Gaya', 24.95, 85.2);
+  await office('Bodhgaya S.O', '824231', 'Gaya', 24.69, 84.99);
+  await office('Wrongplace B.O', '824233', 'Gaya', 10.0, 76.3);
+  // Nalanda.
+  await office('Rajgir S.O', '803116', 'Nalanda', 25.03, 85.42);
+  await office('Hilsa S.O', '801302', 'Nalanda', 25.31, 85.28);
+  await office('Bihar Sharif H.O', '803101', 'Nalanda', 25.2, 85.52);
+  await db.query(`INSERT INTO geo_districts VALUES (211, 'Nalanda', $1, 10, 'Bihar', $2) ON CONFLICT DO NOTHING`, [placeKey('Nalanda'), placeKey('Bihar')]);
+  const village = (code: number, name: string, sub: string, dcode: number, district: string) => db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, 10, 'Bihar', $8) ON CONFLICT DO NOTHING`,
+    [code, name, placeKey(name), sub, dcode, district, placeKey(district), placeKey('Bihar')],
+  );
+  await village(5001, 'Tetar', 'Muhra', 204, 'Gaya');
+  await village(5002, 'Muhra', 'Muhra', 204, 'Gaya');
+  await village(5003, 'Sonpur', 'Muhra', 204, 'Gaya');
+  await village(5004, 'Sonpur', 'Rajgir', 211, 'Nalanda');
+
+  const stats = await buildCoordinates(db);
+  const again = await buildCoordinates(db);
+  assert.deepEqual(again, stats, 'a rerun gives the same result');
+
+  const o = async (name: string) => (await db.query('SELECT place_coord, place_lat FROM geo_post_offices WHERE office_name = $1', [name])).rows[0];
+  assert.equal((await o('Tetar B.O')).place_coord, 'office');
+  const wrong = await o('Wrongplace B.O');
+  assert.equal(wrong.place_coord, 'district', 'a point far from its district is replaced by the district centre');
+  assert.ok(Math.abs(wrong.place_lat - 24.88) < 0.2);
+  assert.equal((await o('Kasba S.O')).place_coord, null, 'no points in the district: no point at all');
+
+  const v = async (code: number) => (await db.query('SELECT place_coord FROM geo_villages WHERE village_code = $1', [code])).rows[0].place_coord;
+  assert.equal(await v(5001), 'office', 'Tetar sits where Tetar B.O is');
+  assert.equal(await v(3002), 'office', 'Atri village from Atri S.O');
+  assert.equal(await v(255133), 'subdistrict', 'Bikaipur has no office: centre of Muhra');
+  assert.equal(await v(5003), 'subdistrict');
+  assert.equal(await v(5004), 'district', 'Nalanda has too few village points: the India Post district centre');
+  assert.equal(await v(1001), null, 'Purnia has no points');
+  const { rows: [gaya] } = await db.query('SELECT place_lat FROM geo_districts WHERE district_code = 204');
+  assert.ok(gaya.place_lat > 24.8 && gaya.place_lat < 25, 'Gaya centre from its village points');
+});
+
+test('village search near the cafe: nearer places first, distance shown, IP location only picks the state', { skip }, async () => {
+  const { searchVillages } = await import('./village-search.js');
+  const muhra = { lat: 24.9, lng: 85.1, precise: true };
+  const rajgir = { lat: 25.03, lng: 85.42, precise: true };
+
+  const fromMuhra = await searchVillages(db, 'Sonpur', { near: muhra });
+  assert.deepEqual(fromMuhra.slice(0, 2).map((s) => s.district), ['Gaya', 'Nalanda']);
+  assert.equal(typeof fromMuhra[0].distanceKm, 'number', 'sub-district point: distance shown');
+  assert.ok(fromMuhra[0].distanceKm! < 15);
+  assert.equal(fromMuhra[1].distanceKm, undefined, 'district centre only: too rough to show');
+
+  const fromRajgir = await searchVillages(db, 'Sonpur', { near: rajgir });
+  assert.equal(fromRajgir[0].district, 'Nalanda', 'the same search from another cafe');
+
+  // The customer's district still wins over the cafe's surroundings.
+  const profile = await searchVillages(db, 'Sonpur', { district: 'Gaya', near: rajgir });
+  assert.equal(profile[0].district, 'Gaya');
+
+  // Sound-alikes in the cafe's district without a profile district.
+  const typo = await searchVillages(db, 'Bikaypur', { near: muhra });
+  assert.equal(typo[0]?.name, 'Bikaipur');
+
+  const ip = await searchVillages(db, 'Sonpur', { near: { ...muhra, precise: false } });
+  assert.ok(ip.every((s) => s.distanceKm === undefined), 'an IP location is not shown as a distance');
+  assert.equal((await searchVillages(db, 'Sonpur', { near: { lat: 51.5, lng: -0.1, precise: true } })).length >= 2, true, 'a point outside India is ignored');
+});
+
+test('cafe location: GPS and typed are precise, IP is not, a missing point is none', { skip }, async () => {
+  const { cafeLocation, clearCafeLocationCache } = await import('./cafe-location.js');
+  await db.query('CREATE TABLE IF NOT EXISTS workspaces (id uuid PRIMARY KEY, lat double precision, lng double precision, location_source text)');
+  await db.query(
+    `INSERT INTO workspaces VALUES ($1, 24.9, 85.1, 'gps'), ($2, 25.6, 85.1, 'ip') ON CONFLICT (id) DO NOTHING`,
+    [WS_A, WS_B],
+  );
+  clearCafeLocationCache();
+  assert.deepEqual(await cafeLocation(db, WS_A), { lat: 24.9, lng: 85.1, precise: true });
+  assert.equal((await cafeLocation(db, WS_B))?.precise, false);
+  assert.equal(await cafeLocation(db, '00000000-0000-4000-8000-0000000000ff'), null);
+  assert.equal(await cafeLocation(db, null), null);
 });

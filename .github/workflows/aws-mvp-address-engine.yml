@@ -1,14 +1,15 @@
 name: AWS MVP address engine data
 
-# One-off and monthly: back up Postgres, apply migrations 021 and 022 (address engine tables, village hamlets), and load
-# the India Post pincode directory and the LGD village lists. See deploy/docs/ADDRESS-ENGINE.md.
+# One-off and monthly: back up Postgres, apply migrations 021 to 023 (address engine tables, village hamlets, map points),
+# load the India Post pincode directory and the LGD village lists, then rebuild the map points used to rank
+# suggestions near the cafe. See deploy/docs/ADDRESS-ENGINE.md.
 # Imports upsert, so re-running is the monthly refresh. Postgres is reached through an SSH
 # tunnel to the postgres container; it is never exposed on the host.
 on:
   workflow_dispatch:
     inputs:
       migrate:
-        description: "Back up the database and apply migrations 021 and 022"
+        description: "Back up the database and apply migrations 021 to 023"
         type: boolean
         default: true
       import_pincodes:
@@ -17,6 +18,10 @@ on:
         default: true
       import_villages:
         description: "Load LGD villages and their blocks"
+        type: boolean
+        default: true
+      import_coordinates:
+        description: "Load India Post office coordinates (map points are rebuilt after any import)"
         type: boolean
         default: true
       state:
@@ -35,6 +40,10 @@ env:
   HOST: ubuntu@44.219.62.198
   INDIAPINS_REPO: paramadeep/indiapins
   LGD_INDEX: https://ramseraph.github.io/opendata/lgd/data/metadata.json
+  # All India Pincode Directory with office coordinates (Department of Posts, GODL-India), pinned to one
+  # commit and checked by hash, so the points only change through a reviewed edit here.
+  COORDS_URL: https://raw.githubusercontent.com/harshvardhaniimi/IndiaPIN/1557f6433366d8ebb3792c5b70e9cce5de436c3d/data-raw/pincode.csv
+  COORDS_SHA256: 84af12fa29adddedfa9addcf46546000d89d2e2899b2993dc88050fafc8861e2
 
 jobs:
   run:
@@ -91,19 +100,19 @@ jobs:
           ls -lh "$f"
           REMOTE
 
-      - name: Apply migrations 021 and 022
+      - name: Apply migrations 021 to 023
         if: ${{ inputs.migrate }}
         run: |
           set -euo pipefail
-          # Both are idempotent (IF NOT EXISTS, ON CONFLICT DO NOTHING).
-          for m in 021_address_engine 022_address_village_aliases; do
+          # All are idempotent (IF NOT EXISTS, ON CONFLICT DO NOTHING).
+          for m in 021_address_engine 022_address_village_aliases 023_address_coordinates; do
             $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""' \
               < "apps/backend/migrations/$m.sql"
             echo "migration $m applied"
           done
 
       - name: Open a tunnel to Postgres
-        if: ${{ inputs.import_pincodes || inputs.import_villages }}
+        if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
         run: |
           set -euo pipefail
           ip=$($SSH "$HOST" "sudo docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' cybercontrol-docker-postgres-1" | awk '{print $1}')
@@ -159,8 +168,25 @@ jobs:
           node scripts/import-lgd-villages.mjs "$RUNNER_TEMP/villages.csv" ${STATE:+--state "$STATE"}
           node scripts/import-lgd-villages.mjs "$RUNNER_TEMP/villages_by_blocks.csv" ${STATE:+--state "$STATE"}
 
+      - name: Map points (office coordinates, villages, districts)
+        if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
+        env:
+          STATE: ${{ inputs.state }}
+          LOAD: ${{ inputs.import_coordinates }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/packages/backend-address"
+          # Imports change offices and villages, so the points are rebuilt after any of them.
+          if [ "$LOAD" = "true" ]; then
+            curl -fsSL "$COORDS_URL" -o "$RUNNER_TEMP/coordinates.csv"
+            echo "$COORDS_SHA256  $RUNNER_TEMP/coordinates.csv" | sha256sum -c -
+            node scripts/import-coordinates.mjs "$RUNNER_TEMP/coordinates.csv" ${STATE:+--state "$STATE"}
+          else
+            node scripts/import-coordinates.mjs
+          fi
+
       - name: Row counts
-        if: ${{ inputs.import_pincodes || inputs.import_villages }}
+        if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
         working-directory: packages/backend-address
         run: |
           node --input-type=module -e '
@@ -171,6 +197,12 @@ jobs:
               const { rows } = await c.query(`SELECT count(*)::int AS n FROM ${t}`);
               console.log(t.padEnd(20), rows[0].n);
             }
+            for (const t of ["geo_post_offices", "geo_villages"]) {
+              const { rows } = await c.query(`SELECT coalesce(place_coord, ${"\x27"}none${"\x27"}) AS k, count(*)::int AS n FROM ${t} GROUP BY 1 ORDER BY 1`);
+              console.log((t + " points").padEnd(20), rows.map((r) => r.k + "=" + r.n).join(" "));
+            }
+            const { rows: [d] } = await c.query("SELECT count(*)::int AS n, count(place_lat)::int AS p FROM geo_districts");
+            console.log("districts with point".padEnd(20), d.p + "/" + d.n);
             await c.end();'
 
       - name: Remove key
