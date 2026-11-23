@@ -66,7 +66,9 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages, hamlets and towns
 (India Post head and sub offices, because LGD lists no urban places) while the operator types the
 profile village. The profile's district ranks first (sound-alikes matched only there), then its
-state, then India (name start only, for speed). Results near the cafe rank higher and carry
+state, then India (name start only, for speed: the state and India scopes rank inside the
+`idx_geo_villages_key_prefix` index, migration 024, and read only the top rows from the table,
+because a 3-letter prefix matches thousands of villages). Results near the cafe rank higher and carry
 `distanceKm`: `src/cafe-location.ts` reads `workspaces.lat/lng` (GPS or typed is precise, an IP
 guess only sets the state; cached 5 minutes per workspace), and `src/coordinates.ts` builds a map
 point for every office, village and district from the raw India Post coordinates

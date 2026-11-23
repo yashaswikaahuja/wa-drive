@@ -15,6 +15,7 @@ const skip = url ? false : 'ADDRESS_TEST_DATABASE_URL not set';
 const migration = fileURLToPath(new URL('../../../apps/backend/migrations/021_address_engine.sql', import.meta.url));
 const aliasMigration = fileURLToPath(new URL('../../../apps/backend/migrations/022_address_village_aliases.sql', import.meta.url));
 const coordMigration = fileURLToPath(new URL('../../../apps/backend/migrations/023_address_coordinates.sql', import.meta.url));
+const prefixMigration = fileURLToPath(new URL('../../../apps/backend/migrations/024_address_village_prefix_index.sql', import.meta.url));
 
 let db: pg.Pool;
 const WS_A = '00000000-0000-4000-8000-00000000000a';
@@ -76,6 +77,7 @@ before(async () => {
   );
   await db.query(readFileSync(aliasMigration, 'utf8'));
   await db.query(readFileSync(coordMigration, 'utf8'));
+  await db.query(readFileSync(prefixMigration, 'utf8'));
 });
 
 after(async () => { await db?.end(); });

@@ -87,18 +87,46 @@ const point = (r: any): Pt => ({
 });
 
 /**
- * fuzzy: sound-alikes too (pg_trgm %). Only used inside a district: over a whole state or India
- * it cannot use the index well and takes about a second; those scopes match on the name start.
+ * Villages in a district (sound-alikes too, pg_trgm %). Only used inside districts: over a whole
+ * state or India the trigram index cannot narrow a short key well and takes about a second;
+ * those scopes match on the name start (prefixVillageRows).
  */
-async function villageRows(db: Db, key: string, where: string, params: unknown[], limit: number, fuzzy: boolean): Promise<VillageRow[]> {
+async function villageRows(db: Db, key: string, where: string, params: unknown[], limit: number): Promise<VillageRow[]> {
   const { rows } = await db.query(
     `SELECT village_code, village_name, subdistrict_name, block_name, district_name, state_name,
             place_lat, place_lng, place_coord, similarity(village_key, $1) AS sim
        FROM geo_villages
-      WHERE (village_key LIKE $1 || '%' ${fuzzy ? 'OR village_key % $1' : ''}) ${where}
+      WHERE (village_key LIKE $1 || '%' OR village_key % $1) ${where}
       ORDER BY (village_key LIKE $1 || '%') DESC, sim DESC, village_name
       LIMIT ${limit}`,
     [key, ...params],
+  );
+  return rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
+}
+
+/** Smallest string above every string that starts with `key` (keys are [a-z0-9 ]). */
+const prefixEnd = (key: string) => key.slice(0, -1) + String.fromCharCode(key.charCodeAt(key.length - 1) + 1);
+
+/**
+ * Villages whose name starts with `key`, in all of India or in `states`. Ranked inside
+ * idx_geo_villages_key_prefix (migration 024) without reading the table, then only the top rows
+ * are fetched: a 3-letter key matches thousands of villages, and reading them all from a cold
+ * disk took 1 to 2 seconds. The range comparison (~>=~, ~<~) uses that index whatever plan
+ * Postgres picks for the parameters.
+ */
+async function prefixVillageRows(db: Db, key: string, states: string[] | null, limit: number): Promise<VillageRow[]> {
+  const { rows } = await db.query(
+    `SELECT v.village_code, v.village_name, v.subdistrict_name, v.block_name, v.district_name, v.state_name,
+            v.place_lat, v.place_lng, v.place_coord, k.sim
+       FROM (SELECT village_code, similarity(village_key, $1) AS sim
+               FROM geo_villages
+              WHERE village_key ~>=~ $1 AND village_key ~<~ $2
+                AND ($3::text[] IS NULL OR state_key = ANY($3::text[]))
+              ORDER BY sim DESC, village_key, village_code
+              LIMIT ${limit}) k
+       JOIN geo_villages v ON v.village_code = k.village_code
+      ORDER BY k.sim DESC, v.village_name`,
+    [key, prefixEnd(key), states],
   );
   return rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
 }
@@ -190,9 +218,9 @@ export async function searchVillages(db: Db, q: string, opts: VillageSearchOptio
   // Each scope gets its own query so a weak match next door is not crowded out by India.
   // All of India only from 3 letters: two letters match too much to rank usefully.
   const india = key.replace(/ /g, '').length >= 3;
-  const villageQueries: Promise<VillageRow[]>[] = india ? [villageRows(db, key, '', [], limit * 2, false)] : [];
-  if (states.length) villageQueries.push(villageRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit * 2, false));
-  if (fuzzyCodes.length) villageQueries.push(villageRows(db, key, 'AND district_code = ANY($2::int[])', [fuzzyCodes], limit * 2, true));
+  const villageQueries: Promise<VillageRow[]>[] = india ? [prefixVillageRows(db, key, null, limit * 2)] : [];
+  if (states.length) villageQueries.push(prefixVillageRows(db, key, states, limit * 2));
+  if (fuzzyCodes.length) villageQueries.push(villageRows(db, key, 'AND district_code = ANY($2::int[])', [fuzzyCodes], limit * 2));
   if (fuzzyCodes.length && near?.precise) villageQueries.push(nearestVillageRows(db, key, fuzzyCodes, near, limit));
   const townQueries = india ? [townRows(db, key, '', [], limit, false)] : [];
   if (states.length) townQueries.push(townRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit, false));
