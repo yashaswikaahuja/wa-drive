@@ -63,8 +63,10 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `alternatives` when they differ. backend-customers stores `addressSource` on the profile.
 
 `POST /api/address/resolve` exposes the same engine for other callers (extension, tools).
-`GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages and hamlets while
-the operator types the profile village; contract in `docs/contracts/address-api.md`.
+`GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages, hamlets and towns
+(India Post head and sub offices, because LGD lists no urban places) while the operator types the
+profile village. The profile's district ranks first, then its state, then India; contract in
+`docs/contracts/address-api.md`.
 
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
 such as Charwara (a hamlet of Bikaipur, LGD 255133, Muhra, Gaya) is linked to its LGD village by

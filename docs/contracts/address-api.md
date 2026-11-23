@@ -5,23 +5,31 @@ All routes need the operator JWT. Geography only: requests and results are never
 
 ## GET /api/address/villages
 
-Village suggestions while the operator types.
+Village and town suggestions while the operator types.
 
 Query: `q` (2 to 80 characters, required), `district`, `state` (optional, at most 80 each).
-A known district narrows the search to it; otherwise `state`; otherwise all of India.
 
-Response: up to 10 items, prefix matches first.
+Ranking: the given district first, then its state, then the rest of India. A name that starts
+with what was typed ranks above a sound-alike, so a full match in another district beats a weak
+one next door. Outside the state only prefix matches and very close sound-alikes are returned.
+All of India is searched from 3 letters on.
+
+Response: up to 10 items.
 
 ```json
 [
-  { "code": 255133, "name": "Charwara", "lgdVillage": "Bikaipur", "subDistrict": "Muhra",
-    "block": "Mohra", "district": "Gaya", "state": "Bihar" }
+  { "kind": "hamlet", "code": 255133, "name": "Charwara", "lgdVillage": "Bikaipur", "subDistrict": "Muhra",
+    "block": "Mohra", "district": "Gaya", "state": "Bihar" },
+  { "kind": "town", "code": null, "name": "Rajgir", "lgdVillage": null, "subDistrict": null, "block": null,
+    "district": "Nalanda", "state": "Bihar", "pincode": "803116", "postOffice": "Rajgir" }
 ]
 ```
 
-- `code` is the LGD village code.
-- `name` goes in the village field. For a hamlet (`geo_village_aliases`) it is the hamlet and
-  `lgdVillage` is the LGD village it belongs to; for an LGD village `lgdVillage` is null.
+- `kind`: `village` (LGD village, `code` is its LGD code), `hamlet` (linked to an LGD village in
+  `geo_village_aliases`; `name` is the hamlet, `lgdVillage` the LGD village), or `town` (an India
+  Post head or sub office, since LGD's village list has no urban places; `pincode` and
+  `postOffice` set, `code` null).
+- `name` goes in the village field.
 
 Errors: 400 bad query, 503 `address_engine_not_installed`, 500 `address_village_search_failed`.
 
