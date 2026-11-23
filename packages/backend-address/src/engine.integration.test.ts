@@ -22,7 +22,9 @@ const keys = [fixtureSigner.publicKey];
 
 before(async () => {
   if (skip) return;
-  db = new pg.Pool({ connectionString: url, max: 2 });
+  // One connection: PGlite's socket server serves one client at a time; queries made in
+  // parallel (village search) then wait their turn instead of resetting the socket.
+  db = new pg.Pool({ connectionString: url, max: 1 });
   await db.query('DROP TABLE IF EXISTS geo_village_aliases, address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices CASCADE');
   await db.query(readFileSync(migration, 'utf8'));
   // Keys written the way the import scripts write them.
@@ -424,10 +426,41 @@ test('village search: prefix first, hamlets included, narrowed by district', { s
 
   const hamlet = await searchVillages(db, 'Charw', { district: 'Gaya', state: 'Bihar' });
   assert.deepEqual(hamlet[0], {
-    code: 255133, name: 'Charwara', lgdVillage: 'Bikaipur', subDistrict: 'Muhra', block: 'Mohra', district: 'Gaya', state: 'Bihar',
+    kind: 'hamlet', code: 255133, name: 'Charwara', lgdVillage: 'Bikaipur', subDistrict: 'Muhra', block: 'Mohra', district: 'Gaya', state: 'Bihar',
   });
 
-  assert.equal((await searchVillages(db, 'bika', { district: 'Purnia' })).length, 0, 'other district');
+  const otherDistrict = await searchVillages(db, 'bika', { district: 'Purnia' });
+  assert.equal(otherDistrict[0]?.name, 'Bikaipur', 'same state (Bihar), other district: still found');
   assert.ok((await searchVillages(db, 'Rampur')).length >= 2, 'no district: all of India');
   assert.deepEqual(await searchVillages(db, 'b'), [], 'one letter is too short');
+});
+test('village search: a full match in the state beats a weak one in the district; towns come from India Post; far sound-alikes are dropped', { skip }, async () => {
+  const { placeKey, postOfficeKey } = await import('./normalize.js');
+  const { searchVillages } = await import('./village-search.js');
+  const v = (code: number, name: string, sub: string, dcode: number, district: string, scode: number, state: string) => db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
+    [code, name, placeKey(name), sub, dcode, district, placeKey(district), scode, state, placeKey(state)],
+  );
+  await v(4001, 'Rajgir', 'Rajgir', 211, 'Nalanda', 10, 'Bihar');
+  await v(4002, 'Rajan', 'Atri', 204, 'Gaya', 10, 'Bihar');
+  await v(4003, 'Rajgarh', 'Pachpahar', 101, 'Jhalawar', 8, 'Rajasthan');
+  await db.query(
+    `INSERT INTO geo_post_offices (office_name, office_key, office_type, pincode, district_name, district_key, state_name, state_key)
+     VALUES ('Rajgir S.O', $1, 'SO', '803116', 'Nalanda', $2, 'Bihar', $3), ('Rajgir Kund B.O', $4, 'BO', '803116', 'Nalanda', $2, 'Bihar', $3)`,
+    [postOfficeKey('Rajgir S.O'), placeKey('Nalanda'), placeKey('Bihar'), postOfficeKey('Rajgir Kund B.O')],
+  );
+
+  const r = await searchVillages(db, 'Rajgir', { district: 'Gaya', state: 'Bihar' });
+  const labels = r.map((s) => `${s.kind}:${s.name}:${s.district}`);
+  assert.deepEqual(labels.slice(0, 2).sort(), ['town:Rajgir:Nalanda', 'village:Rajgir:Nalanda']);
+  const town = r.find((s) => s.kind === 'town')!;
+  assert.equal(town.pincode, '803116');
+  assert.equal(town.postOffice, 'Rajgir');
+  assert.ok(!labels.some((l) => l.startsWith('town:Rajgir Kund')), 'branch offices are not towns');
+  assert.ok(!labels.some((l) => l.includes('Jhalawar')), 'a weak sound-alike in another state is dropped');
+
+  const far = await searchVillages(db, 'Rajgarh', { district: 'Gaya', state: 'Bihar' });
+  assert.equal(far[0]?.district, 'Jhalawar', 'a full match elsewhere is still found');
 });
