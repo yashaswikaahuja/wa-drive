@@ -72,7 +72,9 @@ guess only sets the state; cached 5 minutes per workspace), and `src/coordinates
 point for every office, village and district from the raw India Post coordinates
 (`scripts/import-coordinates.mjs`, migration 023). A raw point is used only when it agrees with
 its district; a village takes the point of the one office named like it, else its sub-district's
-or district's centre. Every build starts from the raw data, so reruns give the same result.
+or district's centre. Every build computes from the raw data, so reruns give the same result, and
+writes only rows whose point changed (`changed` in the stats is 0 on a rerun); the import script
+and the workflow vacuum the geo tables afterwards, because rewritten rows slow village search.
 Contract in `docs/contracts/address-api.md`.
 
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet

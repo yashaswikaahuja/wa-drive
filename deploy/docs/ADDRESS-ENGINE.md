@@ -89,9 +89,15 @@ DATABASE_URL=... node scripts/import-coordinates.mjs
 ```
 
 The raw points stay in `geo_post_offices.latitude/longitude`; `place_lat/place_lng/place_coord`
-are rebuilt from them on every run (rules in `src/coordinates.ts`). On Bihar data: 8,126 of
+are computed from them on every run (rules in `src/coordinates.ts`) and only rows whose point
+changed are written, then the workflow vacuums the geo tables. A full rewrite of all villages
+(the first production build did this) bloats the table and its name index, and made first-time
+3-letter searches take about 2 s until the vacuum. On Bihar data: 8,126 of
 9,057 offices matched a point, 6,816 passed the district check, and every village got at least
-its district's point (2,051 their own, 36,394 their sub-district's). Monthly pincode imports keep
+its district's point (2,051 their own, 36,394 their sub-district's). For all of India (first
+production build): 124,448 of 154,554 offices kept their own point, 532 of 787 LGD districts have
+a point, and 132,882 of 677,660 villages have none (their district could not be paired with an
+India Post district); those rank by district and state only. Monthly pincode imports keep
 the loaded points.
 
 Urban localities are not LGD villages. For them the engine still fills district and state

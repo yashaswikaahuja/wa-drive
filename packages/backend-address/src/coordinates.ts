@@ -11,9 +11,14 @@
  *      village's district and sub-district the same way, or it is dropped.
  *   3. Everything else falls back to the median point of its sub-district, then its district.
  *
- * Every run clears the derived columns and rebuilds them from raw data only, so the result
- * depends on the imported data and this code, never on an earlier run. Run it after each
- * import (scripts/build-coordinates.mjs). Takes a few minutes for all of India.
+ * The points are computed from raw data only, in temporary tables, so the result never depends
+ * on an earlier run. Only rows whose point changed are then written: rewriting all ~680,000
+ * villages bloats the table and its name index and slows village search until a vacuum (seen in
+ * production after the first build). Run scripts/import-coordinates.mjs after each import; it
+ * vacuums afterwards. About ten minutes for all of India.
+ *
+ * Needs one database connection for the whole call (pg.Client, a PoolClient, or a pool of one):
+ * the temporary tables live in the session.
  */
 import { INDIA_BOX, kmSql } from './geo.js';
 import { placeKey } from './normalize.js';
@@ -31,6 +36,8 @@ export interface CoordinateStats {
   offices: Record<string, number>;
   villages: Record<string, number>;
   districts: { total: number; withPoint: number; pairedWithIndiaPost: number };
+  /** Rows written by this run (point added, moved or removed). 0 on a rerun with the same data. */
+  changed: { offices: number; villages: number; districts: number };
 }
 
 const median = (col: string) => `percentile_cont(0.5) WITHIN GROUP (ORDER BY ${col})`;
@@ -81,15 +88,14 @@ async function districtBridge(db: Db): Promise<{ codes: number[]; keys: string[]
 }
 
 /**
- * Clears the points of `table` rows (alias t, flagged place_coord = 'office') that lie far from
- * the centre of their group. `group` is an SQL expression over t. A group with too few points
- * has no centre: its points are cleared when `dropUnchecked`, otherwise left as they are.
+ * Deletes the 'office' points of temp table `table` (alias t) that lie far from the centre of
+ * their group. `group` is an SQL expression over t. A group with too few points has no centre:
+ * its points are deleted when `dropUnchecked`, otherwise kept.
  */
 function checkSpread(table: string, key: string, group: string, minPoints: number, minRadius: number, dropUnchecked: boolean): string {
   return `
     WITH pts AS (
-      SELECT t.${key} AS id, ${group} AS g, t.place_lat AS lat, t.place_lng AS lng
-        FROM ${table} t WHERE t.place_coord = 'office'),
+      SELECT t.${key} AS id, ${group} AS g, t.lat, t.lng FROM ${table} t WHERE t.coord = 'office'),
     c AS (
       SELECT g, ${median('lat')} AS clat, ${median('lng')} AS clng
         FROM pts GROUP BY g HAVING count(*) >= ${minPoints}),
@@ -100,23 +106,42 @@ function checkSpread(table: string, key: string, group: string, minPoints: numbe
     keep AS (
       SELECT d.id FROM d JOIN r USING (g)
        WHERE d.km <= greatest(${minRadius}, ${SPREAD_FACTOR} * r.r50))
-    UPDATE ${table} t SET place_lat = NULL, place_lng = NULL, place_coord = NULL
-     WHERE t.place_coord = 'office'
+    DELETE FROM ${table} t
+     WHERE t.coord = 'office'
        AND NOT EXISTS (SELECT 1 FROM keep WHERE keep.id = t.${key})
        ${dropUnchecked ? '' : `AND EXISTS (SELECT 1 FROM d WHERE d.id = t.${key})`}`;
 }
 
-export async function buildCoordinates(db: Db): Promise<CoordinateStats> {
-  // Start from nothing: derived columns never feed the next run.
-  await db.query('UPDATE geo_post_offices SET place_lat = NULL, place_lng = NULL, place_coord = NULL WHERE place_coord IS NOT NULL OR place_lat IS NOT NULL');
-  await db.query('UPDATE geo_villages SET place_lat = NULL, place_lng = NULL, place_coord = NULL WHERE place_coord IS NOT NULL OR place_lat IS NOT NULL');
-  await db.query('UPDATE geo_districts SET place_lat = NULL, place_lng = NULL WHERE place_lat IS NOT NULL');
+/** Writes temp-table points back to `table`, touching only rows whose point differs. */
+async function writeBack(db: Db, table: string, key: string, temp: string, withCoord: boolean): Promise<number> {
+  const coordSet = withCoord ? ', place_coord = p.coord' : '';
+  const coordDiff = withCoord ? ' OR g.place_coord IS DISTINCT FROM p.coord' : '';
+  const coordNull = withCoord ? ', place_coord = NULL' : '';
+  const set = await db.query(`
+    UPDATE ${table} g SET place_lat = p.lat, place_lng = p.lng${coordSet}
+      FROM ${temp} p
+     WHERE g.${key} = p.id
+       AND (g.place_lat IS DISTINCT FROM p.lat OR g.place_lng IS DISTINCT FROM p.lng${coordDiff})`) as any;
+  const cleared = await db.query(`
+    UPDATE ${table} g SET place_lat = NULL, place_lng = NULL${coordNull}
+     WHERE (g.place_lat IS NOT NULL${withCoord ? ' OR g.place_coord IS NOT NULL' : ''})
+       AND NOT EXISTS (SELECT 1 FROM ${temp} p WHERE p.id = g.${key})`) as any;
+  return (set.rowCount ?? 0) + (cleared.rowCount ?? 0);
+}
+
+async function build(db: Db): Promise<CoordinateStats> {
+  await db.query(`CREATE TEMP TABLE cc_office_pt (
+    id bigint PRIMARY KEY, state_key text, district_key text, lat float8, lng float8, coord text) ON COMMIT DROP`);
+  await db.query(`CREATE TEMP TABLE cc_village_pt (
+    id integer PRIMARY KEY, district_code integer, sub text, lat float8, lng float8, coord text) ON COMMIT DROP`);
+  await db.query(`CREATE TEMP TABLE cc_district_pt (id integer PRIMARY KEY, lat float8, lng float8) ON COMMIT DROP`);
 
   // 1. Offices: raw points inside India, checked against their (India Post) district.
   await db.query(`
-    UPDATE geo_post_offices SET place_lat = latitude, place_lng = longitude, place_coord = 'office'
-     WHERE ${inBox('latitude', 'longitude')}`);
-  await db.query(checkSpread('geo_post_offices', 'id', `t.state_key || '|' || t.district_key`, MIN_DISTRICT_POINTS, DISTRICT_MIN_RADIUS_KM, true));
+    INSERT INTO cc_office_pt
+    SELECT id, state_key, district_key, latitude, longitude, 'office'
+      FROM geo_post_offices WHERE ${inBox('latitude', 'longitude')}`);
+  await db.query(checkSpread('cc_office_pt', 'id', `t.state_key || '|' || t.district_key`, MIN_DISTRICT_POINTS, DISTRICT_MIN_RADIUS_KM, true));
 
   // 2. Villages named like exactly one checked office in their district (and alone with that
   //    name in the district): many branch offices are named after the village they sit in.
@@ -124,73 +149,113 @@ export async function buildCoordinates(db: Db): Promise<CoordinateStats> {
   await db.query(`
     WITH b AS (SELECT * FROM unnest($1::int[], $2::text[]) AS b(district_code, post_district_key)),
     m AS (
-      SELECT v.village_code, min(o.place_lat) AS lat, min(o.place_lng) AS lng, count(*) AS n
+      SELECT v.village_code, min(p.lat) AS lat, min(p.lng) AS lng, count(*) AS n
         FROM geo_villages v
         JOIN b ON b.district_code = v.district_code
         JOIN geo_post_offices o
           ON o.office_key = v.village_key AND o.state_key = v.state_key AND o.district_key = b.post_district_key
-       WHERE o.place_coord = 'office'
+        JOIN cc_office_pt p ON p.id = o.id
        GROUP BY v.village_code),
     single AS (
       SELECT district_code, village_key FROM geo_villages GROUP BY district_code, village_key HAVING count(*) = 1)
-    UPDATE geo_villages v SET place_lat = m.lat, place_lng = m.lng, place_coord = 'office'
-      FROM m, single
-     WHERE m.n = 1 AND v.village_code = m.village_code
-       AND single.district_code = v.district_code AND single.village_key = v.village_key`, [bridge.codes, bridge.keys]);
+    INSERT INTO cc_village_pt
+    SELECT v.village_code, v.district_code, ${SUBDISTRICT}, m.lat, m.lng, 'office'
+      FROM geo_villages v
+      JOIN m ON m.village_code = v.village_code AND m.n = 1
+      JOIN single ON single.district_code = v.district_code AND single.village_key = v.village_key`, [bridge.codes, bridge.keys]);
   // District check first (a point needs agreeing neighbours), then the finer sub-district check,
   // which leaves a sub-district's only point alone.
-  await db.query(checkSpread('geo_villages', 'village_code', 't.district_code::text', MIN_DISTRICT_POINTS, DISTRICT_MIN_RADIUS_KM, true));
-  await db.query(checkSpread('geo_villages', 'village_code', SUBDISTRICT.replace(/\bv\./g, 't.'), MIN_SUBDISTRICT_POINTS, SUBDISTRICT_MIN_RADIUS_KM, false));
+  await db.query(checkSpread('cc_village_pt', 'id', 't.district_code::text', MIN_DISTRICT_POINTS, DISTRICT_MIN_RADIUS_KM, true));
+  await db.query(checkSpread('cc_village_pt', 'id', 't.sub', MIN_SUBDISTRICT_POINTS, SUBDISTRICT_MIN_RADIUS_KM, false));
 
   // 3a. LGD district centres: the checked village points, else the centre of the paired India
   //     Post district.
   await db.query(`
-    WITH c AS (
-      SELECT district_code, ${median('place_lat')} AS lat, ${median('place_lng')} AS lng
-        FROM geo_villages WHERE place_coord = 'office'
-       GROUP BY district_code HAVING count(*) >= ${MIN_DISTRICT_POINTS})
-    UPDATE geo_districts d SET place_lat = c.lat, place_lng = c.lng FROM c WHERE d.district_code = c.district_code`);
+    INSERT INTO cc_district_pt
+    SELECT district_code, ${median('lat')}, ${median('lng')}
+      FROM cc_village_pt WHERE coord = 'office'
+     GROUP BY district_code HAVING count(*) >= ${MIN_DISTRICT_POINTS}`);
   await db.query(`
     WITH b AS (SELECT * FROM unnest($1::int[], $2::text[]) AS b(district_code, post_district_key)),
     c AS (
-      SELECT state_key, district_key, ${median('place_lat')} AS lat, ${median('place_lng')} AS lng
-        FROM geo_post_offices WHERE place_coord = 'office'
+      SELECT state_key, district_key, ${median('lat')} AS lat, ${median('lng')} AS lng
+        FROM cc_office_pt WHERE coord = 'office'
        GROUP BY state_key, district_key HAVING count(*) >= ${MIN_DISTRICT_POINTS})
-    UPDATE geo_districts d SET place_lat = c.lat, place_lng = c.lng
-      FROM b, c
-     WHERE d.place_lat IS NULL AND b.district_code = d.district_code
-       AND c.state_key = d.state_key AND c.district_key = b.post_district_key`, [bridge.codes, bridge.keys]);
+    INSERT INTO cc_district_pt
+    SELECT d.district_code, c.lat, c.lng
+      FROM geo_districts d
+      JOIN b ON b.district_code = d.district_code
+      JOIN c ON c.state_key = d.state_key AND c.district_key = b.post_district_key
+     WHERE NOT EXISTS (SELECT 1 FROM cc_district_pt x WHERE x.id = d.district_code)`, [bridge.codes, bridge.keys]);
 
   // 3b. Offices without a checked point: their India Post district's centre.
   await db.query(`
     WITH c AS (
-      SELECT state_key, district_key, ${median('place_lat')} AS lat, ${median('place_lng')} AS lng
-        FROM geo_post_offices WHERE place_coord = 'office'
+      SELECT state_key, district_key, ${median('lat')} AS lat, ${median('lng')} AS lng
+        FROM cc_office_pt WHERE coord = 'office'
        GROUP BY state_key, district_key HAVING count(*) >= ${MIN_DISTRICT_POINTS})
-    UPDATE geo_post_offices o SET place_lat = c.lat, place_lng = c.lng, place_coord = 'district'
-      FROM c WHERE o.place_coord IS NULL AND o.state_key = c.state_key AND o.district_key = c.district_key`);
+    INSERT INTO cc_office_pt
+    SELECT o.id, o.state_key, o.district_key, c.lat, c.lng, 'district'
+      FROM geo_post_offices o
+      JOIN c ON c.state_key = o.state_key AND c.district_key = o.district_key
+     WHERE NOT EXISTS (SELECT 1 FROM cc_office_pt p WHERE p.id = o.id)`);
 
   // 3c. Villages without a point: their sub-district's centre, then their district's.
   await db.query(`
     WITH c AS (
-      SELECT ${SUBDISTRICT} AS g, ${median('v.place_lat')} AS lat, ${median('v.place_lng')} AS lng
-        FROM geo_villages v WHERE v.place_coord = 'office'
-       GROUP BY 1 HAVING count(*) >= ${MIN_SUBDISTRICT_POINTS})
-    UPDATE geo_villages v SET place_lat = c.lat, place_lng = c.lng, place_coord = 'subdistrict'
-      FROM c WHERE v.place_coord IS NULL AND ${SUBDISTRICT} = c.g`);
+      SELECT sub, ${median('lat')} AS lat, ${median('lng')} AS lng
+        FROM cc_village_pt WHERE coord = 'office'
+       GROUP BY sub HAVING count(*) >= ${MIN_SUBDISTRICT_POINTS})
+    INSERT INTO cc_village_pt
+    SELECT v.village_code, v.district_code, c.sub, c.lat, c.lng, 'subdistrict'
+      FROM geo_villages v
+      JOIN c ON c.sub = ${SUBDISTRICT}
+     WHERE NOT EXISTS (SELECT 1 FROM cc_village_pt p WHERE p.id = v.village_code)`);
   await db.query(`
-    UPDATE geo_villages v SET place_lat = d.place_lat, place_lng = d.place_lng, place_coord = 'district'
-      FROM geo_districts d
-     WHERE v.place_coord IS NULL AND d.district_code = v.district_code AND d.place_lat IS NOT NULL`);
+    INSERT INTO cc_village_pt
+    SELECT v.village_code, v.district_code, ${SUBDISTRICT}, d.lat, d.lng, 'district'
+      FROM geo_villages v
+      JOIN cc_district_pt d ON d.id = v.district_code
+     WHERE NOT EXISTS (SELECT 1 FROM cc_village_pt p WHERE p.id = v.village_code)`);
 
-  const count = async (table: string) => {
-    const { rows } = await db.query(`SELECT coalesce(place_coord, 'none') AS k, count(*)::int AS n FROM ${table} GROUP BY 1`);
-    return Object.fromEntries(rows.map((r: any) => [r.k, Number(r.n)]));
+  // 4. Write back only what changed.
+  const changed = {
+    offices: await writeBack(db, 'geo_post_offices', 'id', 'cc_office_pt', true),
+    villages: await writeBack(db, 'geo_villages', 'village_code', 'cc_village_pt', true),
+    districts: await writeBack(db, 'geo_districts', 'district_code', 'cc_district_pt', false),
   };
-  const { rows: [d] } = await db.query('SELECT count(*)::int AS total, count(place_lat)::int AS with_point FROM geo_districts');
+
+  const count = async (table: string, temp: string) => {
+    const { rows } = await db.query(`SELECT coord AS k, count(*)::int AS n FROM ${temp} GROUP BY 1`);
+    const { rows: [t] } = await db.query(`SELECT count(*)::int AS n FROM ${table}`);
+    const out: Record<string, number> = Object.fromEntries(rows.map((r: any) => [r.k, Number(r.n)]));
+    const none = Number(t.n) - Object.values(out).reduce((a, b) => a + b, 0);
+    if (none) out.none = none;
+    return out;
+  };
+  const { rows: [d] } = await db.query('SELECT (SELECT count(*)::int FROM geo_districts) AS total, (SELECT count(*)::int FROM cc_district_pt) AS with_point');
   return {
-    offices: await count('geo_post_offices'),
-    villages: await count('geo_villages'),
+    offices: await count('geo_post_offices', 'cc_office_pt'),
+    villages: await count('geo_villages', 'cc_village_pt'),
     districts: { total: Number(d.total), withPoint: Number(d.with_point), pairedWithIndiaPost: bridge.codes.length },
+    changed,
   };
+}
+
+/** One transaction: search never sees a half-written set of points. */
+export async function buildCoordinates(db: Db): Promise<CoordinateStats> {
+  await db.query('BEGIN');
+  try {
+    const stats = await build(db);
+    await db.query('COMMIT');
+    return stats;
+  } catch (e) {
+    await db.query('ROLLBACK');
+    throw e;
+  }
+}
+
+/** Reclaims space left by changed rows and refreshes planner statistics. Outside a transaction. */
+export async function vacuumGeoTables(db: Db): Promise<void> {
+  await db.query('VACUUM (ANALYZE) geo_post_offices, geo_villages, geo_districts');
 }

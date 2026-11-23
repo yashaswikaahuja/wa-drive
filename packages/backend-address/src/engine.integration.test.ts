@@ -515,7 +515,11 @@ test('map points: checked office points, villages from same-name offices, sub-di
 
   const stats = await buildCoordinates(db);
   const again = await buildCoordinates(db);
-  assert.deepEqual(again, stats, 'a rerun gives the same result');
+  assert.ok(stats.changed.villages > 0, 'the first build writes points');
+  assert.deepEqual(again.changed, { offices: 0, villages: 0, districts: 0 }, 'a rerun with the same data writes nothing');
+  assert.deepEqual({ ...again, changed: null }, { ...stats, changed: null }, 'and gives the same result');
+  const { vacuumGeoTables } = await import('./coordinates.js');
+  await vacuumGeoTables(db);
 
   const o = async (name: string) => (await db.query('SELECT place_coord, place_lat FROM geo_post_offices WHERE office_name = $1', [name])).rows[0];
   assert.equal((await o('Tetar B.O')).place_coord, 'office');

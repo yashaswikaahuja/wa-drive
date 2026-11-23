@@ -185,6 +185,16 @@ jobs:
             node scripts/import-coordinates.mjs
           fi
 
+      - name: Vacuum geo tables
+        if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
+        run: |
+          set -euo pipefail
+          # As the table owner (the app user may not own them). Imports leave dead row versions;
+          # without this, village search slows until autovacuum gets to them.
+          echo 'VACUUM (ANALYZE) geo_post_offices, geo_villages, geo_districts;' | \
+            $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""'
+          echo "vacuumed"
+
       - name: Row counts
         if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
         working-directory: packages/backend-address
