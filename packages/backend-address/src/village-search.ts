@@ -4,9 +4,9 @@
  * Sources: LGD villages, their hamlets (geo_village_aliases), and towns, which are India Post
  * head and sub post offices (LGD's village list has no urban places such as Gaya or Patna).
  *
- * Ranking: the profile's district first, then its state, then the rest of India; a full
- * name match anywhere still beats a weak sound-alike next door. Outside the profile's state
- * only names that start with what was typed, or sound very close, are shown.
+ * Ranking: the profile's district first, then its state, then the rest of India. Inside the
+ * district sound-alikes count (spelling variants of the customer's own village); elsewhere only
+ * names that start with what was typed are searched, which keeps each keystroke fast.
  */
 import { placeKey, postOfficeDisplay } from './normalize.js';
 import { aliasRows, matchDistricts, type Db, type VillageRow } from './resolver.js';
@@ -35,19 +35,25 @@ export interface VillageSearchOptions {
   limit?: number;
 }
 
-const DISTRICT_BONUS = 0.6;
+const DISTRICT_BONUS = 1.2;
 const STATE_BONUS = 0.3;
 /** Outside the profile's state, a sound-alike must be at least this close to be shown. */
 const FAR_MIN_SIMILARITY = 0.6;
+/** A town and a village with the same name: the town is more likely what was meant. */
+const TOWN_BONUS = 0.1;
 
 interface Scored { s: VillageSuggestion; score: number }
 
-async function villageRows(db: Db, key: string, where: string, params: unknown[], limit: number): Promise<VillageRow[]> {
+/**
+ * fuzzy: sound-alikes too (pg_trgm %). Only used inside a district: over a whole state or India
+ * it cannot use the index well and takes about a second; those scopes match on the name start.
+ */
+async function villageRows(db: Db, key: string, where: string, params: unknown[], limit: number, fuzzy: boolean): Promise<VillageRow[]> {
   const { rows } = await db.query(
     `SELECT village_code, village_name, subdistrict_name, block_name, district_name, state_name,
             similarity(village_key, $1) AS sim
        FROM geo_villages
-      WHERE (village_key LIKE $1 || '%' OR village_key % $1) ${where}
+      WHERE (village_key LIKE $1 || '%' ${fuzzy ? 'OR village_key % $1' : ''}) ${where}
       ORDER BY (village_key LIKE $1 || '%') DESC, sim DESC, village_name
       LIMIT ${limit}`,
     [key, ...params],
@@ -55,11 +61,11 @@ async function villageRows(db: Db, key: string, where: string, params: unknown[]
   return rows.map((r: any) => ({ ...r, sim: Number(r.sim) }));
 }
 
-async function townRows(db: Db, key: string, where: string, params: unknown[], limit: number) {
+async function townRows(db: Db, key: string, where: string, params: unknown[], limit: number, fuzzy: boolean) {
   const { rows } = await db.query(
     `SELECT office_name, pincode, district_name, state_name, similarity(office_key, $1) AS sim
        FROM geo_post_offices
-      WHERE (office_key LIKE $1 || '%' OR office_key % $1)
+      WHERE (office_key LIKE $1 || '%' ${fuzzy ? 'OR office_key % $1' : ''})
         AND (upper(coalesce(office_type, '')) IN ('HO', 'SO') OR office_name ~* '\\s(h|s)\\.?\\s*o\\.?$')
         ${where}
       ORDER BY (office_key LIKE $1 || '%') DESC, sim DESC, office_name
@@ -96,11 +102,12 @@ export async function searchVillages(db: Db, q: string, opts: VillageSearchOptio
   // Each scope gets its own query so a weak match next door is not crowded out by India.
   // All of India only from 3 letters: two letters match too much to rank usefully.
   const india = key.replace(/ /g, '').length >= 3;
-  const villageQueries: Promise<VillageRow[]>[] = india ? [villageRows(db, key, '', [], limit * 2)] : [];
-  if (states.length) villageQueries.push(villageRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit * 2));
-  if (districtCodes.length) villageQueries.push(villageRows(db, key, 'AND district_code = ANY($2::int[])', [districtCodes], limit));
-  const townQueries = india ? [townRows(db, key, '', [], limit)] : [];
-  if (states.length) townQueries.push(townRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit));
+  const villageQueries: Promise<VillageRow[]>[] = india ? [villageRows(db, key, '', [], limit * 2, false)] : [];
+  if (states.length) villageQueries.push(villageRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit * 2, false));
+  if (districtCodes.length) villageQueries.push(villageRows(db, key, 'AND district_code = ANY($2::int[])', [districtCodes], limit, true));
+  const townQueries = india ? [townRows(db, key, '', [], limit, false)] : [];
+  if (states.length) townQueries.push(townRows(db, key, 'AND state_key = ANY($2::text[])', [states], limit, false));
+  if (districtNames.size) townQueries.push(townRows(db, key, 'AND district_key = ANY($2::text[])', [[...districtNames]], limit, true));
   const [villageSets, hamlets, townSets] = await Promise.all([
     Promise.all(villageQueries),
     india || states.length ? aliasRows(db, key, '', [], limit) : Promise.resolve([] as VillageRow[]),
@@ -118,7 +125,7 @@ export async function searchVillages(db: Db, q: string, opts: VillageSearchOptio
     const prefix = placeKey(name).startsWith(key);
     const { bonus, near } = nearness(s.district, s.state);
     if (!near && !prefix && sim < FAR_MIN_SIMILARITY) return;
-    const score = sim + (prefix ? 1 : 0) + bonus;
+    const score = sim + (prefix ? 1 : 0) + bonus + (s.kind === 'town' ? TOWN_BONUS : 0);
     const id = `${s.kind}:${s.code ?? `${s.name}|${s.district}|${s.pincode}`}`;
     const seen = scored.get(id);
     if (!seen || score > seen.score) scored.set(id, { s, score });

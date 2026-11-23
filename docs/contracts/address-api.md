@@ -9,10 +9,10 @@ Village and town suggestions while the operator types.
 
 Query: `q` (2 to 80 characters, required), `district`, `state` (optional, at most 80 each).
 
-Ranking: the given district first, then its state, then the rest of India. A name that starts
-with what was typed ranks above a sound-alike, so a full match in another district beats a weak
-one next door. Outside the state only prefix matches and very close sound-alikes are returned.
-All of India is searched from 3 letters on.
+Ranking: the given district first, then its state, then the rest of India. Sound-alikes are
+matched only inside the district (spelling variants of the customer's own village); the state and
+India are searched by name start, which keeps each request fast. A town ranks just above a
+village with the same name. All of India is searched from 3 letters on.
 
 Response: up to 10 items.
 

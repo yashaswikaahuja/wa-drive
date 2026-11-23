@@ -463,4 +463,19 @@ test('village search: a full match in the state beats a weak one in the district
 
   const far = await searchVillages(db, 'Rajgarh', { district: 'Gaya', state: 'Bihar' });
   assert.equal(far[0]?.district, 'Jhalawar', 'a full match elsewhere is still found');
+  // Seen live: "bika" from a Gaya profile listed short Bihar names before Bikaipur (Gaya).
+  await v(4004, 'Bhikaha', 'Bairgania', 222, 'Sitamarhi', 10, 'Bihar');
+  const bika = await searchVillages(db, 'bika', { district: 'Gaya', state: 'Bihar' });
+  assert.equal(bika[0]?.name, 'Bikaipur', 'own district first');
+
+  // A city and same-name villages: the town comes first.
+  await v(4005, 'Patna', 'Bhabua', 225, 'Kaimur (Bhabua)', 10, 'Bihar');
+  await db.query(
+    `INSERT INTO geo_post_offices (office_name, office_key, office_type, pincode, district_name, district_key, state_name, state_key)
+     VALUES ('Patna H.O', $1, 'HO', '800001', 'Patna', $2, 'Bihar', $3)`,
+    [postOfficeKey('Patna H.O'), placeKey('Patna'), placeKey('Bihar')],
+  );
+  const patna = await searchVillages(db, 'Patna', { district: 'Gaya', state: 'Bihar' });
+  assert.equal(patna[0]?.kind, 'town');
+  assert.equal(patna[0]?.pincode, '800001');
 });
