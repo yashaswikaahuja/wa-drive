@@ -85,14 +85,14 @@
   --wa-avatar-fg: 142 64% 28%;
 }
 
-/* Dark Hub — cafe ink night with marigold accents. Toggle via Settings (cc-theme). */
+/* Dark Hub — pure black with marigold accents. Toggle via Settings (cc-theme). */
 html[data-theme="dark"] {
-  --ink: 38 28% 94%;
-  --ink-soft: 35 16% 78%;
-  --paper: 220 28% 8%;
-  --paper-deep: 220 26% 11%;
-  --chrome: 220 40% 7%;
-  --chrome-deep: 220 36% 11%;
+  --ink: 38 20% 92%;
+  --ink-soft: 35 10% 72%;
+  --paper: 0 0% 7%;
+  --paper-deep: 0 0% 10%;
+  --chrome: 0 0% 5%;
+  --chrome-deep: 0 0% 8%;
   --marigold: 28 95% 58%;
   --marigold-deep: 28 92% 62%;
   --saffron: 35 95% 60%;
@@ -105,52 +105,52 @@ html[data-theme="dark"] {
   --pt-bg: var(--paper);
   --pt-ink: var(--ink);
   --pt-ink-soft: var(--ink-soft);
-  --pt-muted: 35 12% 62%;
-  --pt-card: 220 24% 12%;
-  --pt-border: 220 16% 22%;
-  --pt-border-soft: 220 14% 18%;
-  --pt-secondary: 220 20% 16%;
+  --pt-muted: 35 8% 56%;
+  --pt-card: 0 0% 11%;
+  --pt-border: 0 0% 18%;
+  --pt-border-soft: 0 0% 14%;
+  --pt-secondary: 0 0% 14%;
   --pt-paper-deep: var(--paper-deep);
   --pt-marigold: var(--marigold);
   --pt-marigold-deep: var(--marigold-deep);
 
-  --background: #111820;
-  --background-secondary: #171e2a;
-  --foreground: #F3EEE6;
-  --card: #1a2230;
-  --card-hover: #212a3a;
-  --card-foreground: #F3EEE6;
-  --popover: #1a2230;
-  --popover-foreground: #F3EEE6;
+  --background: #111111;
+  --background-secondary: #181818;
+  --foreground: #F0EBE3;
+  --card: #1c1c1c;
+  --card-hover: #222222;
+  --card-foreground: #F0EBE3;
+  --popover: #1c1c1c;
+  --popover-foreground: #F0EBE3;
   --primary: #F98A1E;
   --primary-hover: #FF9B3D;
   --primary-foreground: #ffffff;
-  --secondary: #1e2736;
-  --secondary-foreground: #F3EEE6;
-  --muted: #1e2736;
-  --muted-foreground: #A39A8C;
+  --secondary: #222222;
+  --secondary-foreground: #F0EBE3;
+  --muted: #222222;
+  --muted-foreground: #9A9088;
   --accent: #F98A1E;
-  --accent-foreground: #111820;
+  --accent-foreground: #111111;
   --destructive: #F04363;
   --destructive-foreground: #ffffff;
-  --border: #2a3344;
-  --border-strong: #3a4558;
-  --input: #2a3344;
+  --border: #2a2a2a;
+  --border-strong: #383838;
+  --input: #2a2a2a;
   --ring: #F98A1E;
   --success: #3DBF86;
   --warning: #F0A020;
   --danger: #F04363;
-  --glass: rgba(26, 34, 48, 0.86);
-  --glass-border: rgba(243, 238, 230, 0.08);
+  --glass: rgba(28, 28, 28, 0.88);
+  --glass-border: rgba(240, 235, 227, 0.08);
 
-  --shadow-paper: 0 1px 0 hsl(0 0% 100% / 0.04), 0 8px 24px -12px hsl(0 0% 0% / 0.55);
-  --shadow-lift: 0 2px 0 hsl(0 0% 100% / 0.04), 0 24px 60px -24px hsl(0 0% 0% / 0.65);
+  --shadow-paper: 0 1px 0 hsl(0 0% 100% / 0.04), 0 8px 24px -12px hsl(0 0% 0% / 0.65);
+  --shadow-lift: 0 2px 0 hsl(0 0% 100% / 0.04), 0 24px 60px -24px hsl(0 0% 0% / 0.75);
   --gradient-marigold: linear-gradient(180deg, hsl(28 95% 58%), hsl(18 92% 48%));
-  --dot-grid: hsl(38 30% 90% / 0.05);
-  --wa-chat-bg: 220 26% 10%;
-  --wa-chat-dot: 142 35% 55% / 0.09;
-  --wa-bubble: 142 22% 16%;
-  --wa-bubble-border: 142 18% 24%;
+  --dot-grid: hsl(38 20% 90% / 0.04);
+  --wa-chat-bg: 0 0% 9%;
+  --wa-chat-dot: 142 35% 55% / 0.08;
+  --wa-bubble: 142 18% 14%;
+  --wa-bubble-border: 142 15% 20%;
   --wa-avatar-fg: 142 45% 62%;
 }
 
