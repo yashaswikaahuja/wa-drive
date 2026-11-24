@@ -1,0 +1,70 @@
+name: AWS MVP address check
+
+# Fixed address searches (Rajgir, Gaya, Patna, Charwara, Bikaipur, Rampur from different cafes)
+# run inside the live backend container, so the deployed code and the live data are checked
+# together. Runs after every backend deploy and every address data run, or by hand.
+# A failure turns the run red; it does not roll anything back (a data problem would come back
+# with the old image too). The cases are in packages/backend-address/scripts/live-check.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      max_ms:
+        description: "Fail when one search takes longer than this (ms). Blank = report only"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      max_ms:
+        type: string
+        default: ""
+    secrets:
+      AWS_MVP_SSH_KEY: { required: true }
+
+concurrency:
+  group: aws-mvp-address-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HOST: ubuntu@44.219.62.198
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        env:
+          MAX_MS: ${{ inputs.max_ms }}
+        run: |
+          if [ -n "$MAX_MS" ] && ! printf '%s\n' "$MAX_MS" | grep -Eq '^[0-9]{1,6}$'; then
+            echo "::error::max_ms must be a whole number of milliseconds"; exit 1
+          fi
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "::error::AWS_MVP_SSH_KEY is empty"; exit 1; fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+
+      - name: Run the checks in the backend container
+        env:
+          MAX_MS: ${{ inputs.max_ms }}
+        run: |
+          set -euo pipefail
+          # The script arrives on stdin; the container supplies DATABASE_URL and the deployed
+          # @cybercontrol/backend-address. Output is place names and timings only.
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=20 -i ~/.ssh/aws.pem "$HOST" \
+            "cd /opt/cybercontrol-docker && sudo docker compose exec -T -e CHECK_MAX_MS='$MAX_MS' backend node --input-type=module -" \
+            < packages/backend-address/scripts/live-check.mjs
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/aws.pem

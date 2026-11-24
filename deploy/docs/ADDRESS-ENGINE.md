@@ -23,6 +23,11 @@ Migration 023 and map points only: `migrate` on, `import_coordinates` on, the ot
 Apply 023 **before** deploying a backend that includes it: village search and the resolver read
 the new columns.
 
+After the data run and after every backend deploy, the **AWS MVP address check** workflow runs
+fixed searches inside the backend container (`packages/backend-address/scripts/live-check.mjs`).
+A red check means a known answer dropped out or the near-cafe order changed; it does not roll
+the backend back. Run it by hand from the Actions tab; `max_ms` also fails slow searches.
+
 The sections below describe the same steps by hand.
 
 ## 1. Schema
