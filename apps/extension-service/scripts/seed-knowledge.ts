@@ -63,7 +63,9 @@ const FIELD_ALIASES = {
   village:        ['village_name', 'gram', 'gaon'],
   post_office:    ['post', 'po', 'post_name'],
   police_station: ['thana', 'ps'],
-  sub_division:   ['subdivision', 'sub_div', 'anumandal', 'anchal', 'circle'],
+  sub_division:   ['subdivision', 'sub_div', 'anumandal'],
+  // LGD sub-district: tehsil, taluk, or in Bihar the anchal (circle office area).
+  sub_district:   ['subdistrict', 'tehsil', 'tahsil', 'taluka', 'taluk', 'anchal'],
   block:          ['block_name', 'taluka', 'tehsil', 'prakhnd'],
   house_no:       ['house_number', 'house', 'flat_no', 'door_no'],
   street:         ['street_name', 'road', 'lane'],
@@ -102,6 +104,7 @@ const HINDI_SYNONYMS = {
   district: ['जिला', 'jila'],
   block: ['प्रखंड', 'prakhnd', 'prakhand'],
   sub_division: ['अनुमंडल', 'anumandal'],
+  sub_district: ['तहसील', 'अंचल', 'tehsil', 'anchal'],
   village: ['ग्राम', 'gram', 'gaon'],
   nationality: ['राष्ट्रीयता', 'rashtriyata'],
   marital_status: ['विवाह', 'vivah'],

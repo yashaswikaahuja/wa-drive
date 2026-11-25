@@ -13,4 +13,12 @@ CyberControl field mapper - fuzzy match, rule engine wiring, AI match (TypeScrip
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Only parts documented so far:
+
+- **Address levels** (`src/field-aliases.ts`, `src/match-profile-fields.ts`). The profile keeps
+  `sub_division` (anumandal, e.g. Neemchak Bathani), `sub_district` (LGD sub-district: the anchal or
+  circle in Bihar, the tehsil or taluk elsewhere, e.g. Muhra) and `block` (prakhand, e.g. Mohra)
+  apart. Anchal, Tehsil, Taluka and Sub District fields take `sub_district`; a profile without one
+  falls back to `block` for Tehsil and Taluka. A label that names the block ("Block / Tehsil")
+  takes `block`. Anchal is never filled with the sub-division. A field the extractor calls
+  `circle` is the office to apply to and is never filled from the profile.

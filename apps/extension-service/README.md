@@ -35,6 +35,12 @@ Repo map: `docs/REPO-MAP.md`.
 | `DELETE /api/adapters/:hostname/:componentClass` | Remove an adapter | none | `data/adapters.json` |
 | `GET  /health` | Health check | none | — |
 
+Mapping backfill (`src/http/routes/label-mapper.ts`) and the knowledge seed
+(`scripts/seed-knowledge.ts`) follow the extension's address levels: Anchal, Tehsil and Sub District
+labels map to `sub_district`, Anumandal and Sub-Division to `sub_division`, a label naming the block
+to `block`. Circle maps to nothing (it is the office to apply to). See
+`docs/decisions/sub-district-vs-sub-division.md`.
+
 ## How requests reach this service
 
 ```

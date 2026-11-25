@@ -1,7 +1,7 @@
 /** Address fields the village pick can fill, in profile order. */
 export const FILL_FIELDS = [
   { key: 'city', label: 'City' },
-  { key: 'sub_district', label: 'Sub-District / Tehsil' },
+  { key: 'sub_district', label: 'Circle (Anchal) / Tehsil' },
   { key: 'block', label: 'Block' },
   { key: 'district', label: 'District' },
   { key: 'state', label: 'State' },
