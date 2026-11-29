@@ -23,9 +23,9 @@ Response: up to 10 items.
 ```json
 [
   { "kind": "hamlet", "code": 255133, "name": "Charwara", "lgdVillage": "Bikaipur", "subDistrict": "Muhra",
-    "block": "Mohra", "district": "Gaya", "state": "Bihar" },
+    "block": "Mohra", "subDivision": "Neemchak Bathani", "district": "Gaya", "state": "Bihar" },
   { "kind": "town", "code": null, "name": "Rajgir", "lgdVillage": null, "subDistrict": null, "block": null,
-    "district": "Nalanda", "state": "Bihar", "pincode": "803116", "postOffice": "Rajgir", "distanceKm": 40 }
+    "subDivision": null, "district": "Nalanda", "state": "Bihar", "pincode": "803116", "postOffice": "Rajgir", "distanceKm": 40 }
 ]
 ```
 
@@ -34,6 +34,10 @@ Response: up to 10 items.
   Post head or sub office, since LGD's village list has no urban places; `pincode` and
   `postOffice` set, `code` null).
 - `name` goes in the village field.
+- `subDivision` (nullable): the sub-division (anumandal) of the village's block, from
+  `geo_block_subdivisions` (migration 025, Bihar only). A village LGD gives no block takes the
+  sub-division its sub-district's other villages share, only when they all agree. Null for towns,
+  other states, and servers where 025 is not applied. Clients treat a missing field as null.
 - `distanceKm` (optional): straight-line km from the cafe, rounded. Present only when the cafe's
   location is GPS or typed and the place's map point is its own or its sub-district's centre
   (a district centre is too rough to show). Show it as approximate ("~40 km").

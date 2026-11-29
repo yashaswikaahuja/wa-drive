@@ -83,6 +83,14 @@ hamlet (`place.kind = 'hamlet'`, `place.village` the LGD village), keeps the ham
 village value, fills sub-district and block from LGD and shares learned facts with the LGD
 village. The resolver works without the table until 022 is applied.
 
+**Sub-divisions** (`geo_block_subdivisions`, migration 025): LGD's village and sub-district lists
+stop at the block, but Bihar forms (RTPS) ask for the sub-division (anumandal) first and load the
+Block list only after it. The migration holds the 537 Bihar blocks in their 101 sub-divisions, taken
+from the Bihar General Administration Department's listing in LGD
+(`scripts/block-subdivisions-from-lgd.mjs` regenerates it; add a migration to refresh). Village
+search adds `subDivision` to each village or hamlet from its block; the resolver does not set it yet.
+Search works without the table until 025 is applied.
+
 Rules:
 
 - Shared tables hold geography only. Evidence rows carry a workspace id and a sha256 of the

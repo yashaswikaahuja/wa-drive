@@ -39,7 +39,7 @@ test('picking a village saves the village and the ticked address fields', async 
       return json({ ok: true, id: 'p1', created: false, redirected: false, name: 'Test Person' });
     }
     if (url.pathname.endsWith('/address/villages')) {
-      return json([{ kind: 'village', code: 255133, name: 'Bikaipur', lgdVillage: null, subDistrict: 'Muhra', block: 'Mohra', district: 'Gaya', state: 'Bihar' }]);
+      return json([{ kind: 'village', code: 255133, name: 'Bikaipur', lgdVillage: null, subDistrict: 'Muhra', block: 'Mohra', subDivision: 'Neemchak Bathani', district: 'Gaya', state: 'Bihar' }]);
     }
     if (url.pathname.endsWith('/address/resolve')) {
       return json({ fields: { police_station: { value: 'Atri', source: 'learned', confidence: 0.85, needsReview: false } }, options: {} });
@@ -60,6 +60,7 @@ test('picking a village saves the village and the ticked address fields', async 
   expect(fields.village).toMatchObject({ value: 'Bikaipur', source: 'manual' });
   expect(fields.sub_district).toMatchObject({ value: 'Muhra', source: 'address_engine', addressSource: 'reference' });
   expect(fields.block).toMatchObject({ value: 'Mohra' });
+  expect(fields.sub_division, 'the sub-division is its own field, not the circle').toMatchObject({ value: 'Neemchak Bathani', source: 'address_engine', addressSource: 'reference' });
   expect(fields.state).toMatchObject({ value: 'Bihar' });
   expect(fields.police_station).toMatchObject({ value: 'Atri', addressSource: 'learned' });
   expect(fields.district, 'already Gaya on the profile').toBeUndefined();

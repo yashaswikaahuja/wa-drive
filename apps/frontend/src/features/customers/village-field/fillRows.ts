@@ -3,6 +3,7 @@ export const FILL_FIELDS = [
   { key: 'city', label: 'City' },
   { key: 'sub_district', label: 'Circle (Anchal) / Tehsil' },
   { key: 'block', label: 'Block' },
+  { key: 'sub_division', label: 'Sub-Division (Anumandal)' },
   { key: 'district', label: 'District' },
   { key: 'state', label: 'State' },
   { key: 'post_office', label: 'Post Office' },
@@ -18,6 +19,8 @@ export interface VillageSuggestion {
   lgdVillage: string | null;
   subDistrict: string | null;
   block: string | null;
+  /** Sub-division (anumandal) of the block (Bihar); absent from older servers. */
+  subDivision?: string | null;
   district: string;
   state: string;
   /** Towns only. */
@@ -64,7 +67,7 @@ export function buildFillRows(
 ): FillRow[] {
   // From the pick itself: LGD for villages and hamlets, India Post for towns.
   const lgd: Record<string, string | null | undefined> = {
-    sub_district: pick.subDistrict, block: pick.block, district: pick.district, state: pick.state,
+    sub_district: pick.subDistrict, block: pick.block, sub_division: pick.subDivision, district: pick.district, state: pick.state,
     ...(pick.kind === 'town' ? { city: pick.name, post_office: pick.postOffice, pincode: pick.pincode } : {}),
   };
   const rows: FillRow[] = [];

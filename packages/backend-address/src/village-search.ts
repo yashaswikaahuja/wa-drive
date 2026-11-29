@@ -29,6 +29,8 @@ export interface VillageSuggestion {
   lgdVillage: string | null;
   subDistrict: string | null;
   block: string | null;
+  /** Sub-division (anumandal) of the block, from geo_block_subdivisions (Bihar). Null when unknown. */
+  subDivision: string | null;
   district: string;
   state: string;
   /** Towns only: the office's PIN code and name. */
@@ -228,17 +230,50 @@ export async function searchVillages(db: Db, q: string, opts: VillageSearchOptio
   };
 
   for (const r of villageSets.flat()) {
-    add({ kind: 'village', code: r.village_code, name: r.village_name, lgdVillage: null, subDistrict: r.subdistrict_name ?? null, block: r.block_name ?? null, district: r.district_name, state: r.state_name }, r.village_name, r.sim, point(r));
+    add({ kind: 'village', code: r.village_code, name: r.village_name, lgdVillage: null, subDistrict: r.subdistrict_name ?? null, block: r.block_name ?? null, subDivision: null, district: r.district_name, state: r.state_name }, r.village_name, r.sim, point(r));
   }
   for (const r of hamlets) {
-    add({ kind: 'hamlet', code: r.village_code, name: r.alias_name!, lgdVillage: r.village_name, subDistrict: r.subdistrict_name ?? null, block: r.block_name ?? null, district: r.district_name, state: r.state_name }, r.alias_name!, r.sim, point(r));
+    add({ kind: 'hamlet', code: r.village_code, name: r.alias_name!, lgdVillage: r.village_name, subDistrict: r.subdistrict_name ?? null, block: r.block_name ?? null, subDivision: null, district: r.district_name, state: r.state_name }, r.alias_name!, r.sim, point(r));
   }
   for (const r of townSets.flat()) {
     const name = postOfficeDisplay(r.office_name);
-    add({ kind: 'town', code: null, name, lgdVillage: null, subDistrict: null, block: null, district: r.district_name, state: r.state_name, pincode: r.pincode, postOffice: name }, name, r.sim, point(r));
+    add({ kind: 'town', code: null, name, lgdVillage: null, subDistrict: null, block: null, subDivision: null, district: r.district_name, state: r.state_name, pincode: r.pincode, postOffice: name }, name, r.sim, point(r));
   }
-  return [...scored.values()]
+  const top = [...scored.values()]
     .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name))
     .slice(0, limit)
     .map((x) => x.s);
+  await addSubDivisions(db, top);
+  return top;
+}
+
+/**
+ * Sets subDivision on the villages and hamlets in the result: one query on the few rows shown.
+ * The block decides. Many LGD villages have a sub-district but no block; those take the
+ * sub-division their sub-district's other villages have, only when all of them agree. Without
+ * the table (migration 025 not applied) the field stays null.
+ */
+async function addSubDivisions(db: Db, items: VillageSuggestion[]): Promise<void> {
+  const codes = [...new Set(items.filter((s) => s.code != null).map((s) => s.code as number))];
+  if (!codes.length) return;
+  try {
+    const { rows } = await db.query(
+      `SELECT v.village_code, COALESCE(own.subdivision_name, via_sub.subdivision_name) AS subdivision_name
+         FROM geo_villages v
+         LEFT JOIN geo_block_subdivisions own ON own.block_code = v.block_code
+         LEFT JOIN LATERAL (
+           SELECT min(b.subdivision_name) AS subdivision_name
+             FROM geo_villages w JOIN geo_block_subdivisions b ON b.block_code = w.block_code
+            WHERE v.block_code IS NULL AND w.district_code = v.district_code
+              AND w.subdistrict_code = v.subdistrict_code
+           HAVING count(DISTINCT b.subdivision_name) = 1
+         ) via_sub ON true
+        WHERE v.village_code = ANY($1::int[])`,
+      [codes],
+    );
+    const byVillage = new Map<number, string>(rows.filter((r: any) => r.subdivision_name).map((r: any) => [Number(r.village_code), r.subdivision_name]));
+    for (const s of items) if (s.code != null) s.subDivision = byVillage.get(s.code) ?? null;
+  } catch (e: any) {
+    if (e?.code !== '42P01') throw e;
+  }
 }

@@ -11,7 +11,7 @@ and `/owner/address/facts` (owner panel, tailnet + owner key).
 ## 0. Production (AWS host)
 
 Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
-`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 to 023 (022 adds village hamlets and links Charwara to Bikaipur; 023 adds map points), loads the
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 to 023 and 025 (022 adds village hamlets and links Charwara to Bikaipur; 023 adds map points; 025 maps Bihar blocks to sub-divisions), loads the
 datasets below through an SSH tunnel to the postgres container, rebuilds the map points, and
 prints row counts. Re-run it monthly with `migrate` off to refresh the data. Then deploy the
 backend (Deploy (manual), target `backend`). The UIDAI keys ship inside the backend image, so no
@@ -22,6 +22,10 @@ Migration 022 alone (no data reload): run the workflow with `migrate` on and all
 Migration 023 and map points only: `migrate` on, `import_coordinates` on, the other imports off.
 Apply 023 **before** deploying a backend that includes it: village search and the resolver read
 the new columns.
+
+Migration 025 (Bihar block to sub-division table, 537 rows, no import): `migrate` on, all imports off.
+Village search works without it and simply leaves `subDivision` empty, so the order against the
+backend deploy does not matter.
 
 The sections below describe the same steps by hand.
 
