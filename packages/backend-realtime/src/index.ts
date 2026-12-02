@@ -1,12 +1,9 @@
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HttpServer } from 'http';
 import jwt from 'jsonwebtoken';
-import { JWT_SECRET, REDIS_URL, WORKER_SECRET } from '@cybercontrol/backend-core';
+import { JWT_SECRET, REDIS_URL } from '@cybercontrol/backend-core';
 
 let io: SocketIOServer;
-let workerSocket: any = null;
-let workerConnected = false;
-let lastQrCode: string | null = null;
 const QR_TTL_MS = 40_000;
 const workspaceQRs = new Map<string, { qr: string; updatedAt: number }>();
 let qrRedis: any = null;
@@ -36,7 +33,22 @@ async function getQrRedis(): Promise<any | null> {
 
 const qrKey = (wsId: string) => `wa:qr:${wsId}`;
 export function getIO() { return io; }
-export function getHubStatus() { return { connected: workerConnected, qrCode: lastQrCode }; }
+
+/**
+ * Workspace of a Hub login token, or null. Same rules as backend-core's authMiddleware: purpose
+ * tokens (OAuth state) and MCP tokens are not logins. Only `handshake.auth.token` is read, so the
+ * token never sits in a URL (proxy logs).
+ */
+export function workspaceFromToken(token: unknown): string | null {
+  if (typeof token !== 'string' || !token) return null;
+  try {
+    const decoded: any = jwt.verify(token, JWT_SECRET);
+    if (!decoded || decoded.purpose || decoded.mcpClientId || decoded.mcpSessionId) return null;
+    return typeof decoded.workspaceId === 'string' && decoded.workspaceId ? decoded.workspaceId : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function getWorkspaceQR(wsId: string): Promise<string | null> {
   if (REDIS_URL) {
@@ -83,8 +95,9 @@ export async function getWorkspaceQRWithAge(wsId: string): Promise<{ qr: string 
 
 export function setupSocket(httpServer: HttpServer) {
   io = new SocketIOServer(httpServer, {
+    // Clients only listen, so inbound messages stay small.
     cors: { origin: '*', methods: ['GET', 'POST'] }, transports: ['websocket', 'polling'],
-    pingInterval: 20000, pingTimeout: 25000, maxHttpBufferSize: 1e7,
+    pingInterval: 20000, pingTimeout: 25000, maxHttpBufferSize: 1e5,
   });
   if (REDIS_URL) void (async () => {
     try {
@@ -99,37 +112,18 @@ export function setupSocket(httpServer: HttpServer) {
       console.log('[Socket] Redis adapter attached — realtime events fan out across instances');
     } catch (e: any) { console.error('[Socket] Redis adapter failed; continuing single-instance:', e.message); }
   })();
+  io.use((socket, next) => {
+    const workspaceId = workspaceFromToken(socket.handshake.auth?.token);
+    if (!workspaceId) return next(new Error('unauthorized'));
+    socket.data.workspaceId = workspaceId;
+    next();
+  });
+  // Server → client only. Every event goes to one workspace room (`io.to(workspaceId)`).
+  // The old client → server relays (connection:status, new_whatsapp_file, upload:*, worker:register,
+  // request:status) let any socket broadcast to every cafe or inject files into a cafe's inbox.
+  // No client used them: the WhatsApp worker reports over HTTP (/api/worker/*).
   io.on('connection', (socket) => {
-    if (socket.handshake.auth?.secret === WORKER_SECRET) {
-      workerSocket = socket; workerConnected = false; console.log('[Hub] Worker auto-registered via auth');
-    }
-    socket.on('worker:register', ({ secret }) => {
-      if (secret !== WORKER_SECRET) { socket.disconnect(); return; }
-      workerSocket = socket; console.log('[Hub] Worker registered');
-    });
-    socket.on('connection:status', (payload: any) => {
-      workerConnected = payload.connected;
-      if (payload.connected) lastQrCode = null; else if (payload.qrCode) lastQrCode = payload.qrCode;
-      io.emit('connection:status', payload);
-    });
-    socket.on('request:status', () => socket.emit('connection:status', { connected: workerConnected, ...(lastQrCode ? { qrCode: lastQrCode } : {}) }));
-    const token = socket.handshake.auth?.token || socket.handshake.query?.token;
-    if (token) try {
-      const decoded: any = jwt.verify(token as string, JWT_SECRET);
-      if (decoded.workspaceId) { socket.join(decoded.workspaceId); console.log('[Socket] Joined room:', decoded.workspaceId.slice(0, 8)); }
-    } catch {}
-    socket.on('new_whatsapp_file', (file: any) => {
-      if (!file?.workspaceId) return;
-      io.to(file.workspaceId).emit('new_whatsapp_file', file);
-    });
-    socket.on('upload:queued', (data: any) => io.emit('upload:queued', data));
-    socket.on('upload:start', (data: any) => io.emit('upload:start', data));
-    socket.on('upload:done', (data: any) => io.emit('upload:done', data));
-    socket.on('upload:fail', (data: any) => io.emit('upload:fail', data));
-    socket.emit('connection:status', { connected: workerConnected, ...(lastQrCode ? { qrCode: lastQrCode } : {}) });
-    socket.on('disconnect', () => {
-      if (socket === workerSocket) { workerSocket = null; workerConnected = false; console.log('[Hub] Worker disconnected'); io.emit('connection:status', { connected: false }); }
-    });
+    socket.join(socket.data.workspaceId);
   });
   return io;
 }

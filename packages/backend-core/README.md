@@ -38,3 +38,5 @@ instead of raw values:
 - Never log customer names.
 
 This package must not import any other workspace package.
+`WORKER_SECRET` was removed from `config.ts`: its only user was the Socket.IO worker relay in
+backend-realtime, which no worker used. Worker calls are checked against `WA_SECRET`.
