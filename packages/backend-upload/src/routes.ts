@@ -17,6 +17,8 @@ const upload = multer({
 let hubUploadActive = 0;
 const hubUploadQueue: Array<() => void> = [];
 const HUB_UPLOAD_CONCURRENCY = 1;
+// workspace|phone|fileName of uploads in progress (see the dedup step in POST /upload).
+const inFlight = new Set<string>();
 
 function acquireUploadSlot(): Promise<void> {
   return new Promise(resolve => {
@@ -68,10 +70,19 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
   const logFile = `${fileExt(fileName)} ${(fileSize / 1024).toFixed(0)}KB from ${maskPhone(phone)} ws=${ws8}`;
 
   console.log(`[Hub] Upload queued: ${logFile}`);
-  // Upload dedup: check if same file already uploaded for this customer in last 60s
+  // Dedup: the worker names each WhatsApp message's file the same way on every retry (it queues
+  // files the hub did not take), so a name this customer already has means it is already stored.
+  // No time window: a retry can come days later, once the cafe links Drive.
+  const flightKey = `${uploadWsId}|${phone}|${fileName}`;
+  if (inFlight.has(flightKey)) {
+    // The first copy is still uploading; ask the worker to come back rather than store it twice.
+    return res.status(503).json({ error: 'Same file is still uploading; retry later' });
+  }
+  inFlight.add(flightKey);
+  res.on('close', () => inFlight.delete(flightKey));
   try {
     const dedupCheck = await pool.query(
-      "SELECT id FROM drive_files WHERE workspace_id=$1 AND customer_id=$2 AND file_name=$3 AND uploaded_at > now() - interval '60 seconds'",
+      'SELECT id FROM drive_files WHERE workspace_id=$1 AND customer_id=$2 AND file_name=$3 LIMIT 1',
       [uploadWsId, phone, fileName]
     );
     if (dedupCheck.rows.length > 0) {

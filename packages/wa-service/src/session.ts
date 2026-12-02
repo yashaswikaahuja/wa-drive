@@ -12,6 +12,14 @@ import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-a
 import { downloadMedia, getExtFromMsg } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
 import { maskJid, maskPhone } from './log-safe.js';
+import { createOutbox } from './outbox.js';
+
+/** When the customer sent the message, in ms. Baileys gives seconds as a number or a protobuf Long. */
+function messageTimeMs(msg: any): number {
+  const t = msg?.messageTimestamp;
+  const sec = typeof t === 'number' ? t : Number(t?.toNumber?.() ?? t?.low ?? t ?? 0);
+  return Number.isFinite(sec) && sec > 0 ? sec * 1000 : Date.now();
+}
 
 // Hard Signal corruption may delete the saved login. A single old message that
 // cannot be decrypted must not close the socket.
@@ -118,6 +126,15 @@ export function createSessionManager({
   const sessions = new Map();
   const { AUTH_DIR, pgPool } = config;
   const { uploadToParent, notifyParent, resolveLid, fetchContactName } = parent;
+  // Files the hub did not take yet (hub down, 5xx, Drive not linked) wait here and are retried.
+  const outbox = createOutbox({
+    dir: config.UPLOAD_OUTBOX_DIR,
+    maxBytes: config.UPLOAD_OUTBOX_MAX_MB * 1024 * 1024,
+    maxAgeMs: config.UPLOAD_OUTBOX_MAX_DAYS * 24 * 60 * 60_000,
+    upload: (job, buffer) =>
+      uploadToParent(job.workspaceId, buffer, job.fileName, job.phone, job.senderName, job.profilePicUrl),
+  });
+  outbox.start();
 
   async function ensureContactsTable() {
     // @ts-expect-error TS(2339): Property '_done' does not exist on type '() => Pro... Remove this comment to see the full error message
@@ -647,12 +664,29 @@ export function createSessionManager({
           }
 
           const ext = getExtFromMsg(msg);
-          const fileName = `${phone}_${Date.now()}_file.${ext}`;
+          // Stable per WhatsApp message (time it was sent + message id). A retry from the outbox
+          // sends the same name, and the hub skips a name it already stored for this customer.
+          const sentMs = messageTimeMs(msg);
+          const msgId = String(msg.key.id || sentMs).replace(/[^A-Za-z0-9]/g, '');
+          const fileName = `${phone}_${sentMs}_${msgId.slice(-8)}.${ext}`;
 
-          await uploadToParent(workspaceId, buffer, fileName, phone, pushName, profilePicUrl);
-          session.lastUploadAt = new Date().toISOString();
-          session.failedMediaDownloads = 0;
-          console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded .${ext} from ${maskPhone(phone)}`);
+          const result = await outbox.deliver(
+            {
+              id: `${workspaceId.slice(0, 8)}_${msgId}`,
+              workspaceId,
+              phone,
+              senderName: pushName,
+              profilePicUrl,
+              fileName,
+              receivedAt: Date.now(),
+            },
+            buffer,
+          );
+          if (result === 'sent') {
+            session.lastUploadAt = new Date().toISOString();
+            session.failedMediaDownloads = 0;
+            console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded .${ext} from ${maskPhone(phone)}`);
+          }
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           console.error(`[WA:${workspaceId.slice(0, 8)}] Media error:`, message);
