@@ -1,96 +1,122 @@
-# Database Backups & Restore Runbook
+# Database backups and restore
 
-Nightly offsite backups of the CyberControl Postgres, and how to restore them.
+Nightly, encrypted, offsite backups of the production Postgres on the AWS box, and how to restore
+them.
 
 ## At a glance
 ```
-  WHAT      full pg_dump of the cybercontrol DB → gzip → GCS bucket
-  WHERE     gs://cybercontrol-db-backups   (project cybercontrol-db-20260605, us-central1)
-  WHEN      nightly 02:30 UTC (cron on the app VM, gcp-worker)
-  RETENTION 30 days (bucket lifecycle auto-deletes older objects)
-  SIZE      ~3 MB gzipped per night
-  SCRIPT    deploy/scripts/db-backup.sh  (installed at /opt/cybercontrol-docker/db-backup.sh)
-  CREDS     SA db-backup@…  (objectAdmin on ONLY this bucket) key at
-            /opt/cybercontrol-docker/db-backup-key.json (root, 600)
+  WHAT      pg_dump -Fc of the cybercontrol database, encrypted with gpg (AES256)
+  WHERE     s3://cybercontrol-db-backups-<aws account id>/nightly/YYYY/MM/   (region ap-south-1)
+  WHEN      02:00 IST nightly (GitHub Actions schedule, may start late) + on demand
+  CHECK     every dump is restored into a throwaway Postgres before upload; a failed restore
+            fails the run and nothing is uploaded
+  RETENTION 35 days (S3 lifecycle rule on nightly/)
+  WORKFLOW  .github/workflows/aws-mvp-db-backup.yml
+  KEY       secret BACKUP_PASSPHRASE. Without it no backup can be decrypted.
 ```
 
-## Why it runs on the app VM (not the DB VM)
-The DB VM (`cybercontrol-db`) has no usable SSH. The app VM (`gcp-worker`) reaches Postgres over the
-tailnet (`cybercontrol-db:5432`) and has Docker (provides `pg_dump` via `postgres:15-alpine`). The
-backup is just `dump → gzip → HTTPS PUT to GCS`, so it doesn't need gcloud installed — it mints a GCS
-token from the SA key with a small python step. This keeps it **cloud-agnostic**: to move off GCS,
-swap the upload step for the new provider's PUT (S3/Backblaze), nothing else changes.
-
-## Architecture
+## How it works
 ```
-   cron 02:30 UTC (app VM)
-        │
-        ▼
-   db-backup.sh
-        │  pg_dump over tailnet
-        ▼
-   cybercontrol-db:5432 ──► gzip ──► GCS PUT ──► gs://cybercontrol-db-backups/cybercontrol-<ts>.sql.gz
-                                       (SA key → JWT → access token)
+ GitHub runner                                   AWS box 44.219.62.198
+ ─────────────                                   ─────────────────────
+ ssh ──────────────────────────────────────────► docker compose exec postgres pg_dump -Fc
+ db.dump ◄───────────────────────────────────────┘
+   │
+   ├─► pg_restore into a pgvector/pgvector:pg15 service container
+   │     row checks: ≥20 tables, ≥1 workspace, ≥1 user
+   ├─► gpg --symmetric AES256 (BACKUP_PASSPHRASE)
+   └─► aws s3 cp → s3://<bucket>/nightly/YYYY/MM/cybercontrol-<UTC timestamp>.dump.gpg
 ```
 
-## Verify backups are running
+The dump never touches the box's disk and is not stored by GitHub (no artifact). The runner deletes
+the plain and encrypted files when the run ends.
+
+The run summary shows the S3 key, the dump size and the restored row counts (counts only, no data).
+
+## One-time setup
+1. **Passphrase.** Generate one and save it in your password manager first:
+   ```bash
+   openssl rand -base64 32
+   ```
+   Add it as the repository secret `BACKUP_PASSPHRASE` (at least 20 characters).
+2. **AWS permissions.** The IAM user behind `AWS_ACCESS_KEY_ID` needs, on the backup bucket:
+   `s3:CreateBucket`, `s3:ListBucket`, `s3:PutObject`, `s3:GetObject`,
+   `s3:PutBucketPublicAccessBlock`, `s3:PutEncryptionConfiguration`,
+   `s3:PutLifecycleConfiguration`, plus `sts:GetCallerIdentity`.
+   The first run creates the bucket private (public access blocked) with default SSE.
+3. **Optional repo variables.** `BACKUP_S3_BUCKET` (default `cybercontrol-db-backups-<account>`),
+   `BACKUP_S3_REGION` (default `ap-south-1`).
+4. Run it once by hand: Actions → *AWS MVP database backup* → Run workflow. Check that the summary
+   lists an S3 object and sensible row counts.
+
+## Is it running?
+- Actions → *AWS MVP database backup*: the last run should be green and less than a day old.
+- A failed scheduled run makes GitHub email the person who last edited the `cron:` line of the
+  workflow. Keep that person's GitHub notification email working.
+- From a machine with AWS access:
+  ```bash
+  aws s3 ls s3://cybercontrol-db-backups-<account>/nightly/ --recursive | tail
+  ```
+
+## Restore
+
+### 1. Download and decrypt
 ```bash
-# list recent backups (from any box with gcloud authed as kishynay)
-gcloud storage ls -l gs://cybercontrol-db-backups/ | tail
+aws s3 cp s3://cybercontrol-db-backups-<account>/nightly/2026/12/cybercontrol-<ts>.dump.gpg .
+gpg --batch --pinentry-mode loopback --passphrase-file <(printf '%s' "$BACKUP_PASSPHRASE") \
+    -o cybercontrol.dump -d cybercontrol-<ts>.dump.gpg
+head -c 5 cybercontrol.dump   # must print PGDMP
+```
+The decrypted file contains customer data. Keep it off shared machines and delete it when done.
 
-# check the cron log on the app VM
-ssh gcp-worker "sudo tail -20 /var/log/db-backup.log"
-
-# run one on demand
-ssh gcp-worker "sudo DATABASE_URL=\$(grep -h '^DATABASE_URL=' /opt/cybercontrol-docker/backend.env | cut -d= -f2-) /opt/cybercontrol-docker/db-backup.sh"
+### 2. Restore into a throwaway database first
+```bash
+docker run -d --name restore -e POSTGRES_PASSWORD=x pgvector/pgvector:pg15
+docker cp cybercontrol.dump restore:/tmp/db.dump
+docker exec restore createdb -U postgres cybercontrol_restore
+docker exec restore pg_restore -U postgres -d cybercontrol_restore --no-owner --no-acl /tmp/db.dump
+docker exec restore psql -U postgres -d cybercontrol_restore -c \
+  "SELECT 'workspaces', count(*) FROM workspaces
+   UNION ALL SELECT 'users', count(*) FROM users
+   UNION ALL SELECT 'profiles', count(*) FROM profiles
+   UNION ALL SELECT 'drive_files', count(*) FROM drive_files;"
 ```
 
-## RESTORE (tested procedure)
-The dump is a plain `pg_dump` (SQL). Restore into any Postgres 15+.
+### 3. Disaster recovery on the AWS box
+> Destructive. Only when the live database is lost or corrupt. If it still starts, take a fresh dump
+> first (run the workflow, or the `pg_dump` line from it).
 
 ```bash
-# 1. download a backup (pick the timestamp you want)
-gcloud storage cp gs://cybercontrol-db-backups/cybercontrol-<ts>.sql.gz .
-
-# 2. restore into a TARGET database (throwaway first to verify!)
-#    create an empty db, then pipe the dump in:
-createdb -h <host> -U <user> cybercontrol_restore
-gunzip -c cybercontrol-<ts>.sql.gz | psql -h <host> -U <user> -d cybercontrol_restore
-
-# 3. sanity-check row counts
-psql -h <host> -U <user> -d cybercontrol_restore -c \
-  "SELECT 'profiles',count(*) FROM profiles
-   UNION ALL SELECT 'drive_files',count(*) FROM drive_files
-   UNION ALL SELECT 'extraction_cache',count(*) FROM extraction_cache;"
+scp cybercontrol.dump ubuntu@44.219.62.198:/tmp/
+ssh ubuntu@44.219.62.198
+cd /opt/cybercontrol-docker
+sudo docker compose stop backend extension-service whatsapp-service
+sudo docker compose cp /tmp/cybercontrol.dump postgres:/tmp/db.dump
+# --clean --if-exists drops and recreates every object from the dump in the existing database.
+sudo docker compose exec -T postgres sh -c \
+  'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner /tmp/db.dump'
+sudo docker compose exec -T postgres rm -f /tmp/db.dump
+sudo docker compose up -d backend extension-service whatsapp-service
+shred -u /tmp/cybercontrol.dump
+curl -fsS https://api.cybercontrol.fun/api/health
 ```
+Data written after the dump was taken is lost (up to 24 hours).
 
-### Restoring over the LIVE database (disaster recovery)
-> ⚠️ Destructive. Only when the live DB is lost/corrupt. Take a fresh dump first if the DB is still up.
-```bash
-# point at the live DB and restore into a NEW db, then cut over by renaming, OR restore in place:
-gunzip -c cybercontrol-<ts>.sql.gz | psql "$DATABASE_URL"
-# (the dump does not DROP the database; restoring into a populated db can conflict —
-#  prefer restoring into a fresh db and repointing DATABASE_URL.)
-```
+## Rotating the passphrase
+Old backups stay encrypted with the old passphrase. Keep the old one in the password manager until
+the last object made with it has expired (35 days), then delete it.
 
-## Restore drill — last verified
-- **2026-06-10:** downloaded the nightly dump, restored into a throwaway Postgres 17, row counts matched
-  live (profiles 53, workspaces 14, users 14; drive_files/sessions slightly higher = live growth since).
-  Spot-checked: 11 `extraction_cache` rows for a sample customer restored intact. **Restore works.**
+## Limits
+- **Up to 24 hours of data loss.** One dump per night. Tighter recovery needs WAL archiving
+  (point-in-time recovery), which is a larger change.
+- **GitHub schedules can start late or be skipped** when GitHub is busy. The restore check and the
+  failure email catch broken backups, not missing runs. Look at the last run date now and then.
+- **WhatsApp sessions** (`wa_auth_*` tables) are in the dump, but a restored session may still need
+  a new QR scan if WhatsApp has rotated keys since.
+- **Volumes outside Postgres** (`ext_data`, `wa_sessions`, resolver session, Caddy certificates) are
+  not backed up. Caddy re-issues certificates by itself; the resolver needs a new QR scan.
 
-## Rotate the SA key
-```bash
-# create a new key, replace on the VM, delete the old one
-gcloud iam service-accounts keys create new-key.json \
-  --iam-account=db-backup@cybercontrol-db-20260605.iam.gserviceaccount.com
-scp new-key.json gcp-worker:/tmp/ && ssh gcp-worker \
-  "sudo mv /tmp/new-key.json /opt/cybercontrol-docker/db-backup-key.json && sudo chmod 600 /opt/cybercontrol-docker/db-backup-key.json"
-# then delete the old key id (gcloud iam service-accounts keys list / delete)
-```
-
-## Known limitations / future
-- **Single nightly snapshot** — up to 24h of data loss on a restore. For tighter RPO, add WAL archiving
-  / point-in-time recovery (bigger lift) or run the script more often.
-- **One region** — the bucket is single-region us-central1. For DR across regions, enable bucket
-  replication or copy to a second bucket.
-- **Restore is manual** — by design (restores are rare + risky). The drill above is the procedure.
+## History
+Until the move to AWS, a cron job on the GCP app VM (`deploy/scripts/db-backup.sh`) uploaded gzip
+dumps to `gs://cybercontrol-db-backups`. That script reads `backend.env` and reaches Postgres over
+the tailnet, so it does not work on the AWS box. It is kept only for the GCP layout.

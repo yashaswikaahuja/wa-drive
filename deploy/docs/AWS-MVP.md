@@ -112,8 +112,13 @@ peers every 20s. Durable fix: open UDP 41641 on the SG, then pin
 1. Images from **GHCR** (`:latest` / `:<sha>`), not build-on-box.
 2. Secrets in `/opt/cybercontrol-docker/.env` (assembled from GitHub secrets).
 3. Deploy = `docker compose pull && docker compose up -d` (manual gate).
-4. Health: `https://api.cybercontrol.fun/api/health`
+4. Health: `https://api.cybercontrol.fun/api/health`. Alerts: [`MONITORING.md`](./MONITORING.md).
 5. Tailscale admin should show `cybercontrol-app`, `cybercontrol-db`, `cybercontrol-wa`.
+6. Backups: nightly encrypted dump to S3, see [`DB-BACKUPS.md`](./DB-BACKUPS.md).
+7. The compose file on the box is a copy. After changing
+   `deploy/compose/docker-compose.aws-mvp.yml` (for example the log limits), copy it to
+   `/opt/cybercontrol-docker/docker-compose.yml` and run `docker compose up -d`; only recreated
+   containers pick up the change.
 
 Workflow helpers:
 

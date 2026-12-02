@@ -1,0 +1,164 @@
+name: AWS MVP database backup
+
+# Every night: dump the production Postgres on the AWS box, prove the dump restores into a
+# throwaway Postgres with the same extensions, encrypt it, and upload it to S3.
+# A failed run means there is no fresh backup; GitHub emails whoever last edited this schedule.
+# Runbook: deploy/docs/DB-BACKUPS.md.
+#
+# Needs (Settings → Secrets and variables → Actions):
+#   secret BACKUP_PASSPHRASE        long random passphrase; keep a copy in your password manager,
+#                                   without it no backup can be decrypted
+#   secret AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+#                                   IAM user allowed sts:GetCallerIdentity and, on the backup
+#                                   bucket, s3:CreateBucket, s3:ListBucket, s3:PutObject,
+#                                   s3:GetObject, s3:PutBucketPublicAccessBlock,
+#                                   s3:PutEncryptionConfiguration, s3:PutLifecycleConfiguration
+#   secret AWS_MVP_SSH_KEY          already used by the other aws-mvp workflows
+#   var    BACKUP_S3_BUCKET         optional; default cybercontrol-db-backups-<aws account id>
+#   var    BACKUP_S3_REGION         optional; default ap-south-1 (Mumbai)
+on:
+  schedule:
+    - cron: "30 20 * * *" # 02:00 IST
+  workflow_dispatch:
+
+concurrency:
+  group: aws-mvp-db-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  HOST: ubuntu@44.219.62.198
+  # S3 lifecycle deletes nightly dumps after this many days.
+  KEEP_DAYS: "35"
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      # Same major version and extensions as production (pgvector image ships pg_trgm too).
+      restore:
+        image: pgvector/pgvector:pg15
+        env:
+          POSTGRES_PASSWORD: restore-check
+          POSTGRES_DB: restore_check
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check secrets
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          missing=0
+          [ -n "$PASSPHRASE" ] || { echo "::error::Secret BACKUP_PASSPHRASE is not set"; missing=1; }
+          [ ${#PASSPHRASE} -ge 20 ] || [ -z "$PASSPHRASE" ] || { echo "::error::BACKUP_PASSPHRASE must be at least 20 characters"; missing=1; }
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are not set"; missing=1; }
+          [ -n "$SSH_KEY" ] || { echo "::error::AWS_MVP_SSH_KEY is not set"; missing=1; }
+          exit $missing
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          echo "SSH=ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -i $HOME/.ssh/aws.pem" >> "$GITHUB_ENV"
+
+      - name: Dump the database
+        run: |
+          set -euo pipefail
+          umask 077
+          # stdin is /dev/null: docker compose exec forwards stdin.
+          $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Fc"' < /dev/null > db.dump
+          head -c 5 db.dump | grep -q PGDMP || { echo "::error::the dump is not a pg_dump archive"; exit 1; }
+          size=$(stat -c%s db.dump)
+          [ "$size" -gt 100000 ] || { echo "::error::the dump is only $size bytes"; exit 1; }
+          echo "DUMP_BYTES=$size" >> "$GITHUB_ENV"
+          echo "dump: $size bytes"
+
+      - name: Prove the dump restores
+        env:
+          RESTORE_ID: ${{ job.services.restore.id }}
+        run: |
+          set -euo pipefail
+          docker cp db.dump "$RESTORE_ID":/tmp/db.dump
+          # --no-owner/--no-acl: the production role does not exist here. Errors are counted, and
+          # the row checks below decide pass or fail.
+          set +e
+          docker exec "$RESTORE_ID" pg_restore -U postgres -d restore_check --no-owner --no-acl /tmp/db.dump 2> restore.err
+          set -e
+          errors=$(grep -c '^pg_restore: error' restore.err || true)
+          echo "pg_restore errors: $errors"
+          head -20 restore.err || true
+          q() { docker exec "$RESTORE_ID" psql -U postgres -d restore_check -tAc "$1"; }
+          tables=$(q "SELECT count(*) FROM pg_tables WHERE schemaname='public'")
+          workspaces=$(q "SELECT count(*) FROM workspaces")
+          users=$(q "SELECT count(*) FROM users")
+          profiles=$(q "SELECT count(*) FROM profiles")
+          files=$(q "SELECT count(*) FROM drive_files")
+          echo "tables=$tables workspaces=$workspaces users=$users profiles=$profiles drive_files=$files"
+          [ "$tables" -ge 20 ] || { echo "::error::only $tables tables restored"; exit 1; }
+          [ "$workspaces" -ge 1 ] && [ "$users" -ge 1 ] || { echo "::error::restored database has no workspaces or users"; exit 1; }
+          {
+            echo "RESTORE_SUMMARY=tables $tables, workspaces $workspaces, users $users, profiles $profiles, drive_files $files, pg_restore errors $errors"
+          } >> "$GITHUB_ENV"
+          docker exec "$RESTORE_ID" rm -f /tmp/db.dump
+
+      - name: Encrypt
+        env:
+          PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$PASSPHRASE" > pass.txt
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file pass.txt \
+            --symmetric --cipher-algo AES256 -o db.dump.gpg db.dump
+          shred -u pass.txt db.dump
+
+      - name: Upload to S3
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          BUCKET_VAR: ${{ vars.BACKUP_S3_BUCKET }}
+          REGION_VAR: ${{ vars.BACKUP_S3_REGION }}
+        run: |
+          set -euo pipefail
+          export AWS_DEFAULT_REGION="${REGION_VAR:-ap-south-1}"
+          account=$(aws sts get-caller-identity --query Account --output text)
+          bucket="${BUCKET_VAR:-cybercontrol-db-backups-$account}"
+          if ! aws s3api head-bucket --bucket "$bucket" 2>/dev/null; then
+            echo "creating private bucket $bucket in $AWS_DEFAULT_REGION"
+            if [ "$AWS_DEFAULT_REGION" = "us-east-1" ]; then
+              aws s3api create-bucket --bucket "$bucket"
+            else
+              aws s3api create-bucket --bucket "$bucket" --create-bucket-configuration LocationConstraint="$AWS_DEFAULT_REGION"
+            fi
+            aws s3api put-public-access-block --bucket "$bucket" --public-access-block-configuration \
+              BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+            aws s3api put-bucket-encryption --bucket "$bucket" --server-side-encryption-configuration \
+              '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+          fi
+          # Re-applied every run so a changed KEEP_DAYS takes effect.
+          aws s3api put-bucket-lifecycle-configuration --bucket "$bucket" --lifecycle-configuration \
+            "{\"Rules\":[{\"ID\":\"expire-nightly\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"nightly/\"},\"Expiration\":{\"Days\":$KEEP_DAYS}}]}" \
+            || echo "::warning::could not set the lifecycle rule; old backups will not expire"
+          key="nightly/$(date -u +%Y/%m)/cybercontrol-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
+          aws s3 cp db.dump.gpg "s3://$bucket/$key" --sse AES256 --only-show-errors
+          aws s3api head-object --bucket "$bucket" --key "$key" --query ContentLength --output text
+          {
+            echo "## Database backup"
+            echo ""
+            echo "- Object: \`s3://$bucket/$key\`"
+            echo "- Dump size: $DUMP_BYTES bytes"
+            echo "- Restore check: $RESTORE_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY"
+          shred -u db.dump.gpg
