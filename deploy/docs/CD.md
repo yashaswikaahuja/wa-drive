@@ -49,6 +49,14 @@ Two rollback layers: (1) **manual** — redeploy any prior SHA as above; (2) **a
 deploy fails its health check, `_deploy.yml` retags the previously-running image and brings it back, then
 fails the run.
 
+The automatic layer only lasts until the next pull. On the AWS box every image has
+`pull_policy: always`, so `_deploy.yml` pulls once and then starts containers with `up --pull never`
+(before this, the rollback's own `up` pulled the broken `:latest` again and nothing was rolled back).
+`:latest` on GHCR is still the broken build afterwards, so the next deploy or *AWS MVP sync secrets*
+run brings it back. The failed run prints the previous image's commit (from the
+`org.opencontainers.image.revision` label): fix master, or run Deploy with that `version`. It also
+says whether the rolled-back container passed the health check.
+
 **Manual fallback** (if Actions is down), from your machine:
 ```bash
 ssh deploy@cybercontrol-app "cd /opt/cybercontrol-docker && IMAGE_TAG=<tag> \

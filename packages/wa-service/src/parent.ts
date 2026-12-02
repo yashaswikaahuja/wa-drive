@@ -4,7 +4,7 @@
 export function createParentBridge(config: any) {
   const { PARENT_URL, SERVICE_SECRET, WA_SECRET, RESOLVER_URL } = config;
 
-  async function uploadToParent(workspaceId: any, buffer: any, fileName: any, phone: any, pushName: any, profilePicUrl: any) {
+  async function uploadToParent(workspaceId: any, buffer: any, fileName: any, phone: any, pushName: any, profilePicUrl: any, timeoutMs = 120_000) {
     const FormData = (await import('form-data')).default;
     const https = await import('https');
     const http = await import('http');
@@ -36,11 +36,14 @@ export function createParentBridge(config: any) {
         },
       );
       req.on('error', reject);
+      // A hub that never answers used to stall this chat's message loop forever.
+      req.setTimeout(timeoutMs, () => req.destroy(new Error(`hub upload timed out after ${timeoutMs / 1000}s`)));
       form.pipe(req);
     });
 
+    // `status` lets the outbox tell "try later" (5xx, 401 Drive not linked) from "never" (400).
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (res.status >= 400) throw new Error(`Upload failed: ${res.status} ${res.body.substring(0, 100)}`);
+    if (res.status >= 400) throw Object.assign(new Error(`Upload failed: ${res.status} ${res.body.substring(0, 100)}`), { status: res.status });
   }
 
   async function notifyParent(workspaceId: any, event: any, data: any) {

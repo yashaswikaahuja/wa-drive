@@ -11,6 +11,15 @@ import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
 import { downloadMedia, getExtFromMsg } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
+import { maskJid, maskPhone } from './log-safe.js';
+import { createOutbox } from './outbox.js';
+
+/** When the customer sent the message, in ms. Baileys gives seconds as a number or a protobuf Long. */
+function messageTimeMs(msg: any): number {
+  const t = msg?.messageTimestamp;
+  const sec = typeof t === 'number' ? t : Number(t?.toNumber?.() ?? t?.low ?? t ?? 0);
+  return Number.isFinite(sec) && sec > 0 ? sec * 1000 : Date.now();
+}
 
 // Hard Signal corruption may delete the saved login. A single old message that
 // cannot be decrypted must not close the socket.
@@ -103,20 +112,28 @@ function createBaileysLogger(trackers: any) {
 }
 
 /**
+ * QR codes and status reach the hub only through `notifyParent` (authenticated HTTP).
  * @param {{
  *   config: ReturnType<import('./config.js').loadConfig>,
  *   parent: ReturnType<import('./parent.js').createParentBridge>,
- *   broadcastToWs: (workspaceId: string, data: object) => void,
  * }} deps
  */
 export function createSessionManager({
   config,
   parent,
-  broadcastToWs
 }: any) {
   const sessions = new Map();
   const { AUTH_DIR, pgPool } = config;
   const { uploadToParent, notifyParent, resolveLid, fetchContactName } = parent;
+  // Files the hub did not take yet (hub down, 5xx, Drive not linked) wait here and are retried.
+  const outbox = createOutbox({
+    dir: config.UPLOAD_OUTBOX_DIR,
+    maxBytes: config.UPLOAD_OUTBOX_MAX_MB * 1024 * 1024,
+    maxAgeMs: config.UPLOAD_OUTBOX_MAX_DAYS * 24 * 60 * 60_000,
+    upload: (job, buffer) =>
+      uploadToParent(job.workspaceId, buffer, job.fileName, job.phone, job.senderName, job.profilePicUrl),
+  });
+  outbox.start();
 
   async function ensureContactsTable() {
     // @ts-expect-error TS(2339): Property '_done' does not exist on type '() => Pro... Remove this comment to see the full error message
@@ -346,12 +363,6 @@ export function createSessionManager({
         reason,
         whileConnected: true,
       });
-      broadcastToWs(workspaceId, {
-        type: 'status',
-        connected: false,
-        status: 'reauth_required',
-        workspaceId,
-      });
       try {
         if (pgPool) await clearPostgresAuthState(pgPool, workspaceId);
         else fs.rmSync(sessionDir, { recursive: true, force: true });
@@ -416,7 +427,6 @@ export function createSessionManager({
         // @ts-expect-error TS(2322): Type 'string' is not assignable to type 'null'.
         session.qr = qr;
         session.status = 'qr_pending';
-        broadcastToWs(workspaceId, { type: 'qr', qr, workspaceId });
         notifyParent(workspaceId, 'qr', { qr });
       }
 
@@ -435,7 +445,7 @@ export function createSessionManager({
           clearTimeout(session.reconnectTimer);
           session.reconnectTimer = null;
         }
-        console.log(`[WA:${workspaceId.slice(0, 8)}] Connected as ${session.phone}`);
+        console.log(`[WA:${workspaceId.slice(0, 8)}] Connected as ${maskPhone(session.phone)}`);
         sock.sendPresenceUpdate('unavailable').catch(() => {});
         // Force address-book / app-state sync so contacts.upsert gets saved names.
         sock
@@ -450,12 +460,6 @@ export function createSessionManager({
             console.warn(`[WA:${workspaceId.slice(0, 8)}] App-state sync failed:`, e.message);
           });
         notifyParent(workspaceId, 'connected', { phone: session.phone });
-        broadcastToWs(workspaceId, {
-          type: 'status',
-          connected: true,
-          phone: session.phone,
-          workspaceId,
-        });
       }
 
       if (connection === 'close') {
@@ -492,7 +496,6 @@ export function createSessionManager({
             reason: reason || null,
             intentional: true,
           });
-          broadcastToWs(workspaceId, { type: 'status', connected: false, workspaceId });
           return;
         }
 
@@ -515,7 +518,6 @@ export function createSessionManager({
               attempt: nextAttempt,
               desynced: hardDesync,
             });
-            broadcastToWs(workspaceId, { type: 'status', connected: false, workspaceId });
           }
 
           if (wipeAndReauth) {
@@ -587,15 +589,15 @@ export function createSessionManager({
             phone = data.phone || phone || lidNum;
             profilePicUrl = data.dpUrl || null;
             // Name comes from cafe address book only (looked up below) — not resolver.
-            console.log(`[WA] LID ${lidNum} → ${phone}`);
+            console.log(`[WA] LID ${maskPhone(lidNum)} → ${data.phone ? maskPhone(phone) : 'unresolved'}`);
           } catch (e) {
             // @ts-expect-error TS(2571): Object is of type 'unknown'.
-            console.warn(`[WA] LID ${lidNum} resolver error: ${e.message}`);
+            console.warn(`[WA] LID ${maskPhone(lidNum)} resolver error: ${e.message}`);
             phone = phone || lidNum;
           }
         } else {
           phone = phone || senderJid.replace(/@.*/, '') || rawJid.replace(/@.*/, '');
-          console.warn(`[WA] sender JID has unknown format: ${senderJid} (rawJid=${rawJid})`);
+          console.warn(`[WA] sender JID has unknown format: ${maskJid(senderJid)} (rawJid=${maskJid(rawJid)})`);
         }
 
         // 1) Cafe WA address book (Baileys + DB) — ONLY source for contact-list names.
@@ -622,14 +624,15 @@ export function createSessionManager({
           try {
             const data = await fetchContactName(phone);
             if (!profilePicUrl && data.dpUrl) profilePicUrl = data.dpUrl;
+            // Says which name sources answered, never the names themselves.
             console.log(
-              `[WA] phone ${phone} contactList=${contactListName || '-'}` +
-                ` local=${local?.name || '-'} resolverSaved=${data.savedName || '-'}` +
+              `[WA] phone ${maskPhone(phone)} contactList=${contactListName ? 'yes' : '-'}` +
+                ` local=${local?.name ? 'yes' : '-'} resolverSaved=${data.savedName ? 'yes' : '-'}` +
                 ` (ignored for label) dp=${profilePicUrl ? 'yes' : 'no'}`,
             );
           } catch (e) {
             // @ts-expect-error TS(2571): Object is of type 'unknown'.
-            console.warn(`[WA] phone ${phone} resolver failed: ${e.message}`);
+            console.warn(`[WA] phone ${maskPhone(phone)} resolver failed: ${e.message}`);
           }
         }
 
@@ -645,12 +648,29 @@ export function createSessionManager({
           }
 
           const ext = getExtFromMsg(msg);
-          const fileName = `${phone}_${Date.now()}_file.${ext}`;
+          // Stable per WhatsApp message (time it was sent + message id). A retry from the outbox
+          // sends the same name, and the hub skips a name it already stored for this customer.
+          const sentMs = messageTimeMs(msg);
+          const msgId = String(msg.key.id || sentMs).replace(/[^A-Za-z0-9]/g, '');
+          const fileName = `${phone}_${sentMs}_${msgId.slice(-8)}.${ext}`;
 
-          await uploadToParent(workspaceId, buffer, fileName, phone, pushName, profilePicUrl);
-          session.lastUploadAt = new Date().toISOString();
-          session.failedMediaDownloads = 0;
-          console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded ${fileName} from ${pushName}`);
+          const result = await outbox.deliver(
+            {
+              id: `${workspaceId.slice(0, 8)}_${msgId}`,
+              workspaceId,
+              phone,
+              senderName: pushName,
+              profilePicUrl,
+              fileName,
+              receivedAt: Date.now(),
+            },
+            buffer,
+          );
+          if (result === 'sent') {
+            session.lastUploadAt = new Date().toISOString();
+            session.failedMediaDownloads = 0;
+            console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded .${ext} from ${maskPhone(phone)}`);
+          }
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           console.error(`[WA:${workspaceId.slice(0, 8)}] Media error:`, message);

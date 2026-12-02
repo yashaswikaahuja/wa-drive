@@ -1,4 +1,4 @@
-import { pool } from '@cybercontrol/backend-core';
+import { pool, maskPhone } from '@cybercontrol/backend-core';
 import { enrichAadhaarSuggestion, scanAadhaarQr, type QrScan } from '@cybercontrol/backend-address';
 import {
   DOC_TYPES,
@@ -12,6 +12,7 @@ import {
   sanitizeProposedFields,
   saveExtractRule,
 } from './doc-extract-maps.js';
+import { renderPdfPages } from './pdf-render.js';
 
 function buildClassifyPrompt(): string {
   return `You are classifying an Indian document image for a cyber-cafe. Choose the SINGLE best matching type.
@@ -87,19 +88,8 @@ function validateField(key: string, value: string): { confidence: number; needsR
 
 /** Convert PDF pages (up to 3) to JPEG buffers via pdftoppm. Marks are often on page 2+. */
 async function pdfToImages(buffer: Buffer, dpi = 150): Promise<Buffer[]> {
-  const { execSync } = await import('child_process');
-  const { writeFileSync, readFileSync, unlinkSync, existsSync } = await import('fs');
-  const base = '/tmp/extract_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-  const tmpPdf = base + '.pdf';
-  writeFileSync(tmpPdf, buffer);
-  const imgs: Buffer[] = [];
-  try {
-    execSync(`pdftoppm -jpeg -r ${dpi} -f 1 -l 3 ${tmpPdf} ${base}`);
-    // pdftoppm names pages base-1.jpg, base-2.jpg, ... (or base-01.jpg for 10+)
-    for (const suffix of ['-1.jpg', '-2.jpg', '-3.jpg', '-01.jpg', '-02.jpg', '-03.jpg']) {
-      if (existsSync(base + suffix)) { imgs.push(readFileSync(base + suffix)); try { unlinkSync(base + suffix); } catch {} }
-    }
-  } finally { try { unlinkSync(tmpPdf); } catch {} }
+  // Async with a timeout (pdf-render.ts); execSync here used to freeze the hub for every cafe.
+  const imgs = await renderPdfPages(buffer, { dpi, maxPages: 3 });
   return imgs.length ? imgs : [buffer];
 }
 
@@ -710,26 +700,38 @@ export async function extractFromBuffer(
   return { suggested, raw, needsType: false, ruleLearned };
 }
 
-/** Read cached extraction for a fileId (instant, no Groq call). */
-export async function getCachedExtraction(fileId: string): Promise<any | null> {
+/**
+ * Read cached extraction for a fileId (instant, no Groq call). Scoped to the workspace: file ids
+ * come from requests, and the cache holds Aadhaar/PAN fields.
+ */
+export async function getCachedExtraction(fileId: string, workspaceId: string): Promise<any | null> {
+  if (!fileId || !workspaceId) return null;
   try {
-    const { rows } = await pool.query('SELECT suggested FROM extraction_cache WHERE file_id = $1', [fileId]);
+    const { rows } = await pool.query(
+      'SELECT suggested FROM extraction_cache WHERE file_id = $1 AND workspace_id = $2',
+      [fileId, workspaceId],
+    );
     return rows.length ? rows[0].suggested : null;
   } catch { return null; }
 }
 
-/** Store extraction result so the operator's Build Profile is instant. Also writes the doc tag. */
+/**
+ * Store extraction result so the operator's Build Profile is instant. Also writes the doc tag.
+ * A row owned by another workspace is never overwritten (`file_id` is the global primary key).
+ */
 export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
   try {
     await pool.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
-       VALUES ($1, $2, $3, now()) ON CONFLICT (file_id) DO UPDATE SET suggested = $3, created_at = now()`,
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (file_id) DO UPDATE SET suggested = EXCLUDED.suggested, created_at = now()
+       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
       [fileId, workspaceId, JSON.stringify(suggested)]
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const dt = suggested?.document_type?.value || suggested?.document_type;
     const label = dt ? DOC_TYPE_LABELS[String(dt)] : null;
-    if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND tag IS NULL', [label, fileId]);
+    if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND tag IS NULL', [label, fileId, workspaceId]);
   } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
 }
 
@@ -785,13 +787,13 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
          VALUES ($1,$2,$3,$4,'self','{}'::jsonb)`,
         [workspaceId, phone, name, name]
       );
-      console.log(`[AutoProfile] created "${name}" (${phone})`);
+      console.log(`[AutoProfile] created a profile for ${maskPhone(phone)}${fileId ? ` from ${fileId}` : ''}`);
     }
     // Assign this extraction to the person (document-centric: derive reads use person_key)
     if (fileId) {
       await pool.query(
-        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3`,
-        [personKey, phone, fileId]
+        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
+        [personKey, phone, fileId, workspaceId]
       );
     }
   } catch (e: any) { console.warn('[AutoProfile] failed:', e.message); }

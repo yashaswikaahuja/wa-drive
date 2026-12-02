@@ -53,7 +53,7 @@ curl http://localhost:3100/health
 
 If resolver disconnects, re-scan at:
 ```
-http://cybercontrol-wa:3200/qr-page?secret=wa-service-secret-2024
+http://cybercontrol-wa:3200/qr-page?secret=<WA_SECRET>
 ```
 
 ## Full Documentation

@@ -1,5 +1,5 @@
 import { Router, type Router as ExpressRouter } from 'express';
-import { pool, logActivity, authMiddleware, WA_SERVICE, WA_SECRET, WA_DEAD_AFTER_MS } from '@cybercontrol/backend-core';
+import { pool, logActivity, authMiddleware, maskPhone, WA_SERVICE, WA_SECRET, WA_DEAD_AFTER_MS } from '@cybercontrol/backend-core';
 import { getIO, getWorkspaceQR, setWorkspaceQR, getWorkspaceQRWithAge } from '@cybercontrol/backend-realtime';
 
 const router: ExpressRouter = Router();
@@ -268,7 +268,7 @@ router.post('/event', async (req, res) => {
   } else if (event === 'connected') {
     await setWorkspaceQR(workspaceId, null);
     io.to(workspaceId).emit('connection:status', { connected: true, phone, workspaceId });
-    console.log(`[Hub] Connected: ${phone} (${workspaceId.slice(0, 8)})`);
+    console.log(`[Hub] Connected: ${maskPhone(phone)} (${workspaceId.slice(0, 8)})`);
     if (phone) {
       // Record the connected number + keep the history (past numbers stay as is_current=false).
       // Best-effort; no-op if the whatsapp_numbers table isn't migrated yet (deploy-order-safe).

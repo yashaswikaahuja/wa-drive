@@ -246,10 +246,26 @@ router.post('/set-document-type', async (req: any, res: Response) => {
 router.post('/extract', async (req: any, res: Response) => {
   const { fileId, documentType, force } = req.body as { fileId?: string; documentType?: string; force?: boolean };
   if (!fileId) { res.status(400).json({ error: 'fileId required' }); return; }
+  const wsId = req.user?.workspaceId;
+  if (!wsId) { res.status(401).json({ error: 'Unauthorized' }); return; }
+
+  // The file must be this cafe's. Before, any logged-in user could read another cafe's cached
+  // Aadhaar/PAN fields by posting its file id (the cache was keyed by file id only).
+  try {
+    const owned = await pool.query(
+      'SELECT 1 FROM drive_files WHERE (id::text = $1 OR drive_file_id = $1) AND workspace_id = $2 LIMIT 1',
+      [String(fileId), wsId],
+    );
+    if (!owned.rows.length) { res.status(404).json({ error: 'Document not found' }); return; }
+  } catch (e: any) {
+    console.error('[Process] extract ownership check:', e.message);
+    res.status(500).json({ error: 'Extraction failed' });
+    return;
+  }
 
   try {
     const { getCachedExtraction, needsQrStepRerun } = await import('@cybercontrol/backend-documents');
-    const cached = await getCachedExtraction(fileId);
+    const cached = await getCachedExtraction(fileId, wsId);
     const needsType = !!(cached?.needs_type || cached?.document_type?.needsReview || cached?.document_type?.decision === 'unknown' || cached?.document_type?.decision === 'uncertain');
     // Return cache when we have real fields, or when waiting on type (unless force / forcedType).
     // Old Aadhaar results made before the QR/address step are redone once.
@@ -264,10 +280,10 @@ router.post('/extract', async (req: any, res: Response) => {
     const { extractFromBuffer, cacheExtraction } = await import('@cybercontrol/backend-documents');
     const { suggested, needsType, ruleLearned } = await extractFromBuffer(buffer, fileId, {
       forcedType: documentType || undefined,
-      workspaceId: req.user?.workspaceId,
+      workspaceId: wsId,
     });
-    if (req.user?.workspaceId && Object.keys(suggested).length > 0) {
-      try { await cacheExtraction(fileId, req.user.workspaceId, suggested); } catch {}
+    if (Object.keys(suggested).length > 0) {
+      try { await cacheExtraction(fileId, wsId, suggested); } catch {}
     }
     res.json({ ok: true, suggested, needsType: !!needsType, ruleLearned: !!ruleLearned });
     return;

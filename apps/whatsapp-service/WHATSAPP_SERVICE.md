@@ -100,7 +100,7 @@ whatsapp-resolver/        # thin entry + Docker/CD root (path stable)
 |----------|---------|-------------|
 | `WA_PORT` | 3100 | Port this service listens on |
 | `PARENT_URL` | https://api.cybercontrol.fun | Parent API base URL |
-| `SERVICE_SECRET` | wa-service-secret-2024 | Shared secret for inter-service auth |
+| `SERVICE_SECRET` | `WA_SECRET` | Shared secret for inter-service auth. Same value as the hub's `WA_SECRET`. Required in production; a value printed in this repo is refused. |
 | `AUTH_DIR` | ./sessions | Directory for Baileys auth per workspace |
 | `RESOLVER_URL` | http://localhost:3200 | URL of the LID resolver |
 
@@ -109,7 +109,7 @@ whatsapp-resolver/        # thin entry + Docker/CD root (path stable)
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | 3200 | Port resolver listens on |
-| `SERVICE_SECRET` | wa-service-secret-2024 | Shared secret for auth |
+| `SERVICE_SECRET` | `WA_SECRET` | Shared secret for auth. Same rule as above. |
 
 ---
 
@@ -271,7 +271,7 @@ curl http://localhost:3200/health  # Resolver status
 
 If the resolver disconnects (rare), re-scan QR:
 
-1. Open in browser: `http://34.100.147.20:3200/qr-page?secret=wa-service-secret-2024`
+1. Open in browser, from the tailnet: `http://<resolver host>:3200/qr-page?secret=<WA_SECRET>`
 2. If connected: shows "✅ Connected"
 3. If disconnected: shows scannable QR, auto-refreshes every 20s
 4. Scan with WhatsApp → Linked Devices → Link a Device
@@ -381,14 +381,14 @@ GOOGLE_REDIRECT_URI=http://localhost:3000/api/drive/callback
 ```
 WA_PORT=3100
 PARENT_URL=http://localhost:3000
-SERVICE_SECRET=wa-service-secret-2024
+SERVICE_SECRET=local-dev-secret
 RESOLVER_URL=http://localhost:3200
 ```
 
 **whatsapp-resolver/.env:**
 ```
 PORT=3200
-SERVICE_SECRET=wa-service-secret-2024
+SERVICE_SECRET=local-dev-secret
 ```
 
 **frontend/.env:**

@@ -27,4 +27,5 @@ Linking Drive:
 
 Error pages never echo error text from Google or the request.
 
-Every file route checks that the file belongs to the caller's workspace.
+Every file route checks that the file belongs to the caller's workspace. Deleting a file also
+deletes its extraction cache row for that workspace only, and only when the file was this cafe's.

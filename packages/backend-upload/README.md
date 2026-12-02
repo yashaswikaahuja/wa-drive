@@ -22,3 +22,12 @@ queued, and `new_whatsapp_file` is pushed to the cafe's Socket.IO room.
   request gets 401 and nothing is stored.
 - The workspace, phone and sender name come from the worker, which is trusted after that check.
 - Files are held in memory (50 MB limit) and uploaded to Drive one at a time.
+- Logs show the extension, size, masked phone (`***2901`), workspace prefix and Drive file id.
+  Never the file name, which starts with the sender's phone, or the sender's name.
+- **Duplicates:** the worker retries a file the hub did not take with the same name (stable per
+  WhatsApp message). A `drive_files` row with the same workspace, phone and file name means the
+  file is already stored: the route answers `{ dedup: true, fileId }` without uploading. There is no
+  time window, because a retry can come days later once the cafe links Drive. A second request for
+  a name that is still uploading gets 503, so the worker comes back later. Tested in
+  `src/dedup.test.ts`.
+- A cafe without Drive gets 401 `Not connected to Drive`; the worker keeps the file and retries.
