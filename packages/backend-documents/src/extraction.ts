@@ -700,26 +700,38 @@ export async function extractFromBuffer(
   return { suggested, raw, needsType: false, ruleLearned };
 }
 
-/** Read cached extraction for a fileId (instant, no Groq call). */
-export async function getCachedExtraction(fileId: string): Promise<any | null> {
+/**
+ * Read cached extraction for a fileId (instant, no Groq call). Scoped to the workspace: file ids
+ * come from requests, and the cache holds Aadhaar/PAN fields.
+ */
+export async function getCachedExtraction(fileId: string, workspaceId: string): Promise<any | null> {
+  if (!fileId || !workspaceId) return null;
   try {
-    const { rows } = await pool.query('SELECT suggested FROM extraction_cache WHERE file_id = $1', [fileId]);
+    const { rows } = await pool.query(
+      'SELECT suggested FROM extraction_cache WHERE file_id = $1 AND workspace_id = $2',
+      [fileId, workspaceId],
+    );
     return rows.length ? rows[0].suggested : null;
   } catch { return null; }
 }
 
-/** Store extraction result so the operator's Build Profile is instant. Also writes the doc tag. */
+/**
+ * Store extraction result so the operator's Build Profile is instant. Also writes the doc tag.
+ * A row owned by another workspace is never overwritten (`file_id` is the global primary key).
+ */
 export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
   try {
     await pool.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
-       VALUES ($1, $2, $3, now()) ON CONFLICT (file_id) DO UPDATE SET suggested = $3, created_at = now()`,
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (file_id) DO UPDATE SET suggested = EXCLUDED.suggested, created_at = now()
+       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
       [fileId, workspaceId, JSON.stringify(suggested)]
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const dt = suggested?.document_type?.value || suggested?.document_type;
     const label = dt ? DOC_TYPE_LABELS[String(dt)] : null;
-    if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND tag IS NULL', [label, fileId]);
+    if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND tag IS NULL', [label, fileId, workspaceId]);
   } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
 }
 
@@ -780,8 +792,8 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
     // Assign this extraction to the person (document-centric: derive reads use person_key)
     if (fileId) {
       await pool.query(
-        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3`,
-        [personKey, phone, fileId]
+        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
+        [personKey, phone, fileId, workspaceId]
       );
     }
   } catch (e: any) { console.warn('[AutoProfile] failed:', e.message); }
