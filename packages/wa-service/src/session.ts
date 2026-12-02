@@ -639,9 +639,13 @@ export function createSessionManager({
         const pushName = contactListName || msg.pushName || phone;
 
         try {
-          const buffer = await downloadMedia(sock, msg);
+          const download = await downloadMedia(sock, msg);
+          const buffer = download.buffer;
           if (!buffer) {
-            console.warn(`[WA:${workspaceId.slice(0, 8)}] Media download empty — message skipped`);
+            console.warn(
+              `[WA:${workspaceId.slice(0, 8)}] Media download failed after ${download.attempts} attempts` +
+                ` (.${getExtFromMsg(msg)} from ${maskPhone(phone)}): ${download.error} — message skipped`,
+            );
             continue;
           }
 

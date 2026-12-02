@@ -41,3 +41,10 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **No WebSocket endpoint.** QR codes and connection status reach the hub only through
   `notifyParent` (HTTP with the worker secret). The old `/ws?workspaceId=` endpoint had no auth and
   streamed a cafe's live QR and phone to anyone who could reach port 3100; nothing connected to it.
+- **Media download** (`src/media.ts`, tested in `src/media.test.ts`): `downloadMedia` passes the
+  socket's `updateMediaMessage` to Baileys as `reuploadRequest`, so when WhatsApp's CDN answers
+  404/410 the sender's phone is asked to upload the file again. Three attempts (2 s, 4 s apart);
+  an empty buffer counts as a failure. A failure is logged with its reason (`Media download failed
+  after 3 attempts (.jpg from ***2901): ... (HTTP 410)`, URLs removed, digit runs masked). The
+  message is still skipped then: Baileys has already acked it, and the outbox only covers the
+  upload to the hub.
