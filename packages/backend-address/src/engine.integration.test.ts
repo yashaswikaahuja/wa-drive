@@ -16,6 +16,7 @@ const migration = fileURLToPath(new URL('../../../apps/backend/migrations/021_ad
 const aliasMigration = fileURLToPath(new URL('../../../apps/backend/migrations/022_address_village_aliases.sql', import.meta.url));
 const coordMigration = fileURLToPath(new URL('../../../apps/backend/migrations/023_address_coordinates.sql', import.meta.url));
 const prefixMigration = fileURLToPath(new URL('../../../apps/backend/migrations/024_address_village_prefix_index.sql', import.meta.url));
+const subdivisionMigration = fileURLToPath(new URL('../../../apps/backend/migrations/025_address_block_subdivisions.sql', import.meta.url));
 
 let db: pg.Pool;
 const WS_A = '00000000-0000-4000-8000-00000000000a';
@@ -27,7 +28,7 @@ before(async () => {
   // One connection: PGlite's socket server serves one client at a time; queries made in
   // parallel (village search) then wait their turn instead of resetting the socket.
   db = new pg.Pool({ connectionString: url, max: 1 });
-  await db.query('DROP TABLE IF EXISTS geo_village_aliases, address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices CASCADE');
+  await db.query('DROP TABLE IF EXISTS geo_village_aliases, address_fact_evidence, address_facts, geo_districts, geo_villages, geo_post_offices, geo_block_subdivisions CASCADE');
   await db.query(readFileSync(migration, 'utf8'));
   // Keys written the way the import scripts write them.
   const { placeKey, postOfficeKey } = await import('./normalize.js');
@@ -70,14 +71,15 @@ before(async () => {
   }
   // Bikaipur (Muhra, Gaya) as in LGD; migration 022 links its hamlet Charwara to it.
   await db.query(
-    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_name,
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_name, block_code, block_name,
        district_code, district_name, district_key, state_code, state_name, state_key)
-     VALUES (255133, 'Bikaipur', $1, 'Muhra', 'Mohra', 204, 'Gaya', $2, 10, 'Bihar', $3)`,
+     VALUES (255133, 'Bikaipur', $1, 'Muhra', 1749, 'Mohra', 204, 'Gaya', $2, 10, 'Bihar', $3)`,
     [placeKey('Bikaipur'), placeKey('Gaya'), placeKey('Bihar')],
   );
   await db.query(readFileSync(aliasMigration, 'utf8'));
   await db.query(readFileSync(coordMigration, 'utf8'));
   await db.query(readFileSync(prefixMigration, 'utf8'));
+  await db.query(readFileSync(subdivisionMigration, 'utf8'));
 });
 
 after(async () => { await db?.end(); });
@@ -427,16 +429,54 @@ test('village search: prefix first, hamlets included, narrowed by district', { s
   assert.equal(bika[0]?.name, 'Bikaipur');
   assert.equal(bika[0]?.lgdVillage, null);
   assert.equal(bika[0]?.subDistrict, 'Muhra');
+  assert.equal(bika[0]?.subDivision, 'Neemchak Bathani', 'the Mohra block sits in the Neemchak Bathani sub-division');
 
   const hamlet = await searchVillages(db, 'Charw', { district: 'Gaya', state: 'Bihar' });
   assert.deepEqual(hamlet[0], {
-    kind: 'hamlet', code: 255133, name: 'Charwara', lgdVillage: 'Bikaipur', subDistrict: 'Muhra', block: 'Mohra', district: 'Gaya', state: 'Bihar',
+    kind: 'hamlet', code: 255133, name: 'Charwara', lgdVillage: 'Bikaipur', subDistrict: 'Muhra', block: 'Mohra', subDivision: 'Neemchak Bathani', district: 'Gaya', state: 'Bihar',
   });
 
   const otherDistrict = await searchVillages(db, 'bika', { district: 'Purnia' });
   assert.equal(otherDistrict[0]?.name, 'Bikaipur', 'same state (Bihar), other district: still found');
   assert.ok((await searchVillages(db, 'Rampur')).length >= 2, 'no district: all of India');
   assert.deepEqual(await searchVillages(db, 'b'), [], 'one letter is too short');
+});
+test('sub-division: every Bihar block is mapped; without the table the search still works', { skip }, async () => {
+  const { searchVillages } = await import('./village-search.js');
+  const { placeKey } = await import('./normalize.js');
+  const { rows } = await db.query('SELECT count(*)::int AS blocks, count(DISTINCT (district_code, subdivision_name))::int AS subdivisions FROM geo_block_subdivisions');
+  assert.equal(rows[0].blocks, 537);
+  assert.equal(rows[0].subdivisions, 101);
+  const sd = await db.query('SELECT subdivision_name FROM geo_block_subdivisions WHERE block_code IN (1749, 1733, 1910, 1695) ORDER BY block_code');
+  assert.deepEqual(sd.rows.map((r: any) => r.subdivision_name), ['Jagdishpur', 'Neemchak Bathani', 'Neemchak Bathani', 'Rajgir']);
+  const withoutTable = {
+    query: async (text: string, params?: unknown[]) => {
+      if (text.includes('geo_block_subdivisions')) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
+      return db.query(text, params);
+    },
+  };
+  const found = await searchVillages(withoutTable, 'bika', { district: 'Gaya' });
+  assert.equal(found[0]?.name, 'Bikaipur');
+  assert.equal(found[0]?.subDivision, null);
+  // A village with a sub-district but no block takes the sub-division its sub-district's villages share.
+  const zar = (code: number, name: string, block: number | null) => db.query(
+    `INSERT INTO geo_villages (village_code, village_name, village_key, subdistrict_code, subdistrict_name, block_code,
+       district_code, district_name, district_key, state_code, state_name, state_key)
+     VALUES ($1, $2, $3, 9001, 'Muhra', $4, 204, 'Gaya', $5, 10, 'Bihar', $6)`,
+    [code, name, placeKey(name), block, placeKey('Gaya'), placeKey('Bihar')],
+  );
+  await zar(6001, 'Zarkhand Bigha', 1749);
+  await zar(6002, 'Zarkhand Tola', null);
+  const noBlock = await searchVillages(db, 'Zarkhand', { district: 'Gaya', state: 'Bihar' });
+  assert.deepEqual(noBlock.map((r) => [r.name, r.block, r.subDivision]).sort(), [['Zarkhand Bigha', null, 'Neemchak Bathani'], ['Zarkhand Tola', null, 'Neemchak Bathani']].sort());
+  await db.query('DELETE FROM geo_villages WHERE village_code IN (6001, 6002)');
+  // Two sub-divisions in one sub-district: no guess.
+  await zar(6001, 'Zarkhand Bigha', 1749);
+  await zar(6003, 'Zarkhand Chak', 1695);
+  await zar(6002, 'Zarkhand Tola', null);
+  const split = await searchVillages(db, 'Zarkhand Tola', { district: 'Gaya', state: 'Bihar' });
+  assert.equal(split.find((r) => r.name === 'Zarkhand Tola')?.subDivision, null);
+  await db.query('DELETE FROM geo_villages WHERE village_code IN (6001, 6002, 6003)');
 });
 test('village search: a full match in the state beats a weak one in the district; towns come from India Post; far sound-alikes are dropped', { skip }, async () => {
   const { placeKey, postOfficeKey } = await import('./normalize.js');
