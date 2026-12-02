@@ -93,7 +93,9 @@ jobs:
           mkdir -p backups && chmod 700 backups
           df -h . | tail -1
           f="backups/pre-address-engine-$(date -u +%Y%m%dT%H%M%SZ).dump"
-          docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f"
+          # </dev/null: docker compose exec forwards stdin, and stdin here is the rest of this
+          # script, so without it nothing below ran (no check, no chmod) in any run before 2026-12-02.
+          docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$f" < /dev/null
           # A custom-format dump starts with PGDMP; refuse to continue on an empty or broken file.
           head -c 5 "$f" | grep -q PGDMP || { echo "backup is not a pg_dump archive"; exit 1; }
           chmod 600 "$f"
