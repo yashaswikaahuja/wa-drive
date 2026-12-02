@@ -11,7 +11,7 @@ and `/owner/address/facts` (owner panel, tailnet + owner key).
 ## 0. Production (AWS host)
 
 Run the **AWS MVP address engine data** workflow from the Actions tab. It backs up Postgres to
-`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 to 023 (022 adds village hamlets and links Charwara to Bikaipur; 023 adds map points), loads the
+`/opt/cybercontrol-docker/backups/pre-address-engine-<time>.dump`, applies migrations 021 to 024 (022 adds village hamlets and links Charwara to Bikaipur; 023 adds map points; 024 a name-start index for village search), loads the
 datasets below through an SSH tunnel to the postgres container, rebuilds the map points, and
 prints row counts. Re-run it monthly with `migrate` off to refresh the data. Then deploy the
 backend (Deploy (manual), target `backend`). The UIDAI keys ship inside the backend image, so no
@@ -21,7 +21,8 @@ Migration 022 alone (no data reload): run the workflow with `migrate` on and all
 
 Migration 023 and map points only: `migrate` on, `import_coordinates` on, the other imports off.
 Apply 023 **before** deploying a backend that includes it: village search and the resolver read
-the new columns.
+the new columns. Migration 024 (name-start index for village search) is applied the same way;
+apply it before deploying the backend that uses it, or the name-start query has no index to use.
 
 The sections below describe the same steps by hand.
 
@@ -89,9 +90,14 @@ DATABASE_URL=... node scripts/import-coordinates.mjs
 ```
 
 The raw points stay in `geo_post_offices.latitude/longitude`; `place_lat/place_lng/place_coord`
-are rebuilt from them on every run (rules in `src/coordinates.ts`). On Bihar data: 8,126 of
+are computed from them on every run (rules in `src/coordinates.ts`) and only rows whose point
+changed are written, then the workflow vacuums the geo tables (a full rewrite bloats the table
+and its name index). On Bihar data: 8,126 of
 9,057 offices matched a point, 6,816 passed the district check, and every village got at least
-its district's point (2,051 their own, 36,394 their sub-district's). Monthly pincode imports keep
+its district's point (2,051 their own, 36,394 their sub-district's). For all of India (first
+production build): 124,448 of 154,554 offices kept their own point, 532 of 787 LGD districts have
+a point, and 132,882 of 677,660 villages have none (their district could not be paired with an
+India Post district); those rank by district and state only. Monthly pincode imports keep
 the loaded points.
 
 Urban localities are not LGD villages. For them the engine still fills district and state
