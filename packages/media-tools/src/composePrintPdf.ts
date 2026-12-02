@@ -12,6 +12,7 @@ import { jsPDF } from 'jspdf';
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { DocPaperDef } from './documentPrintLayout';
+import { clampCopies, COMPOSE_MAX_PAGES } from './printJob';
 
 GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -25,7 +26,8 @@ export type ComposeOptions = {
 
 /** Target raster density. 200 DPI keeps text crisp while staying light. */
 const DPI = 200;
-const MAX_PAGES = 60;
+/** Shared with the toolbar's print summary (printJob.ts). */
+const MAX_PAGES = COMPOSE_MAX_PAGES;
 
 type Slot = { x: number; y: number; w: number; h: number };
 
@@ -97,7 +99,7 @@ async function renderPages(source: ArrayBuffer): Promise<{ url: string; w: numbe
  * re-encode of the source (used so the output always goes through one path).
  */
 export async function composePrintPdf(source: Blob, opts: ComposeOptions): Promise<Blob> {
-  const copies = Math.max(1, Math.min(99, Math.floor(opts.copies) || 1));
+  const copies = clampCopies(opts.copies);
   const nUp = opts.nUp;
   const { paper } = opts;
   const bytes = await source.arrayBuffer();

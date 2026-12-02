@@ -33,7 +33,7 @@ import {
   ptsToMm,
   readPdfMediaBoxPts,
 } from './documentPrintLayout';
-import { pdfBytesToPages } from './pdfPaper';
+import { pdfBytesToPages, pdfPageCount } from './pdfPaper';
 import { applyDocFilter, type DocScanFilter } from './docScanFilters';
 import { applyRgbAdjust, isRgbZero, RGB_ZERO, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
@@ -150,6 +150,8 @@ export default function DocumentPrintPage() {
   const [nUp, setNUp] = useState<NUp>(1);
   const [sheetRev, setSheetRev] = useState(0);
   const [originalPdfUrl, setOriginalPdfUrl] = useState('');
+  /** Pages of that original PDF. Print sends all of them when the viewer shows it. */
+  const [originalPdfPages, setOriginalPdfPages] = useState(0);
   const [layoutPdfUrl, setLayoutPdfUrl] = useState('');
   const [driveOpen, setDriveOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
@@ -314,6 +316,7 @@ export default function DocumentPrintPage() {
         const ids = [fileId, ...extraIds.filter((id) => id !== fileId)];
         const built: DocPage[] = [];
         let firstPdfUrl = '';
+        let firstPdfPages = 0;
         let autoCropped = 0;
         /** Card-ID images gathered to lay out together on one top-stacked page. */
         const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement }[] = [];
@@ -332,6 +335,8 @@ export default function DocumentPrintPage() {
               built.push(...(await pdfBytesToPages(data, p)));
               if (!firstPdfUrl && fits) {
                 firstPdfUrl = URL.createObjectURL(new Blob([copy], { type: 'application/pdf' }));
+                // The built sheets stop at 20 pages; the original keeps every page.
+                firstPdfPages = await pdfPageCount(copy).catch(() => 0);
               }
             } else {
               const img = await loadImageFromFile(blob);
@@ -439,6 +444,7 @@ export default function DocumentPrintPage() {
         if (autoCropped) toast.success('Page edges found and straightened · Crop to adjust');
         if (originalUrlRef.current) URL.revokeObjectURL(originalUrlRef.current);
         originalUrlRef.current = firstPdfUrl;
+        setOriginalPdfPages(firstPdfPages);
         setOriginalPdfUrl(firstPdfUrl);
       } catch (e: any) {
         if (!cancelled) {
@@ -576,6 +582,8 @@ export default function DocumentPrintPage() {
   const viewerUrl = originalPdfUrl && sheetRev === 0 && docFilter === 'original' ? originalPdfUrl : layoutPdfUrl;
   const viewerUrlRef = useRef(viewerUrl);
   viewerUrlRef.current = viewerUrl;
+  /** Pages in the PDF that Print sends (before copies / per sheet): the open original, else the built sheets. */
+  const printPages = originalPdfUrl && viewerUrl === originalPdfUrl && originalPdfPages > 0 ? originalPdfPages : pages.length;
 
   const placeParentImages = async () => {
     const url = viewerUrlRef.current;
@@ -1206,6 +1214,8 @@ export default function DocumentPrintPage() {
         title={subtitle}
         paperId={paperId}
         paperSizeLabel={paperSizeLabel}
+        paperLabel={paper.label}
+        pageCount={printPages}
         busy={busy}
         canExport={pages.length > 0}
         activeTool={activeTool}
