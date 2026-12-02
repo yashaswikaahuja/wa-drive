@@ -1,12 +1,18 @@
 ﻿name: AWS MVP debug logs
 
+# Job logs are kept by GitHub, so nothing here may print customer data: phone-like digit runs are
+# masked to their last 4 digits, and drive_files shows the extension instead of the file name.
+
 on:
   workflow_dispatch:
     inputs:
       workspace_prefix:
-        description: "Workspace id prefix to filter (8 hex)"
+        description: "Workspace id prefix to filter (1-8 hex characters)"
         required: false
         default: "d905b2fa"
+
+permissions:
+  contents: read
 
 jobs:
   logs:
@@ -19,20 +25,24 @@ jobs:
           WS: ${{ github.event.inputs.workspace_prefix }}
         run: |
           set -euo pipefail
+          # WS goes into a remote shell and SQL; allow only a hex prefix.
+          [[ "$WS" =~ ^[0-9a-f]{1,8}$ ]] || { echo "::error::workspace_prefix must be 1-8 hex characters"; exit 1; }
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
           chmod 600 ~/.ssh/aws.pem
           ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/cybercontrol-docker
+          # 7+ digit runs (phones, LIDs, Aadhaar) → ***<last 4>. Old log lines still hold raw phones.
+          mask() { sed -E 's/[0-9]{3,}([0-9]{4})/***\1/g'; }
           echo "=== compose ps ==="
           docker compose ps
           echo "=== WA logs for WS=$WS (and errors) ==="
-          docker compose logs --tail=800 whatsapp-service 2>&1 | grep -E "$WS|Uploaded|Media error|Disconnected|Connected|Session error|resolver" | tail -n 120 || true
+          docker compose logs --tail=800 whatsapp-service 2>&1 | grep -E "$WS|Uploaded|Media error|Disconnected|Connected|Session error|resolver" | tail -n 120 | mask || true
           echo "=== backend upload lines ==="
-          docker compose logs --tail=500 backend 2>&1 | grep -E "Upload|DB:|Drive|Not connected|workspace|✓|✗" | tail -n 80 || true
+          docker compose logs --tail=500 backend 2>&1 | grep -E "Upload|DB:|Drive|Not connected|workspace|✓|✗" | tail -n 80 | mask || true
           echo "=== drive_files for workspace ==="
-          docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(id::text,22) id, left(file_name,40) file_name, customer_id, source, uploaded_at FROM drive_files WHERE workspace_id::text LIKE '${WS}%' ORDER BY uploaded_at DESC NULLS LAST LIMIT 20;\""
+          docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(id::text,22) id, lower(coalesce(substring(file_name from '[.]([A-Za-z0-9]{1,8})\$'), 'file')) ext, '***' || right(customer_id, 4) customer, source, uploaded_at FROM drive_files WHERE workspace_id::text LIKE '${WS}%' ORDER BY uploaded_at DESC NULLS LAST LIMIT 20;\"" | mask
           echo "=== all workspaces recent uploads count 24h ==="
           docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(workspace_id::text,8) ws, count(*) n, max(uploaded_at) last_up FROM drive_files WHERE uploaded_at > now() - interval '2 days' GROUP BY 1 ORDER BY last_up DESC;\""
           echo "=== wa_auth_creds workspaces ==="

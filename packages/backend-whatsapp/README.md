@@ -14,3 +14,6 @@
 ## Purpose and rules
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+
+- **Logging:** the connected cafe number is logged as `maskPhone(phone)` from backend-core
+  (`***2901`). Never log raw phone numbers or names.

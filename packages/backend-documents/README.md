@@ -34,3 +34,5 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   in `profiles.data` is stored but hidden by the document values.
 - **Face tools keep no images.** `cropAndAlignFace` works on the buffer it is given; there is no
   "last image" store any more.
+- **No customer data in logs.** Log file ids and `maskPhone(phone)` from backend-core; never names,
+  phones or field values read from a document.
