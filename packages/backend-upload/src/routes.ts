@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
-import { pool } from '@cybercontrol/backend-core';
+import { pool, requireWorkerSecret } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive } from '@cybercontrol/backend-drive';
 import { getIO } from '@cybercontrol/backend-realtime';
 import { autoExtractInBackground, enqueueExtractionJob } from '@cybercontrol/backend-documents';
@@ -39,7 +39,7 @@ function mimeToType(mime: string) {
   return 'file';
 }
 
-router.post('/upload', upload.single('file'), async (req: any, res) => {
+router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: any, res) => {
   const uploadWsId = req.body.workspaceId || null;
 
   // Get workspace-scoped Drive client

@@ -14,4 +14,19 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Shared plumbing for every `backend-*` package: env config (`config.ts`), the Postgres pool and
+activity log (`db.ts`), and auth helpers (`auth.ts`).
+
+Auth helpers:
+- `authMiddleware` accepts Hub login JWTs only. It refuses MCP tokens (403) and purpose tokens (401).
+- `requireRole(...roles)` runs after `authMiddleware`.
+- `requireWorkerSecret` guards calls from the WhatsApp worker. It compares `x-worker-secret`
+  (or the older `x-service-secret`) with `WA_SECRET` in constant time. Mount it before any body
+  parser, so an unauthenticated upload is refused before it is read.
+- `signPurposeToken(purpose, payload, ttl)` / `verifyPurposeToken(token, purpose)` make short-lived
+  single-purpose tokens, such as the Google Drive OAuth `state`. The payload must not use
+  `workspaceId` or `userId`; those claim names would make the token pass as a login in
+  extension-service and Socket.IO, which share `JWT_SECRET`.
+- `secretsMatch(given, expected)` is the constant-time compare. An empty value never matches.
+
+This package must not import any other workspace package.

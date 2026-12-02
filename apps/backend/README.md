@@ -14,4 +14,10 @@ CyberControl API hub (no WhatsApp/Puppeteer)
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+The Hub API process. `src/index.ts` builds the pool, CORS, mounts the `backend-*` routers under
+`/api`, starts Socket.IO and the background schedulers, and runs the separate tailnet-only
+owner listener when `OWNER_PORT` is set. Business logic belongs in the packages, not here.
+
+- AI provider keys never leave the server. `GET /api/settings/llm` and `/api/settings/groq-key`
+  answer 410; they used to return the platform key to any logged-in user.
+- `/api/worker/*` is for the WhatsApp worker only; each route checks `WA_SECRET`.

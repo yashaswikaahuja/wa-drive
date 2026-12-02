@@ -13,4 +13,18 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Per-cafe Google Drive: OAuth linking, the file list, download and thumbnail proxies, tags and
+deletes. Documents live in the cafe's own Drive (`drive.file` scope); tokens are in
+`workspace_secrets`, one set per workspace, with no shared fallback.
+
+Linking Drive:
+1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google
+   consent URL whose `state` is a 10-minute purpose token naming the admin's own workspace.
+2. Google redirects to `GET /api/drive/callback`. The callback verifies the state, refuses a
+   state that was already used, saves the tokens for that workspace only, and tells the opener
+   window (`APP_ORIGIN` only) that Drive is connected.
+3. `GET /api/drive/auth` (the old entry point that took any workspace id) answers 410.
+
+Error pages never echo error text from Google or the request.
+
+Every file route checks that the file belongs to the caller's workspace.

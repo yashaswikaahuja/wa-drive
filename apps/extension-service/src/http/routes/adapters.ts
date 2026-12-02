@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { loadDoc, mutateDoc, KEYS } from '../../db/store.js';
+import { authMiddleware } from '../auth.js';
 
 const router = Router();
+// Adapters are shared by every cafe; reads and writes need a cafe login.
+router.use(authMiddleware);
 
 const load = () => loadDoc(KEYS.ADAPTERS);
 const mutate = (fn) => mutateDoc(KEYS.ADAPTERS, fn);
