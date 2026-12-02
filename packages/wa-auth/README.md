@@ -14,3 +14,9 @@ Postgres-backed Baileys auth state + file→DB session migration
 ## Purpose and rules
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+
+- **Baileys `proto`:** app-state sync keys (contacts, chat settings) are rebuilt with
+  `proto.Message.AppStateSyncKeyData`. `resolveProto` takes `proto` from the named export (the ESM
+  build that `npm install` puts in the whatsapp-service image) or from the default export (the CJS
+  build in the workspace lockfile). Reading only the default export left it undefined in
+  production, and every app-state sync failed. Tested in `src/postgres.test.ts`.

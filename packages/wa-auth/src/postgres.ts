@@ -3,12 +3,30 @@
 // assigned/moved/failed-over across whatsapp-service instances without re-scanning the QR.
 //
 // Mirrors the { state: { creds, keys }, saveCreds } shape Baileys expects.
-// baileys ESM: named exports omit `proto` (it lives on the default export).
-import baileys, { initAuthCreds, BufferJSON } from 'baileys';
+import * as baileys from 'baileys';
+import { initAuthCreds, BufferJSON } from 'baileys';
 import type { Pool } from 'pg';
 
-// Baileys default export carries proto; typings omit it on the named surface.
-const proto = (baileys as { proto: { Message: { AppStateSyncKeyData: { fromObject: (v: unknown) => unknown } } } }).proto;
+type AppStateProto = { Message: { AppStateSyncKeyData: { fromObject: (v: unknown) => unknown } } };
+
+/**
+ * Find Baileys' `proto` whichever way the installed build exports it. The ESM build in the
+ * whatsapp-service image (npm, baileys 6.7.x) has it as a named export and its default export is
+ * makeWASocket; the CJS build in the workspace lockfile only has it on the default export.
+ * Reading only `default.proto` left it undefined in production, so every app-state sync
+ * (contacts, chat settings) failed with "Cannot read properties of undefined (reading 'Message')".
+ */
+export function resolveProto(mod: unknown): AppStateProto | undefined {
+  const m = mod as { proto?: AppStateProto; default?: { proto?: AppStateProto } };
+  for (const proto of [m.proto, m.default?.proto]) {
+    if (typeof proto?.Message?.AppStateSyncKeyData?.fromObject === 'function') return proto;
+  }
+  return undefined;
+}
+
+// Not fatal at startup: logins, messages and media do not need it, only app-state sync keys.
+const proto = resolveProto(baileys);
+if (!proto) console.error('[wa-auth] baileys proto.Message.AppStateSyncKeyData not found; app-state sync will fail');
 
 // BufferJSON handles Buffer <-> JSON so values round-trip losslessly through jsonb.
 const ser = (v: unknown) => JSON.parse(JSON.stringify(v, BufferJSON.replacer));
@@ -62,6 +80,7 @@ export async function usePostgresAuthState(pool: Pool, workspaceId: string) {
         for (const row of q.rows) {
           let value = de(row.value);
           if (type === 'app-state-sync-key' && value) {
+            if (!proto) throw new Error('baileys proto.Message.AppStateSyncKeyData not found in the installed build');
             value = proto.Message.AppStateSyncKeyData.fromObject(value);
           }
           out[row.key_id as string] = value;
