@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
-import { pool, authMiddleware } from '@cybercontrol/backend-core';
+import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
 import { autoExtractInBackground, deriveProfile } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
@@ -137,7 +137,7 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
       rows = [row];
       personId = row.id;
       created = true;
-      console.log(`[Customers] auto-created profile ${personId} for ${createPhone} / ${extractedName}`);
+      console.log(`[Customers] auto-created profile ${personId} for ${maskPhone(createPhone)}`);
     } else if (allowCreate && extractedName.length >= 2) {
       // Target exists but extracted identity is a different person → never override
       const targetLabel = String(rows[0].display_label || rows[0].name || '').trim();

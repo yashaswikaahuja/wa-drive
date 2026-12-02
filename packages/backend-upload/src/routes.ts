@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
-import { pool, requireWorkerSecret } from '@cybercontrol/backend-core';
+import { pool, requireWorkerSecret, maskPhone, redactDigits, fileExt } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive } from '@cybercontrol/backend-drive';
 import { getIO } from '@cybercontrol/backend-realtime';
 import { autoExtractInBackground, enqueueExtractionJob } from '@cybercontrol/backend-documents';
@@ -62,7 +62,12 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
   // Do NOT overwrite with profiles/OCR document names — the sender phone may be
   // sending someone else's document.
 
-  console.log(`[Hub] Upload queued: ${fileName} (${(fileSize / 1024).toFixed(0)}KB) from ${phone}`);
+  // Logs carry the file id, extension and a masked phone only — never the file name (WhatsApp
+  // file names start with the sender's phone) or the sender's name.
+  const ws8 = uploadWsId ? String(uploadWsId).slice(0, 8) : '-';
+  const logFile = `${fileExt(fileName)} ${(fileSize / 1024).toFixed(0)}KB from ${maskPhone(phone)} ws=${ws8}`;
+
+  console.log(`[Hub] Upload queued: ${logFile}`);
   // Upload dedup: check if same file already uploaded for this customer in last 60s
   try {
     const dedupCheck = await pool.query(
@@ -70,7 +75,7 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
       [uploadWsId, phone, fileName]
     );
     if (dedupCheck.rows.length > 0) {
-      console.log(`[Hub] Dedup: ${fileName} already uploaded for ${phone}, skipping`);
+      console.log(`[Hub] Dedup: ${logFile} already uploaded as ${dedupCheck.rows[0].id}, skipping`);
       return res.json({ fileUrl: null, fileId: dedupCheck.rows[0].id, dedup: true });
     }
   } catch {}
@@ -78,25 +83,25 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
   // Sharp image validation
   if (mimetype.startsWith('image/')) {
     if (!req.file.buffer || req.file.buffer.length < 100) {
-      console.error(`[Hub] ✗ Rejected ${fileName} — buffer empty or too small (${req.file.buffer?.length ?? 0} bytes)`);
+      console.error(`[Hub] ✗ Rejected ${logFile} — buffer empty or too small (${req.file.buffer?.length ?? 0} bytes)`);
       return res.status(400).json({ error: 'Invalid image: buffer empty or too small' });
     }
     try {
       const meta = await sharp(req.file.buffer).metadata();
       if (!meta.width || !meta.height) {
-        console.error(`[Hub] ✗ Rejected ${fileName} — Sharp could not read image dimensions`);
+        console.error(`[Hub] ✗ Rejected ${logFile} — Sharp could not read image dimensions`);
         return res.status(400).json({ error: 'Invalid image: cannot read dimensions' });
       }
-      console.log(`[Hub] ✓ Image valid: ${fileName} (${meta.width}x${meta.height} ${meta.format})`);
+      console.log(`[Hub] ✓ Image valid: ${logFile} (${meta.width}x${meta.height} ${meta.format})`);
     } catch (sharpErr: any) {
-      console.error(`[Hub] ✗ Rejected ${fileName} — Sharp error: ${sharpErr.message}`);
+      console.error(`[Hub] ✗ Rejected ${logFile} — Sharp error: ${redactDigits(sharpErr.message)}`);
       return res.status(400).json({ error: `Invalid image: ${sharpErr.message}` });
     }
   }
 
   await acquireUploadSlot();
   try {
-    console.log(`[Hub] Uploading: ${fileName}`);
+    console.log(`[Hub] Uploading: ${logFile}`);
     const { fileId, webContentLink } = await uploadFileToDrive(drive, req.file.buffer, fileName, mimetype, phone, senderName);
 
     // Zero-effort prep: extract in background so Build Profile is instant later.
@@ -105,7 +110,7 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     req.file.buffer = null; // Release buffer
 
-    console.log(`[Hub] ✓ Uploaded: ${fileName} → ${fileId}`);
+    console.log(`[Hub] ✓ Uploaded: ${logFile} → ${fileId}`);
 
     // DB insert
     try {
@@ -144,7 +149,7 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     res.json({ fileUrl: webContentLink, fileId });
   } catch (e: any) {
-    console.error(`[Hub] ✗ Upload failed: ${fileName} | ${e.message}`);
+    console.error(`[Hub] ✗ Upload failed: ${logFile} | ${redactDigits(e.message)}`);
     res.status(500).json({ error: 'Upload failed' });
   } finally {
     releaseUploadSlot();
