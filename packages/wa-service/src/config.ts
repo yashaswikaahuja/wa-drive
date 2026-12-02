@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { Pool } from 'pg';
+import { resolveWorkerSecret } from './secret.js';
 
 export interface WaServiceConfig {
   PORT: number;
@@ -19,7 +20,9 @@ export interface WaServiceConfig {
  * Load runtime config from environment (HTTP/env contracts stay identical to the old monolith).
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): WaServiceConfig {
-  const SERVICE_SECRET = env.SERVICE_SECRET || 'wa-service-secret-2024';
+  // The hub sends WA_SECRET and checks it on our calls, so SERVICE_SECRET falls back to it.
+  // Before, an unset SERVICE_SECRET silently became the published default (AWS sets only WA_SECRET).
+  const SERVICE_SECRET = resolveWorkerSecret(env, ['SERVICE_SECRET', 'WA_SECRET']);
   const WA_AUTH_BACKEND = env.WA_AUTH_BACKEND || 'files';
   const DATABASE_URL = env.DATABASE_URL || '';
 
@@ -33,7 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WaServiceConfi
     // Require PARENT_URL / API_ORIGIN in env — no baked-in prod host.
     PARENT_URL: env.PARENT_URL || env.API_ORIGIN || '',
     SERVICE_SECRET,
-    WA_SECRET: env.WA_SECRET || SERVICE_SECRET,
+    WA_SECRET: resolveWorkerSecret(env, ['WA_SECRET', 'SERVICE_SECRET']),
     AUTH_DIR: env.AUTH_DIR || './sessions',
     RESOLVER_URL: env.RESOLVER_URL || 'http://localhost:3200',
     WA_AUTH_BACKEND,

@@ -162,6 +162,9 @@ services:
       PARENT_URL: ${PARENT_URL:-http://backend:3000}
       RESOLVER_URL: ${RESOLVER_URL:-http://whatsapp-resolver:3200}
       WA_SECRET: ${WA_SECRET}
+      # wa-service authenticates the hub with SERVICE_SECRET and sends it back on uploads/events.
+      # It must equal the hub's WA_SECRET (the code also falls back to WA_SECRET when unset).
+      SERVICE_SECRET: ${WA_SECRET}
       WA_AUTH_BACKEND: ${WA_AUTH_BACKEND:-postgres}
       # Heartbeat/assignment name — must resolve inside the Docker network (see aliases).
       WA_INSTANCE_NAME: ${WA_INSTANCE_NAME:-cybercontrol-wa}

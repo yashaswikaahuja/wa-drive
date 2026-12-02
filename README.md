@@ -114,12 +114,16 @@ Push any change to `frontend/**` on master → GitHub Actions auto-deploys to Ve
 
 ## Environment Variables
 
-### Backend (ecosystem.config.ts)
+### Backend
 ```
 PORT=3000
-WORKER_SECRET=cybercontrol-worker-secret-2024
+JWT_SECRET=<openssl rand -hex 32>
+JWT_REFRESH_SECRET=<openssl rand -hex 32>
+WA_SECRET=<openssl rand -hex 32>   # same value on the hub, whatsapp-service and the resolver
 GROQ_API_KEY=gsk_...
 ```
+With `NODE_ENV=production` the backend, whatsapp-service and resolver refuse to start when these
+are missing or set to a value printed in this repo.
 
 ### Frontend (Vercel project settings)
 ```

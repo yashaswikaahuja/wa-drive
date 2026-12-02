@@ -4,7 +4,8 @@ module.exports = {
     script: 'index.js',
     env: {
       PORT: 3200,
-      SERVICE_SECRET: 'wa-service-secret-2024'
+      // From the host env. No literal: a published value is refused in production.
+      SERVICE_SECRET: process.env.WA_SECRET || process.env.SERVICE_SECRET,
     }
   }]
 };

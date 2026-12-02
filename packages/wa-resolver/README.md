@@ -14,3 +14,8 @@ wwebjs LID→phone resolver + contact/DP/OTP sender
 ## Purpose and rules
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+
+- **Secret:** every route checks `x-service-secret` against `SERVICE_SECRET`, or `WA_SECRET` when
+  that is unset. It must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or
+  published value (`wa-service-secret-2024`, ...) stops startup (`src/config.ts`). This matters
+  because `/send` sends WhatsApp messages and OTPs from the platform number.
