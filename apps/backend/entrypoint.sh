@@ -44,10 +44,16 @@ wait_for_db() {
 
 wait_for_db
 
-# Run migrations (if migration script exists)
-if [ -f "migrations/run.js" ]; then
-  echo "[Entrypoint] Running database migrations..."
-  node migrations/run.js || echo "[Entrypoint] Migrations skipped or completed"
+# Apply pending SQL migrations (apps/backend/src/migrate.ts). A failure stops the container
+# instead of starting new code on an old schema; the deploy health check then rolls back.
+if [ "${SKIP_MIGRATIONS:-}" = "1" ]; then
+  echo "[Entrypoint] SKIP_MIGRATIONS=1 — not applying migrations"
+elif [ -f dist/migrate.js ]; then
+  echo "[Entrypoint] Applying database migrations..."
+  if ! node dist/migrate.js; then
+    echo "[Entrypoint] ✗ Migrations failed — not starting the API"
+    exit 1
+  fi
 fi
 
 # Start the application (monorepo build emits dist/index.js)
