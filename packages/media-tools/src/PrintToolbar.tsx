@@ -82,9 +82,9 @@ function Tool({ label, icon, active, onClick, title, data, viewer, disabled, blo
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
+function Group({ label, children, wrap = false }: { label: string; children: ReactNode; wrap?: boolean }) {
   return (
-    <div role="group" aria-label={label} className="flex items-center gap-0.5 shrink-0">
+    <div role="group" aria-label={label} className={`flex items-center gap-0.5 ${wrap ? 'flex-wrap min-w-0 max-w-full' : 'shrink-0'}`}>
       <span
         className="hidden lg:block text-[10px] font-semibold uppercase tracking-[0.06em] px-1.5 select-none"
         style={{ color: 'hsl(var(--pt-muted))' }}
@@ -391,19 +391,19 @@ export default function PrintToolbar(p: PrintToolbarProps) {
           role="toolbar"
           aria-label="Edit document"
         >
-          <Group label="Photo">
+          <Group label="Photo" wrap={!p.embedded}>
             {tools.crop()}
             {tools.clean()}
             {filterBlock()}
           </Group>
           <Divider />
-          <Group label="Edit">
+          <Group label="Edit" wrap={!p.embedded}>
             {tools.undo()}
             {tools.redo()}
             {tools.select()}
           </Group>
           <Divider />
-          <Group label="Add">
+          <Group label="Add" wrap={!p.embedded}>
             {tools.text()}
             {tools.draw()}
             {tools.highlight()}
@@ -412,7 +412,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
             {tools.files()}
           </Group>
           <Divider />
-          <Group label="Paper">
+          <Group label="Paper" wrap={!p.embedded}>
             {paperBlock}
             {addPageBtn}
             {copiesBlock}
