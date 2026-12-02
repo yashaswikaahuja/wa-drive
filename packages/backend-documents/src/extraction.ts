@@ -12,6 +12,7 @@ import {
   sanitizeProposedFields,
   saveExtractRule,
 } from './doc-extract-maps.js';
+import { renderPdfPages } from './pdf-render.js';
 
 function buildClassifyPrompt(): string {
   return `You are classifying an Indian document image for a cyber-cafe. Choose the SINGLE best matching type.
@@ -87,19 +88,8 @@ function validateField(key: string, value: string): { confidence: number; needsR
 
 /** Convert PDF pages (up to 3) to JPEG buffers via pdftoppm. Marks are often on page 2+. */
 async function pdfToImages(buffer: Buffer, dpi = 150): Promise<Buffer[]> {
-  const { execSync } = await import('child_process');
-  const { writeFileSync, readFileSync, unlinkSync, existsSync } = await import('fs');
-  const base = '/tmp/extract_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
-  const tmpPdf = base + '.pdf';
-  writeFileSync(tmpPdf, buffer);
-  const imgs: Buffer[] = [];
-  try {
-    execSync(`pdftoppm -jpeg -r ${dpi} -f 1 -l 3 ${tmpPdf} ${base}`);
-    // pdftoppm names pages base-1.jpg, base-2.jpg, ... (or base-01.jpg for 10+)
-    for (const suffix of ['-1.jpg', '-2.jpg', '-3.jpg', '-01.jpg', '-02.jpg', '-03.jpg']) {
-      if (existsSync(base + suffix)) { imgs.push(readFileSync(base + suffix)); try { unlinkSync(base + suffix); } catch {} }
-    }
-  } finally { try { unlinkSync(tmpPdf); } catch {} }
+  // Async with a timeout (pdf-render.ts); execSync here used to freeze the hub for every cafe.
+  const imgs = await renderPdfPages(buffer, { dpi, maxPages: 3 });
   return imgs.length ? imgs : [buffer];
 }
 
