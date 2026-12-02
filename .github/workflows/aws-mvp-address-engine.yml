@@ -218,3 +218,9 @@ jobs:
       - name: Remove key
         if: always()
         run: rm -f ~/.ssh/aws.pem
+
+  # The same searches the backend deploy runs, now against the refreshed data.
+  check:
+    needs: run
+    uses: ./.github/workflows/aws-mvp-address-check.yml
+    secrets: inherit

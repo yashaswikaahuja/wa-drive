@@ -79,6 +79,15 @@ writes only rows whose point changed (`changed` in the stats is 0 on a rerun); t
 and the workflow vacuum the geo tables afterwards, because rewritten rows slow village search.
 Contract in `docs/contracts/address-api.md`.
 
+**Live check** (`scripts/live-check.mjs`): fixed searches from fixed cafe locations (Rajgir town
+near Rajgir, Gaya, Patna, the Charwara hamlet, Bikaipur in its profile district, the nearest Rampur
+from a Gaya and a Patna cafe, no distance for an IP-only location). It calls `searchVillages`
+directly, so no login is needed. Production runs it inside the backend container after every
+backend deploy and every data run (workflow "AWS MVP address check"); locally:
+`ADDRESS_LIB=dist DATABASE_URL=... node scripts/live-check.mjs`. Known gaps (Kankarbagh, an urban
+locality) are listed as `pending` and never fail; when one starts passing, the output says so.
+Add a case whenever a search answer is fixed, so it stays fixed.
+
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
 such as Charwara (a hamlet of Bikaipur, LGD 255133, Muhra, Gaya) is linked to its LGD village by
 an employee or the owner (`POST /owner/address/aliases { alias, villageCode, kind? }`,
