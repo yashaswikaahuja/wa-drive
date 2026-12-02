@@ -12,8 +12,8 @@ This repo is a **pnpm + Turborepo** workspace with product surfaces under **`app
 | `pnpm test` | `turbo run test` |
 | `pnpm typecheck` | `turbo run typecheck` (JS-only packages skip until TS) |
 | `pnpm build:bundles` | Rebuild extension `*-bundle.js` via `apps/extension` |
-| `pnpm --filter cybercontrol-whatsapp-service build` | Vendor `@cybercontrol/wa-*` into `apps/whatsapp-service/dist/` for Docker |
-| `pnpm --filter cybercontrol-whatsapp-resolver build` | Vendor `@cybercontrol/wa-resolver` into `apps/whatsapp-resolver/dist/` for Docker |
+| `pnpm --filter cybercontrol-whatsapp-service build` | Build wa-auth + wa-service and a vendored `apps/whatsapp-service/dist/` (`start:dist`); the Docker image builds itself from the lockfile |
+| `pnpm --filter cybercontrol-whatsapp-resolver build` | Build wa-resolver and a vendored `apps/whatsapp-resolver/dist/` (`start:dist`); the Docker image builds itself from the lockfile |
 | `pnpm --filter cybercontrol-extension-service build` | Vendor `@cybercontrol/svc-*` into `apps/extension-service/dist/` for Docker |
 
 Shared TS baseline (for later migration): `tooling/tsconfig.base.json`.

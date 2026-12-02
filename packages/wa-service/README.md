@@ -35,6 +35,9 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   `UPLOAD_OUTBOX_MAX_MB` (1024). The queue survives restarts.
 - **File names are stable per message:** `<phone>_<sent ms>_<last 8 of message id>.<ext>`, so a
   retry carries the same name and the hub skips one it already stored.
+- **Baileys version:** pinned to exactly `6.7.24` (same in `wa-auth` and `apps/whatsapp-service`).
+  `^6.7.x` also matches 6.17.16, a deprecated release affected by GHSA-qvv5-jq5g-4cgg (message
+  spoofing). Upgrade all three together.
 - **No WebSocket endpoint.** QR codes and connection status reach the hub only through
   `notifyParent` (HTTP with the worker secret). The old `/ws?workspaceId=` endpoint had no auth and
   streamed a cafe's live QR and phone to anyone who could reach port 3100; nothing connected to it.

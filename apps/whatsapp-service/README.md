@@ -12,12 +12,17 @@ pnpm install
 pnpm --filter cybercontrol-whatsapp-service start
 ```
 
-Docker image build expects a vendored `dist/` first:
+Docker image (built from the repo root; dependencies come from `pnpm-lock.yaml`):
 
 ```bash
-pnpm --filter cybercontrol-whatsapp-service build
-docker build -f apps/whatsapp-service/Dockerfile apps/whatsapp-service
+docker build -f apps/whatsapp-service/Dockerfile -t cybercontrol-whatsapp-service .
 ```
+
+The Dockerfile runs `pnpm install --frozen-lockfile`, builds, and copies a `pnpm deploy` of this
+app, so the image runs the same dependency versions as the workspace and CI. It used to run
+`npm install` without a lockfile and pick up whatever npm resolved (a different Baileys than the
+tests used). `baileys` is pinned exactly (`6.7.24`): the `^6.7.16` range also matches 6.17.16,
+a deprecated release affected by GHSA-qvv5-jq5g-4cgg (message spoofing), which pnpm had locked.
 
 ## Services
 

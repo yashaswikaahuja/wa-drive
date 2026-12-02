@@ -570,9 +570,7 @@ export function createSessionManager({
         const altPn =
           // @ts-expect-error TS(2339): Property 'remoteJidAlt' does not exist on type 'IM... Remove this comment to see the full error message
           msg.key.remoteJidAlt?.replace(/@.*/, '') ||
-          // @ts-expect-error TS(2339): Property 'senderPn' does not exist on type 'IMessa... Remove this comment to see the full error message
           msg.key.senderPn?.replace(/@.*/, '') ||
-          // @ts-expect-error TS(2551): Property 'participantPn' does not exist on type 'I... Remove this comment to see the full error message
           msg.key.participantPn?.replace(/@.*/, '') ||
           null;
         let phone = altPn;

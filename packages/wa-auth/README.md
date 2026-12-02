@@ -20,3 +20,5 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   build that `npm install` puts in the whatsapp-service image) or from the default export (the CJS
   build in the workspace lockfile). Reading only the default export left it undefined in
   production, and every app-state sync failed. Tested in `src/postgres.test.ts`.
+- `baileys` is pinned to exactly `6.7.24`, the version the images run. A `^6.7.x` range also
+  matches 6.17.16, a deprecated release affected by GHSA-qvv5-jq5g-4cgg; do not widen it.

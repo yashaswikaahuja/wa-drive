@@ -1,6 +1,8 @@
 services:
   whatsapp-service:
-    build: ./apps/whatsapp-service
+    build:
+      context: .
+      dockerfile: apps/whatsapp-service/Dockerfile
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -16,7 +18,9 @@ services:
       - "3100:3100"
 
   whatsapp-resolver:
-    build: ./apps/whatsapp-resolver
+    build:
+      context: .
+      dockerfile: apps/whatsapp-resolver/Dockerfile
     restart: unless-stopped
     environment:
       NODE_ENV: production

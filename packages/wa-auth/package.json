@@ -26,7 +26,7 @@
     "test": "node --experimental-strip-types --test src/postgres.test.ts"
   },
   "dependencies": {
-    "baileys": "^6.7.16",
+    "baileys": "6.7.24",
     "pg": "^8.13.1"
   },
   "devDependencies": {
