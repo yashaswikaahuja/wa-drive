@@ -15,7 +15,17 @@
 ## Purpose and rules
 
 Shared plumbing for every `backend-*` package: env config (`config.ts`), the Postgres pool and
-activity log (`db.ts`), and auth helpers (`auth.ts`).
+activity log (`db.ts`), auth helpers (`auth.ts`), and the SQL migration runner (`migrations.ts`).
+
+Migration runner (`runMigrations(client, { dir, log })`, called by `apps/backend/src/migrate.ts`):
+- It needs one connection, not the pool, because it holds `pg_advisory_lock` for the whole run.
+- Files in `<dir>/baseline.txt` are never executed. Every other `*.sql` must be
+  `NNN_name.sql` with a number above the highest baseline number; any bad name, a reused
+  number, `BEGIN`/`COMMIT` or `CONCURRENTLY` fails the whole run before the database is touched.
+- Pending files run in number order, each in its own transaction, and are recorded in
+  `schema_migrations` with a sha256. A failing file is rolled back and stops the run. A changed
+  or missing applied file only logs a warning.
+- A database without `public.workspaces` is skipped: the baseline schema has not been applied.
 
 Secrets (`secrets.ts`): `JWT_SECRET`, `JWT_REFRESH_SECRET` and `WA_SECRET` go through
 `resolveSecret(name, devDefault)`. With `NODE_ENV=production` a missing value, or one listed in

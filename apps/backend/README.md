@@ -21,3 +21,21 @@ owner listener when `OWNER_PORT` is set. Business logic belongs in the packages,
 - AI provider keys never leave the server. `GET /api/settings/llm` and `/api/settings/groq-key`
   answer 410; they used to return the platform key to any logged-in user.
 - `/api/worker/*` is for the WhatsApp worker only; each route checks `WA_SECRET`.
+
+### Database migrations
+
+`entrypoint.sh` runs `dist/migrate.js` before the API starts. If a migration fails, the
+container exits instead of starting new code on an old schema, and the deploy health check
+rolls back. Locally, run `pnpm --filter cybercontrol-backend migrate` after a build.
+
+- The files listed in `migrations/baseline.txt` were applied by hand before the runner existed.
+  The runner never executes them. A new database still gets them from
+  `scripts/apply-local-migrations.sh`. Until that has run (no `workspaces` table), the runner
+  skips the database.
+- A new migration is a new file `migrations/NNN_name.sql`, numbered above every baseline file
+  (the next free number is 026). Never edit a file that has shipped; add another one.
+- Each file runs once, inside its own transaction, and is recorded in `schema_migrations`. So a
+  file must not contain `BEGIN`/`COMMIT` or `CREATE INDEX CONCURRENTLY`; the runner refuses it.
+- A rollback starts the previous image on the new schema. Keep migrations additive (new tables,
+  nullable or defaulted columns) so the previous release still works.
+- `SKIP_MIGRATIONS=1` starts the API without migrating; use it only to get a broken box up.

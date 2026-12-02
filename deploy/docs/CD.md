@@ -79,6 +79,13 @@ ssh deploy@cybercontrol-app "cd /opt/cybercontrol-docker && IMAGE_TAG=<tag> \
    CLI rejects `up -d`). Per-service env files mean co-located services never clobber each other's env.
 5. Polls `health_url` for ~90s; **auto-rollback** to the previous image on failure.
 
+**Database migrations** run inside the backend container, before the API starts
+(`apps/backend/entrypoint.sh` → `dist/migrate.js`); see `apps/backend/README.md`. A failed migration
+is rolled back and the container exits, so the health check fails and the deploy rolls back. A
+migration that succeeded stays applied after a rollback, so migrations must be additive. The
+first deploy with the runner creates `schema_migrations` and applies nothing: every existing
+file is in `apps/backend/migrations/baseline.txt`.
+
 ## Secrets, environments & variables (ownership split)
 Organized by *who owns each value*, so a service can move to an isolated VM with only what it needs.
 
