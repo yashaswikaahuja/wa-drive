@@ -363,11 +363,11 @@ import { execSync } from 'node:child_process';
 
 const SEED_CMD = 'node --experimental-strip-types apps/extension-service/scripts/seed-knowledge.ts';
 
-test('seed-knowledge.ts generates 124 records', () => {
+test('seed-knowledge.ts generates 126 records', () => {
   const out = execSync(SEED_CMD, { cwd: resolve(__dirname, '../../..'), encoding: 'utf8' });
   const data = JSON.parse(out);
-  assert.equal(data.count, 124);
-  assert(data.records.length === 124);
+  assert.equal(data.count, 126);
+  assert(data.records.length === 126);
 });
 
 test('seed includes English semantic aliases (Phase 2.8)', () => {
