@@ -188,8 +188,9 @@ router.patch('/files/:id/tag', authMiddleware, async (req: any, res) => {
 router.delete('/files/:id', authMiddleware, async (req: any, res) => {
   try {
     const { rowCount } = await pool.query('DELETE FROM drive_files WHERE id = $1 AND workspace_id = $2', [req.params.id, req.user.workspaceId]);
-    await pool.query('DELETE FROM extraction_cache WHERE file_id = $1', [req.params.id]).catch(() => {});
     if (!rowCount) return res.status(404).json({ error: 'Document not found' });
+    // Only this cafe's cache row; before, any logged-in user could wipe another cafe's by id.
+    await pool.query('DELETE FROM extraction_cache WHERE file_id = $1 AND workspace_id = $2', [req.params.id, req.user.workspaceId]).catch(() => {});
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });

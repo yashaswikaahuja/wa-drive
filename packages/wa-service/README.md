@@ -19,3 +19,19 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   on uploads, events and heartbeats to the hub. It falls back to `WA_SECRET` (the AWS compose sets
   only that) and must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or
   published value stops startup (`src/secret.ts`, tested in `src/secret.test.ts`).
+- **Logging:** `docker compose logs` and CI job output must not hold customer data. Log phones,
+  LIDs and JIDs through `src/log-safe.ts` (`maskPhone` → `***2901`, `maskJid` → `***0123@lid`),
+  and never log contact or push names or file names (they start with the sender's phone).
+  `src/log-safe.test.ts` scans every `console.*` call in `session.ts` and fails on a raw
+  `phone`, `lidNum`, `senderJid`, `rawJid`, `pushName`, `fileName` or contact-name value.
+  This helper is a copy of backend-core's on purpose: the whatsapp department does not import
+  backend packages.
+- **Upload outbox** (`src/outbox.ts`, tested in `src/outbox.test.ts`): Baileys acks a message
+  before we handle it, so WhatsApp never sends it again. A media upload the hub does not take
+  (no response, timeout after 120 s, 5xx, 401 such as "Not connected to Drive", 429) is written to
+  `UPLOAD_OUTBOX_DIR` (default `./upload_queue`, the image's `/app/upload_queue` volume) and
+  retried every 30 s with backoff (30 s, 1, 2, 4 … up to 30 min). A 400/404/413 is final.
+  Files are dropped after `UPLOAD_OUTBOX_MAX_DAYS` (7) or, oldest first, when the queue passes
+  `UPLOAD_OUTBOX_MAX_MB` (1024). The queue survives restarts.
+- **File names are stable per message:** `<phone>_<sent ms>_<last 8 of message id>.<ext>`, so a
+  retry carries the same name and the hub skips one it already stored.

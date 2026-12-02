@@ -30,3 +30,7 @@ Only parts documented so far:
   popup at Google. The page listens for `DRIVE_CONNECTED` from the API origin only and also polls
   `/drive/status`. While an older API without `/drive/auth-url` is still running (404), it falls
   back to the old `/api/drive/auth?workspace=` URL.
+- **Socket.IO** (`WhatsApp.tsx`, `jobs/JobDetail.tsx`): connect with
+  `auth: (cb) => cb({ token })`, read from the auth store on every reconnect. The API refuses
+  sockets without a Hub login and only sends the cafe's own events. Do not put the token in
+  `query`: URLs end up in proxy logs.

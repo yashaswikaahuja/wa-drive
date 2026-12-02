@@ -87,7 +87,8 @@ router.post('/:id/dispatch', authMiddleware, async (req: any, res) => {
       formUrl: job.metadata?.formUrl || null,
     };
     const io = getIO();
-    io.emit(`job:${job.id}:dispatched`, { jobId: job.id, sessionId, status: 'in_progress' });
+    // Only this cafe's sockets; a global emit told every cafe about every job.
+    io.to(req.user.workspaceId).emit(`job:${job.id}:dispatched`, { jobId: job.id, sessionId, status: 'in_progress' });
     res.json({ ok: true, dispatch: payload });
   } catch (e: any) { await client.query('ROLLBACK'); res.status(500).json({ error: e.message }); }
   finally { client.release(); }
@@ -123,7 +124,7 @@ router.patch('/:id/progress', authMiddleware, async (req: any, res) => {
       await pool.query(`UPDATE jobs SET ${updates.join(', ')} WHERE id = $${pi} AND workspace_id = $${pi + 1}`, params);
     }
     const io = getIO();
-    io.emit(`job:${req.params.id}:progress`, { jobId: req.params.id, totalFilled, totalFailed, currentField, status });
+    io.to(req.user.workspaceId).emit(`job:${req.params.id}:progress`, { jobId: req.params.id, totalFilled, totalFailed, currentField, status });
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
