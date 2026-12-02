@@ -127,9 +127,9 @@ setTeachWsSend(wsSend);
 export { server, wsServer };
 
 server.listen(PORT, () => {
-  const jwtPrefix = (process.env.JWT_SECRET || '').slice(0, 4);
   console.log(`[extension-service] listening on :${PORT} (HTTP + WSS)`);
-  console.log(`[extension-service] JWT_SECRET starts with: ${jwtPrefix}***`);
+  // Presence only. It used to print the first 4 characters of the shared JWT signing key.
+  console.log(`[extension-service] JWT_SECRET set: ${!!process.env.JWT_SECRET}`);
   console.log(`[extension-service] DATABASE_URL present: ${!!process.env.DATABASE_URL}`);
   console.log(`[extension-service] DATA_DIR: ${process.env.DATA_DIR || 'default ./data'}`);
   ensureSchema().catch((e) => console.error('[extension-service] ensureSchema on boot failed:', e.message));
