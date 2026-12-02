@@ -84,3 +84,4 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
 3. **DATA_DIR survives deploys.** Don't accidentally delete `/opt/extension-service/data/*.json` — those are the learned mappings and adapters.
 4. **Workspace isolation: profiles only.** Mappings + adapters are intentionally global (same site/form behaves the same for all operators).
 5. **Every mapping and adapter route needs a cafe login** (`router.use(authMiddleware)`). The store is shared by all cafes, so an open write would let anyone change how every cafe's forms are filled. Callers in the extension send `Authorization: Bearer <token>`; the 5.91-era Teach adapter save and the unused correction observer do not, and now get 401.
+6. **Never log secret material.** Startup logs say whether `JWT_SECRET` is set, not any part of it.

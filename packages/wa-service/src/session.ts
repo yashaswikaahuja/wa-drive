@@ -103,16 +103,15 @@ function createBaileysLogger(trackers: any) {
 }
 
 /**
+ * QR codes and status reach the hub only through `notifyParent` (authenticated HTTP).
  * @param {{
  *   config: ReturnType<import('./config.js').loadConfig>,
  *   parent: ReturnType<import('./parent.js').createParentBridge>,
- *   broadcastToWs: (workspaceId: string, data: object) => void,
  * }} deps
  */
 export function createSessionManager({
   config,
   parent,
-  broadcastToWs
 }: any) {
   const sessions = new Map();
   const { AUTH_DIR, pgPool } = config;
@@ -346,12 +345,6 @@ export function createSessionManager({
         reason,
         whileConnected: true,
       });
-      broadcastToWs(workspaceId, {
-        type: 'status',
-        connected: false,
-        status: 'reauth_required',
-        workspaceId,
-      });
       try {
         if (pgPool) await clearPostgresAuthState(pgPool, workspaceId);
         else fs.rmSync(sessionDir, { recursive: true, force: true });
@@ -416,7 +409,6 @@ export function createSessionManager({
         // @ts-expect-error TS(2322): Type 'string' is not assignable to type 'null'.
         session.qr = qr;
         session.status = 'qr_pending';
-        broadcastToWs(workspaceId, { type: 'qr', qr, workspaceId });
         notifyParent(workspaceId, 'qr', { qr });
       }
 
@@ -450,12 +442,6 @@ export function createSessionManager({
             console.warn(`[WA:${workspaceId.slice(0, 8)}] App-state sync failed:`, e.message);
           });
         notifyParent(workspaceId, 'connected', { phone: session.phone });
-        broadcastToWs(workspaceId, {
-          type: 'status',
-          connected: true,
-          phone: session.phone,
-          workspaceId,
-        });
       }
 
       if (connection === 'close') {
@@ -492,7 +478,6 @@ export function createSessionManager({
             reason: reason || null,
             intentional: true,
           });
-          broadcastToWs(workspaceId, { type: 'status', connected: false, workspaceId });
           return;
         }
 
@@ -515,7 +500,6 @@ export function createSessionManager({
               attempt: nextAttempt,
               desynced: hardDesync,
             });
-            broadcastToWs(workspaceId, { type: 'status', connected: false, workspaceId });
           }
 
           if (wipeAndReauth) {
