@@ -1,32 +1,99 @@
 name: Monitor (health)
 
-# Tailscale-driven health check.
-# Active servers = nodes tagged tag:cybercontrol in the tailnet.
-# Add a VM → it gets checked. Remove it from Tailscale → it disappears.
-# No repo variables, no hardcoded names, no code changes ever needed.
+# Two jobs:
+#   public  - what customers reach: API health, extension-service health, the Hub, the landing
+#             site. A failure fails the run, and GitHub emails whoever last edited the cron line
+#             below. This is the alert.
+#   tailnet - joins Tailscale, checks the WhatsApp shard heartbeat in Postgres (fails the run when
+#             a shard is stale) and lists per-node health. The per-node checks are information
+#             only: on the single AWS box the resolver is not on the tailnet and cybercontrol-app
+#             :3000 is not reachable from runners, so they report false failures.
 #
-# Role is inferred from hostname:
+# Per-node roles are inferred from the tailnet hostname:
 #   *-app* | *-backend*  → backend       :3000/api/health
 #   *-ext*               → ext-service   :3300/health
 #   *-wa*  | *-whatsapp* → wa-service    :3100/health  +  resolver :3200/health
-#   *-db*                → skipped       (DB — no HTTP health endpoint)
-#   *-redis*             → skipped       (Redis — no HTTP health endpoint)
-#   *-lb*                → skipped       (LB — checked via PUBLIC_DOMAIN below)
+#   *-db* | *-redis* | *-lb* → skipped (no HTTP health endpoint)
 #
 # Optional:
-#   LB_IPS        repo var  "ip1:label1,ip2:label2"  — public path check
 #   PUBLIC_DOMAIN repo var  default: cybercontrol.fun
+#   LB_IPS        repo var  "ip1:label1,ip2:label2"  — check each LB with --resolve
 #   DATABASE_URL  secret    — WA shard heartbeat staleness check
-#   WA_INSTANCES  repo var  — for the DB heartbeat query
+#   WA_INSTANCES  repo var  — shards the heartbeat check expects
+#
+# GitHub runs schedules late or skips them when busy, so treat this as a backstop, not a pager.
+# Runbook: deploy/docs/MONITORING.md.
 on:
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: monitor-health
+  cancel-in-progress: true
+
 jobs:
-  health:
+  public:
+    name: Public endpoints
     runs-on: ubuntu-latest
-    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - name: Check public URLs
+        env:
+          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+          LB_IPS: ${{ vars.LB_IPS }}
+        run: |
+          # No -e: every URL is checked and the exit code is set at the end.
+          set +e -uo pipefail
+          domain="${PUBLIC_DOMAIN:-cybercontrol.fun}"
+          fail=0
+          out=""
+
+          # check <label> <url> <text the body must contain> [extra curl args...]
+          # Three tries 10s apart so one slow response or a deploy restart does not alert.
+          check() {
+            local label="$1" url="$2" want="$3"; shift 3
+            local body="" code="" try
+            for try in 1 2 3; do
+              body=$(curl -sS -m 15 -o - -w '\n%{http_code}' "$@" "$url" 2>/dev/null || true)
+              code="${body##*$'\n'}"
+              body="${body%$'\n'*}"
+              if [ "$code" = "200" ] && printf '%s' "$body" | grep -q -- "$want"; then
+                out="$out\n✅ $label"
+                return
+              fi
+              [ "$try" -lt 3 ] && sleep 10
+            done
+            out="$out\n❌ $label  ($url → HTTP ${code:-none})"
+            echo "::error::$label failed: $url gave HTTP ${code:-none} or a body without '$want'"
+            fail=1
+          }
+
+          check "API health"               "https://api.$domain/api/health"           '"status":"ok"'
+          check "extension-service health" "https://api.$domain/api/extension/health" '"service":"extension-service"'
+          check "Hub (app.$domain)"        "https://app.$domain/"                     '<html'
+          check "Landing ($domain)"        "https://$domain/"                         '<html'
+
+          if [ -n "${LB_IPS:-}" ]; then
+            IFS=',' read -r -a lb_arr <<< "$LB_IPS"
+            for spec in "${lb_arr[@]}"; do
+              [ -z "$spec" ] && continue
+              lb_ip="${spec%%:*}"; lb_label="${spec##*:}"
+              check "LB $lb_label" "https://api.$domain/api/health" '"status":"ok"' --resolve "api.$domain:443:$lb_ip"
+            done
+          fi
+
+          echo -e "## Public endpoints\n$out" >> "$GITHUB_STEP_SUMMARY"
+          echo -e "$out"
+          exit $fail
+
+  tailnet:
+    name: Tailnet and WhatsApp shards
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Join tailnet (OAuth)
         uses: tailscale/github-action@v4
@@ -36,108 +103,81 @@ jobs:
           tags: tag:cybercontrol
           args: --accept-dns=true
 
-      - name: Discover peers + health check
-        env:
-          DATABASE_URL:  ${{ secrets.DATABASE_URL }}
-          WA_INSTANCES:  ${{ vars.WA_INSTANCES }}
-          LB_IPS:        ${{ vars.LB_IPS }}
-          PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
+      - name: Discover peers
         run: |
           set -euo pipefail
           sudo tailscale set --accept-dns=true 2>/dev/null || true
-
           # Wait for peers to appear (up to 15s)
           for i in $(seq 1 15); do
             tailscale status 2>/dev/null | grep -q "^100\." && break
             sleep 1
           done
-
-          # Inject all tailnet peers into /etc/hosts for reliable name resolution
+          # Put every peer in /etc/hosts so names resolve without MagicDNS.
           tailscale status | awk 'NR>1 && $1~/^100\./ {
             ip=$1; name=$2; sub(/\..*/, "", name)
             if (name) print ip "  " name
           }' | sudo tee -a /etc/hosts >/dev/null
-
           echo "=== Active tailnet nodes (tag:cybercontrol) ==="
           tailscale status | grep "tagged-devices" || echo "(none found)"
 
-          fail=0
-          out=""
+      - name: WhatsApp shard heartbeat
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          WA_INSTANCES: ${{ vars.WA_INSTANCES }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ] || [ -z "${WA_INSTANCES:-}" ]; then
+            echo "DATABASE_URL or WA_INSTANCES not set; skipping"
+            exit 0
+          fi
+          # Shards whose heartbeat is older than 90s. A failed query is a failure, not "all fresh".
+          stale=$(docker run --rm --network host postgres:15 \
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -tAc \
+            "SELECT coalesce(string_agg(instance, ', '), '')
+             FROM wa_instances
+             WHERE instance = ANY(string_to_array('${WA_INSTANCES}', ','))
+               AND last_seen < now() - interval '90 seconds'") || {
+            echo "::error::could not query wa_instances (database unreachable over the tailnet?)"
+            echo -e "## WhatsApp shards\n❌ heartbeat query failed" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          if [ -n "$stale" ]; then
+            echo "::error::WhatsApp shards with no heartbeat for over 90s: $stale"
+            echo -e "## WhatsApp shards\n❌ stale: $stale" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo -e "## WhatsApp shards\n✅ all fresh ($WA_INSTANCES)" >> "$GITHUB_STEP_SUMMARY"
+          echo "all WA shards fresh"
 
+      - name: Per-node health (information only)
+        continue-on-error: true
+        run: |
+          set +e -uo pipefail
+          out=""
+          bad=0
           chk() {
             local url="$1" label="$2"
             if curl -fsS -m 8 "$url" >/dev/null 2>&1; then
               out="$out\n✅ $label"
             else
-              out="$out\n❌ $label  ($url)"
-              fail=1
+              out="$out\n⚠️ $label  ($url)"
+              bad=1
             fi
           }
-
-          # Discover all cybercontrol-tagged peers from tailscale status
-          # Format: "100.x.x.x  hostname  tagged-devices  linux  -"
           while IFS= read -r line; do
             name=$(echo "$line" | awk '{print $2}')
-            # strip domain suffix if present
             name="${name%%.*}"
             [ -z "$name" ] && continue
-
             case "$name" in
-              *app*|*backend*)
-                chk "http://$name:3000/api/health" "backend       $name" ;;
-              *ext*)
-                chk "http://$name:3300/health"     "ext-service   $name" ;;
-              *wa*|*whatsapp*)
-                chk "http://$name:3100/health"     "wa-service    $name"
-                chk "http://$name:3200/health"     "wa-resolver   $name" ;;
-              *db*|*redis*|*lb*)
-                # infrastructure — no HTTP health endpoint, skip
-                out="$out\n⊘  infra (skipped)  $name" ;;
-              *)
-                # unknown role — try backend port as default
-                chk "http://$name:3000/health"     "unknown-role  $name" ;;
+              *app*|*backend*)  chk "http://$name:3000/api/health" "backend       $name" ;;
+              *ext*)            chk "http://$name:3300/health"     "ext-service   $name" ;;
+              *wa*|*whatsapp*)  chk "http://$name:3100/health"     "wa-service    $name"
+                                chk "http://$name:3200/health"     "wa-resolver   $name" ;;
+              *db*|*redis*|*lb*) out="$out\n⊘  infra (skipped)  $name" ;;
+              *)                chk "http://$name:3000/health"     "unknown-role  $name" ;;
             esac
           done < <(tailscale status | awk '$3=="tagged-devices" {print}')
-
-          if echo "$out" | grep -q "✅\|❌\|⊘"; then
-            : # at least one node was checked
-          else
-            out="$out\n⚠️  No tag:cybercontrol nodes found in tailnet"
-          fi
-
-          # Optional: public LB check via LB_IPS repo var
-          if [ -n "${LB_IPS:-}" ]; then
-            domain="${PUBLIC_DOMAIN:-cybercontrol.fun}"
-            IFS=',' read -r -a lb_arr <<< "$LB_IPS"
-            for spec in "${lb_arr[@]}"; do
-              [ -z "$spec" ] && continue
-              lb_ip="${spec%%:*}"; lb_label="${spec##*:}"
-              if curl -fsS -m 8 --resolve "${domain}:443:${lb_ip}" \
-                   "https://${domain}/api/health" >/dev/null 2>&1; then
-                out="$out\n✅ LB $lb_label (public)"
-              else
-                out="$out\n❌ LB $lb_label (public)  ($lb_ip)"
-                fail=1
-              fi
-            done
-          fi
-
-          # Optional: DB heartbeat — WA shards stale >90s
-          if [ -n "${DATABASE_URL:-}" ] && [ -n "${WA_INSTANCES:-}" ]; then
-            STALE=$(docker run --rm --network host postgres:15 \
-              psql "$DATABASE_URL" -tAc \
-              "SELECT coalesce(string_agg(instance,', '),'')
-               FROM wa_instances
-               WHERE instance = ANY(string_to_array('${WA_INSTANCES}',','))
-               AND last_seen < now() - interval '90 seconds'" 2>/dev/null || echo "")
-            if [ -n "$STALE" ]; then
-              out="$out\n❌ STALE shards (no heartbeat >90s): $STALE"
-              fail=1
-            else
-              out="$out\n✅ all WA shards fresh"
-            fi
-          fi
-
-          echo -e "## CyberControl health\n$out" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$out" ] || out="\n⚠️  No tag:cybercontrol nodes found in tailnet"
+          echo -e "## Tailnet nodes (information only)\n$out" >> "$GITHUB_STEP_SUMMARY"
           echo -e "$out"
-          exit $fail
+          exit $bad

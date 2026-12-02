@@ -17,10 +17,20 @@
 #
 # Internal traffic: Docker DNS. Off-box / CD: MagicDNS.
 # Deploy: /opt/cybercontrol-docker  |  OAuth: aws-mvp-tailscale-compose.yml
+
+# Docker keeps container logs forever by default and the box has one disk shared with Postgres.
+# 3 files x 10 MB per container caps logs at about 360 MB. Applies when a container is recreated.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:15-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: cybercontrol
       POSTGRES_USER: cybercontrol_app
@@ -42,6 +52,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *default-logging
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
@@ -53,6 +64,7 @@ services:
     image: ghcr.io/yashaswikaahuja/cybercontrol-backend:${IMAGE_TAG:-latest}
     pull_policy: always
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -107,6 +119,7 @@ services:
     image: ghcr.io/yashaswikaahuja/cybercontrol-extension-service:${IMAGE_TAG:-latest}
     pull_policy: always
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -138,6 +151,7 @@ services:
     image: ghcr.io/yashaswikaahuja/cybercontrol-whatsapp-service:${IMAGE_TAG:-latest}
     pull_policy: always
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -181,6 +195,7 @@ services:
     image: ghcr.io/yashaswikaahuja/cybercontrol-whatsapp-resolver:${IMAGE_TAG:-latest}
     pull_policy: always
     restart: unless-stopped
+    logging: *default-logging
     environment:
       NODE_ENV: production
       PORT: "3200"
@@ -200,6 +215,7 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - backend
       - extension-service
@@ -214,6 +230,7 @@ services:
   caddy:
     image: caddy:2.8-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - nginx
     ports:
@@ -230,6 +247,7 @@ services:
     image: tailscale/tailscale:stable
     hostname: cybercontrol-app
     restart: unless-stopped
+    logging: *default-logging
     network_mode: host
     environment:
       TS_CLIENT_ID: ${TS_CLIENT_ID:-}
@@ -259,6 +277,7 @@ services:
   tailscale-app-keepalive:
     image: docker:27-cli
     restart: unless-stopped
+    logging: *default-logging
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     entrypoint: ["/bin/sh", "-c"]
@@ -279,6 +298,7 @@ services:
   tailscale-db:
     image: tailscale/tailscale:stable
     restart: unless-stopped
+    logging: *default-logging
     network_mode: service:postgres
     depends_on:
       postgres:
@@ -305,6 +325,7 @@ services:
   tailscale-wa:
     image: tailscale/tailscale:stable
     restart: unless-stopped
+    logging: *default-logging
     network_mode: service:whatsapp-service
     depends_on:
       whatsapp-service:
