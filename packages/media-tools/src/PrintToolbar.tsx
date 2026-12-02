@@ -181,6 +181,8 @@ export type PrintToolbarProps = {
   onCopies: (n: number) => void;
   nUp: 1 | 2 | 4;
   onNUp: (n: 1 | 2 | 4) => void;
+  /** PDF Tool already has its own title and Print / Download. Keep the tools. */
+  embedded?: boolean;
   /** Paper name without the size, for the phone subtitle (e.g. "A4 Portrait"). */
   paperLabel: string;
   /** Pages in the document that prints, at one per sheet. */
