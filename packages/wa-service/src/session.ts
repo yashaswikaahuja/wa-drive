@@ -11,6 +11,7 @@ import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
 import { downloadMedia, getExtFromMsg } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
+import { maskJid, maskPhone } from './log-safe.js';
 
 // Hard Signal corruption may delete the saved login. A single old message that
 // cannot be decrypted must not close the socket.
@@ -435,7 +436,7 @@ export function createSessionManager({
           clearTimeout(session.reconnectTimer);
           session.reconnectTimer = null;
         }
-        console.log(`[WA:${workspaceId.slice(0, 8)}] Connected as ${session.phone}`);
+        console.log(`[WA:${workspaceId.slice(0, 8)}] Connected as ${maskPhone(session.phone)}`);
         sock.sendPresenceUpdate('unavailable').catch(() => {});
         // Force address-book / app-state sync so contacts.upsert gets saved names.
         sock
@@ -587,15 +588,15 @@ export function createSessionManager({
             phone = data.phone || phone || lidNum;
             profilePicUrl = data.dpUrl || null;
             // Name comes from cafe address book only (looked up below) — not resolver.
-            console.log(`[WA] LID ${lidNum} → ${phone}`);
+            console.log(`[WA] LID ${maskPhone(lidNum)} → ${data.phone ? maskPhone(phone) : 'unresolved'}`);
           } catch (e) {
             // @ts-expect-error TS(2571): Object is of type 'unknown'.
-            console.warn(`[WA] LID ${lidNum} resolver error: ${e.message}`);
+            console.warn(`[WA] LID ${maskPhone(lidNum)} resolver error: ${e.message}`);
             phone = phone || lidNum;
           }
         } else {
           phone = phone || senderJid.replace(/@.*/, '') || rawJid.replace(/@.*/, '');
-          console.warn(`[WA] sender JID has unknown format: ${senderJid} (rawJid=${rawJid})`);
+          console.warn(`[WA] sender JID has unknown format: ${maskJid(senderJid)} (rawJid=${maskJid(rawJid)})`);
         }
 
         // 1) Cafe WA address book (Baileys + DB) — ONLY source for contact-list names.
@@ -622,14 +623,15 @@ export function createSessionManager({
           try {
             const data = await fetchContactName(phone);
             if (!profilePicUrl && data.dpUrl) profilePicUrl = data.dpUrl;
+            // Says which name sources answered, never the names themselves.
             console.log(
-              `[WA] phone ${phone} contactList=${contactListName || '-'}` +
-                ` local=${local?.name || '-'} resolverSaved=${data.savedName || '-'}` +
+              `[WA] phone ${maskPhone(phone)} contactList=${contactListName ? 'yes' : '-'}` +
+                ` local=${local?.name ? 'yes' : '-'} resolverSaved=${data.savedName ? 'yes' : '-'}` +
                 ` (ignored for label) dp=${profilePicUrl ? 'yes' : 'no'}`,
             );
           } catch (e) {
             // @ts-expect-error TS(2571): Object is of type 'unknown'.
-            console.warn(`[WA] phone ${phone} resolver failed: ${e.message}`);
+            console.warn(`[WA] phone ${maskPhone(phone)} resolver failed: ${e.message}`);
           }
         }
 
@@ -650,7 +652,7 @@ export function createSessionManager({
           await uploadToParent(workspaceId, buffer, fileName, phone, pushName, profilePicUrl);
           session.lastUploadAt = new Date().toISOString();
           session.failedMediaDownloads = 0;
-          console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded ${fileName} from ${pushName}`);
+          console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded .${ext} from ${maskPhone(phone)}`);
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           console.error(`[WA:${workspaceId.slice(0, 8)}] Media error:`, message);

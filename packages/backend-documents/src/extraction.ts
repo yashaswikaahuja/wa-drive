@@ -1,4 +1,4 @@
-import { pool } from '@cybercontrol/backend-core';
+import { pool, maskPhone } from '@cybercontrol/backend-core';
 import { enrichAadhaarSuggestion, scanAadhaarQr, type QrScan } from '@cybercontrol/backend-address';
 import {
   DOC_TYPES,
@@ -785,7 +785,7 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
          VALUES ($1,$2,$3,$4,'self','{}'::jsonb)`,
         [workspaceId, phone, name, name]
       );
-      console.log(`[AutoProfile] created "${name}" (${phone})`);
+      console.log(`[AutoProfile] created a profile for ${maskPhone(phone)}${fileId ? ` from ${fileId}` : ''}`);
     }
     // Assign this extraction to the person (document-centric: derive reads use person_key)
     if (fileId) {

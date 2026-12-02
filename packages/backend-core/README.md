@@ -29,4 +29,12 @@ Auth helpers:
   extension-service and Socket.IO, which share `JWT_SECRET`.
 - `secretsMatch(given, expected)` is the constant-time compare. An empty value never matches.
 
+Log helpers (`logSafe.ts`). Logs must not carry customer data, so backend packages log these
+instead of raw values:
+- `maskPhone(v)` → `***2901` (last 4 digits only).
+- `redactDigits(text)` masks every run of 7+ digits in free text, such as an error message.
+- `fileExt(name)` → `jpg`. WhatsApp file names start with the sender's phone, and operator file
+  names often hold the customer's name, so log the extension and the file id, never the name.
+- Never log customer names.
+
 This package must not import any other workspace package.
