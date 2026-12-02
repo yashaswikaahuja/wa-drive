@@ -49,7 +49,6 @@ export const PHONE_VERIFY = !!RESOLVER_URL;
 export const OTP_TTL_MS = Number(process.env.OTP_TTL_MS ?? 10 * 60 * 1000);
 export const OTP_MAX_ATTEMPTS = Number(process.env.OTP_MAX_ATTEMPTS ?? 5);
 
-export const WORKER_SECRET = process.env.WORKER_SECRET ?? 'worker-secret';
 // No baked-in prod tailnet host — set WA_SERVICE (or WA_INSTANCES) in env.
 export const WA_SERVICE = process.env.WA_SERVICE || '';
 export const WA_SECRET = process.env.WA_SECRET || 'wa-service-secret-2024';

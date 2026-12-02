@@ -94,6 +94,8 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: BUILD_SHA=${{ github.sha }}
+          # Read by _deploy.yml so a rollback can say which commit it went back to.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ghcr.io/yashaswikaahuja/cybercontrol-extension-service:latest
             ghcr.io/yashaswikaahuja/cybercontrol-extension-service:${{ github.sha }}
