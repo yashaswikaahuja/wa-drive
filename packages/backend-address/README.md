@@ -66,14 +66,27 @@ Fields written by the engine keep `source: 'document'` and add `addressSource`
 `GET /api/address/villages` (`src/village-search.ts`) suggests LGD villages, hamlets and towns
 (India Post head and sub offices, because LGD lists no urban places) while the operator types the
 profile village. The profile's district ranks first (sound-alikes matched only there), then its
-state, then India (name start only, for speed). Results near the cafe rank higher and carry
+state, then India (name start only, for speed: the state and India scopes rank inside the
+`idx_geo_villages_key_prefix` index, migration 024, and read only the top rows from the table,
+because a 3-letter prefix matches thousands of villages). Results near the cafe rank higher and carry
 `distanceKm`: `src/cafe-location.ts` reads `workspaces.lat/lng` (GPS or typed is precise, an IP
 guess only sets the state; cached 5 minutes per workspace), and `src/coordinates.ts` builds a map
 point for every office, village and district from the raw India Post coordinates
 (`scripts/import-coordinates.mjs`, migration 023). A raw point is used only when it agrees with
 its district; a village takes the point of the one office named like it, else its sub-district's
-or district's centre. Every build starts from the raw data, so reruns give the same result.
+or district's centre. Every build computes from the raw data, so reruns give the same result, and
+writes only rows whose point changed (`changed` in the stats is 0 on a rerun); the import script
+and the workflow vacuum the geo tables afterwards, because rewritten rows slow village search.
 Contract in `docs/contracts/address-api.md`.
+
+**Live check** (`scripts/live-check.mjs`): fixed searches from fixed cafe locations (Rajgir town
+near Rajgir, Gaya, Patna, the Charwara hamlet, Bikaipur in its profile district, the nearest Rampur
+from a Gaya and a Patna cafe, no distance for an IP-only location). It calls `searchVillages`
+directly, so no login is needed. Production runs it inside the backend container after every
+backend deploy and every data run (workflow "AWS MVP address check"); locally:
+`ADDRESS_LIB=dist DATABASE_URL=... node scripts/live-check.mjs`. Known gaps (Kankarbagh, an urban
+locality) are listed as `pending` and never fail; when one starts passing, the output says so.
+Add a case whenever a search answer is fixed, so it stays fixed.
 
 **Hamlets** (`geo_village_aliases`, migration 022): LGD lists revenue villages only. A hamlet
 such as Charwara (a hamlet of Bikaipur, LGD 255133, Muhra, Gaya) is linked to its LGD village by

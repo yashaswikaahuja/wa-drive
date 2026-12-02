@@ -67,6 +67,14 @@ jobs:
       preserve_env: true
     secrets: inherit
 
+  # Address suggestions against the live data, with the code just deployed. Reports only; a
+  # failure here does not roll the backend back. See aws-mvp-address-check.yml.
+  backend-address-check:
+    needs: backend
+    if: ${{ inputs.target == 'backend' }}
+    uses: ./.github/workflows/aws-mvp-address-check.yml
+    secrets: inherit
+
   extension-service:
     if: ${{ inputs.target == 'extension-service' }}
     uses: ./.github/workflows/_deploy.yml

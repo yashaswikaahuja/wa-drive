@@ -1,6 +1,6 @@
 name: AWS MVP address engine data
 
-# One-off and monthly: back up Postgres, apply migrations 021 to 023 and 025 (address engine tables, village hamlets, map points, Bihar sub-divisions),
+# One-off and monthly: back up Postgres, apply migrations 021 to 025 (address engine tables, village hamlets, map points, name index, Bihar sub-divisions),
 # load the India Post pincode directory and the LGD village lists, then rebuild the map points used to rank
 # suggestions near the cafe. See deploy/docs/ADDRESS-ENGINE.md.
 # Imports upsert, so re-running is the monthly refresh. Postgres is reached through an SSH
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       migrate:
-        description: "Back up the database and apply migrations 021 to 023 and 025"
+        description: "Back up the database and apply migrations 021 to 025"
         type: boolean
         default: true
       import_pincodes:
@@ -100,12 +100,12 @@ jobs:
           ls -lh "$f"
           REMOTE
 
-      - name: Apply migrations 021 to 023 and 025
+      - name: Apply migrations 021 to 025
         if: ${{ inputs.migrate }}
         run: |
           set -euo pipefail
           # All are idempotent (IF NOT EXISTS, ON CONFLICT DO NOTHING).
-          for m in 021_address_engine 022_address_village_aliases 023_address_coordinates 025_address_block_subdivisions; do
+          for m in 021_address_engine 022_address_village_aliases 023_address_coordinates 024_address_village_prefix_index 025_address_block_subdivisions; do
             $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""' \
               < "apps/backend/migrations/$m.sql"
             echo "migration $m applied"
@@ -185,6 +185,16 @@ jobs:
             node scripts/import-coordinates.mjs
           fi
 
+      - name: Vacuum geo tables
+        if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
+        run: |
+          set -euo pipefail
+          # As the table owner (the app user may not own them). Imports leave dead row versions;
+          # without this, village search slows until autovacuum gets to them.
+          echo 'VACUUM (ANALYZE) geo_post_offices, geo_villages, geo_districts;' | \
+            $SSH "$HOST" 'cd /opt/cybercontrol-docker && sudo docker compose exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -q -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\""'
+          echo "vacuumed"
+
       - name: Row counts
         if: ${{ inputs.import_pincodes || inputs.import_villages || inputs.import_coordinates }}
         working-directory: packages/backend-address
@@ -208,3 +218,9 @@ jobs:
       - name: Remove key
         if: always()
         run: rm -f ~/.ssh/aws.pem
+
+  # The same searches the backend deploy runs, now against the refreshed data.
+  check:
+    needs: run
+    uses: ./.github/workflows/aws-mvp-address-check.yml
+    secrets: inherit
