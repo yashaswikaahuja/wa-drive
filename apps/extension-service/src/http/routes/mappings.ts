@@ -7,6 +7,9 @@ import { loadDoc, saveDoc, mutateDoc, KEYS } from '../../db/store.js';
 import { rememberTaughtMapping, forgetTaughtMapping } from '@cybercontrol/svc-knowledge';
 
 const router = Router();
+// Every route needs a cafe login. The store is shared by all cafes, so an open write
+// would let anyone change how every cafe's forms are filled.
+router.use(authMiddleware);
 
 const load = () => loadDoc(KEYS.MAPPINGS);
 const mutate = (fn) => mutateDoc(KEYS.MAPPINGS, fn);

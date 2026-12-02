@@ -1,31 +1,63 @@
 import { Router, type Router as ExpressRouter } from 'express';
-import { pool, logActivity, authMiddleware } from '@cybercontrol/backend-core';
+import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
 import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail } from './service.js';
 
 const router: ExpressRouter = Router();
 
-// OAuth2 Step 1 — redirect to Google consent
-router.get('/auth', (req, res) => {
-  const wsId = String(req.query.workspace || '').trim();
-  if (!wsId) { res.status(400).send('workspace is required'); return; }
+const DRIVE_STATE_PURPOSE = 'drive_oauth';
+// One OAuth round trip (consent screen + redirect) fits easily in 10 minutes.
+const DRIVE_STATE_TTL = '10m';
+// Nonces already used by a callback. One backend instance today; a second instance
+// would only allow a replay within the 10-minute expiry, never a different workspace.
+const usedStateNonces = new Map<string, number>();
+
+function rememberNonce(nonce: string, expSeconds: number): boolean {
+  const now = Date.now();
+  for (const [n, exp] of usedStateNonces) if (exp * 1000 < now) usedStateNonces.delete(n);
+  if (usedStateNonces.has(nonce)) return false;
+  usedStateNonces.set(nonce, expSeconds);
+  return true;
+}
+
+function drivePage(message: string, status: 'ok' | 'error') {
+  const safe = message.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const notify = status === 'ok'
+    ? `window.opener&&window.opener.postMessage({type:"DRIVE_CONNECTED"},${JSON.stringify(APP_ORIGIN)});window.close();`
+    : '';
+  return `<!doctype html><meta charset="utf-8"><p style="font-family:system-ui;padding:24px">${safe}</p><script>${notify}</script>`;
+}
+
+// OAuth2 Step 1 — a cafe admin asks for a consent URL. The state is signed and names
+// the admin's own workspace, so nobody can link a Drive to someone else's cafe.
+router.post('/auth-url', authMiddleware, requireRole('admin'), (req: any, res) => {
+  const state = signPurposeToken(DRIVE_STATE_PURPOSE, { ws: req.user.workspaceId, uid: req.user.userId }, DRIVE_STATE_TTL);
   const url = oauth2Client.generateAuthUrl({
     access_type: 'offline',
     prompt: 'consent',
     scope: ['https://www.googleapis.com/auth/drive.file'],
-    state: wsId,
+    state,
   });
-  res.redirect(url);
+  res.json({ url });
+});
+
+// The old unauthenticated entry point. It took any workspace id from the query string.
+router.get('/auth', (_req, res) => {
+  res.status(410).send(drivePage('This link has expired. Open CyberControl → Settings and click Connect Drive again.', 'error'));
 });
 
 // OAuth2 Step 2 — callback
 router.get('/callback', async (req, res) => {
   const code = req.query.code as string;
-  if (!code) { res.status(400).send('Missing code'); return; }
+  if (!code) { res.status(400).send(drivePage('Google did not return a code. Please try Connect Drive again.', 'error')); return; }
+  const state = verifyPurposeToken(req.query.state, DRIVE_STATE_PURPOSE);
+  const wsId = typeof state?.ws === 'string' ? state.ws.trim() : '';
+  if (!state || !wsId || typeof state.nonce !== 'string' || !rememberNonce(state.nonce, Number(state.exp) || 0)) {
+    res.status(400).send(drivePage('This Drive link is invalid or was already used. Please click Connect Drive again.', 'error'));
+    return;
+  }
   try {
     const { tokens } = await oauth2Client.getToken(code);
     oauth2Client.setCredentials({});
-    const wsId = String(req.query.state || '').trim();
-    if (!wsId) { res.status(400).send('Drive connect is missing a workspace'); return; }
     if (tokens.refresh_token) {
       await pool.query(`INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_refresh_token',$2,now()) ON CONFLICT(workspace_id,key) DO UPDATE SET value=$2,updated_at=now()`, [wsId, tokens.refresh_token]);
     }
@@ -34,10 +66,10 @@ router.get('/callback', async (req, res) => {
     }
     console.log('[Drive] Connected for workspace:', wsId.slice(0, 8));
     logActivity(wsId, 'drive.linked');
-    res.send('<script>window.opener?.postMessage({type:"DRIVE_CONNECTED"},"*");window.close();</script>');
+    res.send(drivePage('Google Drive is connected. You can close this window.', 'ok'));
   } catch (e: any) {
     console.error('[Drive] Callback error:', e.message);
-    res.status(500).send('OAuth failed: ' + e.message);
+    res.status(500).send(drivePage('Google Drive could not be connected. Please try again.', 'error'));
   }
 });
 

@@ -13,4 +13,12 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+`POST /api/worker/upload`: the WhatsApp worker hands over each photo or PDF a customer sent. The
+file goes to the cafe's Google Drive, a `drive_files` row is written, background extraction is
+queued, and `new_whatsapp_file` is pushed to the cafe's Socket.IO room.
+
+- Only the WhatsApp worker may call it. `requireWorkerSecret` (from backend-core) checks
+  `x-worker-secret` against `WA_SECRET` before multer reads the body. Without the secret the
+  request gets 401 and nothing is stored.
+- The workspace, phone and sender name come from the worker, which is trusted after that check.
+- Files are held in memory (50 MB limit) and uploaded to Drive one at a time.

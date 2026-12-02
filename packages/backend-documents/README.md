@@ -32,3 +32,5 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   saved values replace them when `isOperatorConfirmed(source)`: `manual`, `document_corrected`,
   `shared` or `address_engine` (address fields ticked after picking an LGD village). Any other source
   in `profiles.data` is stored but hidden by the document values.
+- **Face tools keep no images.** `cropAndAlignFace` works on the buffer it is given; there is no
+  "last image" store any more.

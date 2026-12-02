@@ -13,4 +13,10 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Image and PDF tools under `/api/process` (all behind the Hub login): Aadhaar layout, passport
+sheet, face align, remove.bg, document type, extraction, page corners.
+
+- Nothing here keeps a customer image after the response. The old `GET /debug/last-image` held
+  the last face-align image in process memory and returned it to any logged-in user, from any
+  cafe; it was removed. To debug a crop, post the image to `/face-align?debug=true`.
+- Drive files are read only through the caller's own workspace Drive.

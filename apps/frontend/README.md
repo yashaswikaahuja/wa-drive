@@ -25,3 +25,8 @@ Only parts documented so far:
 - **Address level labels** (`src/shared/profileSchema.ts`): `sub_district` is shown as
   "Circle (Anchal) / Tehsil" and `sub_division` as "Sub-Division (Anumandal)", because they are
   different levels (Neemchak Bathani sub-division holds Muhra circle). The keys are unchanged.
+- **Connect Google Drive** (`src/features/settings/Settings.tsx`, admins only): the click opens an
+  empty popup, asks the API for a signed consent URL (`POST /api/drive/auth-url`), then points the
+  popup at Google. The page listens for `DRIVE_CONNECTED` from the API origin only and also polls
+  `/drive/status`. While an older API without `/drive/auth-url` is still running (404), it falls
+  back to the old `/api/drive/auth?workspace=` URL.

@@ -5,7 +5,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
-import { PORT, OWNER_PORT, OWNER_BIND, APP_ORIGIN, PUBLIC_DOMAIN, AI_API_KEY, AI_PROVIDER } from '@cybercontrol/backend-core';
+import { PORT, OWNER_PORT, OWNER_BIND, APP_ORIGIN, PUBLIC_DOMAIN } from '@cybercontrol/backend-core';
 import { createPool, initializeDatabase, pool, setPool } from '@cybercontrol/backend-core';
 
 // Architecture doctrine runtime check (see /ARCHITECTURE.md §5).
@@ -118,30 +118,12 @@ app.get('/api/services', authMiddleware, async (req: any, res) => {
 // Health check
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 
-// LLM key for extension (OpenRouter / configured provider for field mapping / form fill)
-// Workspace-level override if set, otherwise env (AI_API_KEY / OPENROUTER_API_KEY / GROQ_API_KEY alias).
-async function llmKeyHandler(req: any, res: any) {
-  let wsSettings: any = {};
-  try {
-    const { rows } = await pool.query('SELECT settings FROM workspaces WHERE id = $1', [req.user.workspaceId]);
-    wsSettings = rows[0]?.settings?.ai || {};
-  } catch {}
-  const orKey = wsSettings.openrouterKey || process.env.OPENROUTER_API_KEY || '';
-  const llmKey = wsSettings.llmKey || wsSettings.groqKey || AI_API_KEY || '';
-  const key = orKey || llmKey;
-  const provider = orKey ? 'openrouter' : (wsSettings.textProvider || AI_PROVIDER || 'groq');
-  res.json({
-    key,
-    provider,
-    baseUrl: orKey
-      ? 'https://openrouter.ai/api/v1/chat/completions'
-      : (process.env.LLM_BASE_URL || 'https://api.groq.com/openai/v1/chat/completions'),
-    model: wsSettings.textModel || (orKey ? 'meta-llama/llama-3.3-70b-instruct' : 'llama-3.3-70b-versatile'),
-  });
-}
-app.get('/api/settings/llm', authMiddleware, llmKeyHandler);
-// Backward-compatible alias
-app.get('/api/settings/groq-key', authMiddleware, llmKeyHandler);
+// /api/settings/llm and /api/settings/groq-key used to return the platform's AI key to any
+// logged-in user. Only the retired 5.91 extension popup called them. AI calls now go through
+// the servers, which read keys from env or the owner panel, so the routes are gone.
+app.get(['/api/settings/llm', '/api/settings/groq-key'], authMiddleware, (_req, res) => {
+  res.status(410).json({ error: 'gone', message: 'AI keys are no longer sent to clients.' });
+});
 
 // HTTP server + Socket.IO
 const httpServer = createServer(app);

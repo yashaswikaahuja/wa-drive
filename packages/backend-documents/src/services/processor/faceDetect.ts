@@ -16,11 +16,6 @@ function bufferHash(buf: Buffer): string {
   return crypto.createHash('md5').update(buf).digest('hex');
 }
 
-// ── Last uploaded image store (for /debug/last-image endpoint) ────────────────
-let lastImageBuffer: Buffer | null = null;
-export function setLastImage(buf: Buffer) { lastImageBuffer = buf; }
-export function getLastImage() { return lastImageBuffer; }
-
 /** Call Face++ detect API, return largest face rect or null. Results are cached. */
 export async function detectFace(imageBuffer: Buffer): Promise<FaceRect | null> {
   const hash = bufferHash(imageBuffer);

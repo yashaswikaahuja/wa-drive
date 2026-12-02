@@ -2,7 +2,7 @@ import { Router, Request, Response, type Router as ExpressRouter } from 'express
 import { google } from 'googleapis';
 import multer from 'multer';
 import { pool, REMOVE_BG_KEY } from '@cybercontrol/backend-core';
-import { generateAadhaarLayout, generatePassportSheet, generateSingleSheet, SheetPreset, PhotoSpec, cropAndAlignFace, setLastImage, getLastImage } from '@cybercontrol/backend-documents';
+import { generateAadhaarLayout, generatePassportSheet, generateSingleSheet, SheetPreset, PhotoSpec, cropAndAlignFace } from '@cybercontrol/backend-documents';
 import { getDriveForWorkspace } from '@cybercontrol/backend-drive';
 
 const router: ExpressRouter = Router();
@@ -134,7 +134,6 @@ router.post('/face-align', upload.single('image_file') as any, async (req: any, 
       res.status(400).json({ error: 'Provide image_file (multipart) or fileId (JSON)' }); return;
     }
 
-    setLastImage(imageBuffer);
     const aligned = await cropAndAlignFace(imageBuffer, 600, 600, { pad, debug });
     res.set('Content-Type', 'image/jpeg');
     res.send(aligned);
@@ -144,22 +143,8 @@ router.post('/face-align', upload.single('image_file') as any, async (req: any, 
   }
 });
 
-// GET /api/process/debug/last-image
-// Re-runs face detection + crop on the last uploaded image — no re-upload needed
-// Query params: ?pad=0.9&debug=true
-router.get('/debug/last-image', async (req: Request, res: Response) => {
-  const buf = getLastImage();
-  if (!buf) { res.status(404).json({ error: 'No image uploaded yet' }); return; }
-  const pad   = parseFloat(req.query.pad as string)   || 0.9;
-  const debug = req.query.debug !== 'false';  // debug=true by default for this endpoint
-  try {
-    const result = await cropAndAlignFace(buf, 600, 600, { pad, debug });
-    res.set('Content-Type', 'image/jpeg');
-    res.send(result);
-  } catch (e: any) {
-    res.status(500).json({ error: e.message });
-  }
-});
+// /debug/last-image was removed: it returned the last face photo sent by ANY cafe to any
+// logged-in user. Debug face crops by posting the image to /face-align with ?debug=true.
 
 /**
  * POST /api/process/remove-bg

@@ -111,19 +111,45 @@ export default function Settings() {
   }, []);
 
   useEffect(() => {
+    const apiOrigin = (() => { try { return new URL(SOCKET_URL).origin; } catch { return ''; } })();
     function onMessage(e: MessageEvent) {
+      if (apiOrigin && e.origin !== apiOrigin) return;
       if (e.data?.type === 'DRIVE_CONNECTED') setDriveStatus('connected');
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  function connectDrive() {
+  async function connectDrive() {
     setDriveStatus('loading');
-    const token = useAuthStore.getState().accessToken || '';
-    const payload = token.split('.')[1];
-    const wsId = payload ? JSON.parse(atob(payload)).workspaceId || '' : '';
-    window.open(SOCKET_URL + '/api/drive/auth?workspace=' + wsId, 'drive-auth', 'width=500,height=600,left=200,top=100');
+    // Open the window now, inside the click, so the popup blocker allows it; point it at
+    // Google once the server has signed a consent URL for this admin's workspace.
+    const popup = window.open('', 'drive-auth', 'width=500,height=600,left=200,top=100');
+    if (!popup) {
+      toast.error('Allow pop-ups for this site, then click Connect Drive again.');
+      setDriveStatus('disconnected');
+      return;
+    }
+    let url = '';
+    try {
+      const r = await api.post('/drive/auth-url', {}, { skipErrorToast: true } as any);
+      url = r.data?.url || '';
+    } catch (e: any) {
+      // A backend from before this change has no /drive/auth-url yet (deploy window).
+      if (e?.response?.status === 404) {
+        const token = useAuthStore.getState().accessToken || '';
+        const payload = token.split('.')[1];
+        const wsId = payload ? JSON.parse(atob(payload)).workspaceId || '' : '';
+        if (wsId) url = SOCKET_URL + '/api/drive/auth?workspace=' + wsId;
+      }
+    }
+    if (!url) {
+      popup.close();
+      toast.error('Could not start Google Drive connect. Please try again.');
+      setDriveStatus('disconnected');
+      return;
+    }
+    popup.location.href = url;
     // Never read popup.closed — COOP against Google's OAuth origin logs a console error
     // even inside try/catch. Completion is via postMessage (DRIVE_CONNECTED) and status polls.
     const finish = () => {
