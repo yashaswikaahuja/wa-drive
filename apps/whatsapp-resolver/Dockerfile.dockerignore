@@ -1,0 +1,12 @@
+# Context is the repo root; the Dockerfile copies only what it needs. Keep local installs,
+# build output, sessions and env files out of the context.
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/session
+**/.wwebjs_auth
+**/.wwebjs_cache
+.git

@@ -1,5 +1,8 @@
 name: Build and push whatsapp images
 
+# Both images build from the repo root and install dependencies from pnpm-lock.yaml inside the
+# Dockerfile (pnpm install --frozen-lockfile + pnpm deploy). Pull requests build and smoke-test
+# them without pushing; master pushes :latest and :<sha> only after the smoke test passes.
 on:
   push:
     branches: [master]
@@ -7,6 +10,15 @@ on:
       - 'apps/whatsapp-service/**'
       - 'apps/whatsapp-resolver/**'
       - 'packages/wa-*/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/docker-publish-whatsapp.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'apps/whatsapp-service/**'
+      - 'apps/whatsapp-resolver/**'
+      - 'packages/wa-*/**'
+      - 'pnpm-lock.yaml'
       - '.github/workflows/docker-publish-whatsapp.yml'
   workflow_dispatch:
 
@@ -16,36 +28,94 @@ jobs:
     permissions:
       contents: read
       packages: write
+    env:
+      PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v4
 
-      # version comes from package.json "packageManager" (do not also set version: here)
+      # The versions the images must contain, read from the lockfile via the workspace install.
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
-          # WA build-dist scripts run under node --experimental-strip-types (Node 22+)
           node-version: 22
           cache: pnpm
-
-      - name: Install workspace deps
-        run: pnpm install --frozen-lockfile
-
-      - name: Vendor WA packages into app dist/
+      - name: Expected versions (from pnpm-lock.yaml)
+        id: want
         run: |
-          pnpm --filter cybercontrol-whatsapp-service build
-          pnpm --filter cybercontrol-whatsapp-resolver build
+          pnpm install --frozen-lockfile --filter cybercontrol-whatsapp-service... --filter cybercontrol-whatsapp-resolver...
+          echo "baileys=$(node -p "require('./apps/whatsapp-service/node_modules/baileys/package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "wwebjs=$(node -p "require('./apps/whatsapp-resolver/node_modules/whatsapp-web.js/package.json').version")" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push whatsapp-service
+      - name: Build whatsapp-service (load, no push)
         uses: docker/build-push-action@v6
         with:
-          context: ./apps/whatsapp-service
+          context: .
+          file: ./apps/whatsapp-service/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: cybercontrol-whatsapp-service:ci
+
+      - name: Build whatsapp-resolver (load, no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./apps/whatsapp-resolver/Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: cybercontrol-whatsapp-resolver:ci
+
+      - name: Smoke-test the images
+        env:
+          WANT_BAILEYS: ${{ steps.want.outputs.baileys }}
+          WANT_WWEBJS: ${{ steps.want.outputs.wwebjs }}
+        run: |
+          set -euo pipefail
+          # 1. Locked versions inside the images, and Baileys' proto is reachable (wa-auth needs it).
+          got=$(docker run --rm --entrypoint node cybercontrol-whatsapp-service:ci -e "
+            import('baileys').then(async (m) => {
+              const { resolveProto } = await import('@cybercontrol/wa-auth/postgres');
+              if (!resolveProto(m)) throw new Error('proto not found');
+              const fs = await import('node:fs');
+              console.log(JSON.parse(fs.readFileSync('node_modules/baileys/package.json', 'utf8')).version);
+            })")
+          echo "whatsapp-service baileys=$got (lockfile $WANT_BAILEYS)"
+          [ "$got" = "$WANT_BAILEYS" ] || { echo "::error::image baileys $got != lockfile $WANT_BAILEYS"; exit 1; }
+          got=$(docker run --rm --entrypoint node cybercontrol-whatsapp-resolver:ci -p "require('whatsapp-web.js/package.json').version")
+          echo "whatsapp-resolver whatsapp-web.js=$got (lockfile $WANT_WWEBJS)"
+          [ "$got" = "$WANT_WWEBJS" ] || { echo "::error::image whatsapp-web.js $got != lockfile $WANT_WWEBJS"; exit 1; }
+          docker run --rm --entrypoint sh cybercontrol-whatsapp-resolver:ci -c 'test -x "$PUPPETEER_EXECUTABLE_PATH" && echo "chromium: $PUPPETEER_EXECUTABLE_PATH"'
+
+          # 2. Both services start and answer /health (files auth backend, no database, no WhatsApp login).
+          docker run -d --name wa-smoke -e NODE_ENV=production -e SERVICE_SECRET=ci-smoke \
+            -e WA_AUTH_BACKEND=files -e PARENT_URL=http://127.0.0.1:9 -p 3100:3100 cybercontrol-whatsapp-service:ci
+          docker run -d --name resolver-smoke -e NODE_ENV=production -e SERVICE_SECRET=ci-smoke \
+            -p 3200:3200 cybercontrol-whatsapp-resolver:ci
+          check() {
+            for i in $(seq 1 24); do
+              if body=$(curl -fsS "http://127.0.0.1:$2/health" 2>/dev/null); then echo "$1 /health: $body"; return 0; fi
+              sleep 5
+            done
+            echo "::error::$1 did not answer /health"; docker logs "$3" 2>&1 | tail -n 60; return 1
+          }
+          check whatsapp-service 3100 wa-smoke
+          check whatsapp-resolver 3200 resolver-smoke
+          docker rm -f wa-smoke resolver-smoke >/dev/null
+
+      - name: Push whatsapp-service
+        if: env.PUSH == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
           file: ./apps/whatsapp-service/Dockerfile
           platforms: linux/amd64
           push: true
@@ -55,10 +125,11 @@ jobs:
             ghcr.io/yashaswikaahuja/cybercontrol-whatsapp-service:latest
             ghcr.io/yashaswikaahuja/cybercontrol-whatsapp-service:${{ github.sha }}
 
-      - name: Build and push whatsapp-resolver
+      - name: Push whatsapp-resolver
+        if: env.PUSH == 'true'
         uses: docker/build-push-action@v6
         with:
-          context: ./apps/whatsapp-resolver
+          context: .
           file: ./apps/whatsapp-resolver/Dockerfile
           platforms: linux/amd64
           push: true

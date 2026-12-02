@@ -9,9 +9,12 @@ Workspace package: `cybercontrol-whatsapp-resolver`. Logic lives in `@cybercontr
 pnpm install
 pnpm --filter cybercontrol-whatsapp-resolver start
 
-# Docker image (vendors package into dist/ first)
-pnpm --filter cybercontrol-whatsapp-resolver build
-docker build -f apps/whatsapp-resolver/Dockerfile apps/whatsapp-resolver
+# Docker image, from the repo root; dependencies come from pnpm-lock.yaml
+docker build -f apps/whatsapp-resolver/Dockerfile -t cybercontrol-whatsapp-resolver .
 ```
+
+The Dockerfile runs `pnpm install --frozen-lockfile` and copies a `pnpm deploy` of this app; it
+used to run `npm install` without a lockfile. Chromium comes from Debian
+(`PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium`); pnpm does not run puppeteer's browser download.
 
 See `whatsapp-service/WHATSAPP_SERVICE.md` for architecture and env vars.

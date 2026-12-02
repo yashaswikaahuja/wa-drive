@@ -19,3 +19,6 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   that is unset. It must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or
   published value (`wa-service-secret-2024`, ...) stops startup (`src/config.ts`). This matters
   because `/send` sends WhatsApp messages and OTPs from the platform number.
+- **whatsapp-web.js** is `^1.34.8` (locked at 1.34.8), the version the resolver image already ran:
+  the image used to `npm install` the newest match while the lockfile still said 1.34.7. The image
+  now installs from `pnpm-lock.yaml`.
