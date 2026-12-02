@@ -116,13 +116,17 @@ peers every 20s. Durable fix: open UDP 41641 on the SG, then pin
 5. Tailscale admin should show `cybercontrol-app`, `cybercontrol-db`, `cybercontrol-wa`.
 6. Backups: nightly encrypted dump to S3, see [`DB-BACKUPS.md`](./DB-BACKUPS.md).
 7. The compose file on the box is a copy. After changing
-   `deploy/compose/docker-compose.aws-mvp.yml` (for example the log limits), copy it to
-   `/opt/cybercontrol-docker/docker-compose.yml` and run `docker compose up -d`; only recreated
-   containers pick up the change.
+   `deploy/compose/docker-compose.aws-mvp.yml` (for example the log limits), run Actions →
+   *AWS MVP update compose*: first with **apply = false** to see the redacted diff against the box's
+   file, then with **apply = true** and the services to recreate (default `whatsapp-service`). It
+   backs up the old file as `docker-compose.yml.bak-<UTC time>`, keeps queued WhatsApp uploads, and
+   also recreates `tailscale-wa`/`tailscale-db` when their `network_mode: service:` owner is
+   recreated. Other containers pick up the change the next time they are recreated.
 
 Workflow helpers:
 
 - `aws-mvp-tailscale-compose.yml` — inject OAuth + (re)start MagicDNS sidecars.
+- `aws-mvp-update-compose.yml` — install the repo compose file on the box (see item 7).
 
 ---
 

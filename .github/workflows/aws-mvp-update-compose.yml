@@ -1,0 +1,157 @@
+name: AWS MVP update compose
+
+# Install deploy/compose/docker-compose.aws-mvp.yml from this commit as
+# /opt/cybercontrol-docker/docker-compose.yml on the AWS MVP box.
+#
+#   apply=false (default): validate the new file on the box and print the diff. Changes nothing.
+#   apply=true: back up the current file (docker-compose.yml.bak-<UTC time>), install the new one
+#               and recreate only the listed services. Other services pick up their changes the
+#               next time they are recreated.
+#
+# whatsapp-service keeps its outbox: files waiting in /app/upload_queue are copied out before the
+# recreate and back in after it, because the new file moves that path to a named volume.
+# Values of lines that look like secrets are redacted in the diff, since job logs are kept.
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "SSH host"
+        type: string
+        default: "ubuntu@44.219.62.198"
+      apply:
+        description: "Install the file and recreate the services below (false = diff only)"
+        type: boolean
+        default: false
+      services:
+        description: "Services to recreate after installing (space separated)"
+        type: string
+        default: "whatsapp-service"
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Write SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+
+      - name: Validate, diff and (if apply) install
+        env:
+          HOST: ${{ inputs.host }}
+          APPLY: ${{ inputs.apply && 'true' || 'false' }}
+          SERVICES: ${{ inputs.services }}
+        run: |
+          set -euo pipefail
+          # SERVICES goes into a remote shell; allow only compose service names.
+          [[ "$SERVICES" =~ ^[a-z0-9_-]+( [a-z0-9_-]+)*$ ]] || { echo "::error::services must be space-separated service names"; exit 1; }
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem)
+          scp "${SSH_OPTS[@]}" deploy/compose/docker-compose.aws-mvp.yml "$HOST:/tmp/cc-compose.new.yml"
+          ssh "${SSH_OPTS[@]}" "$HOST" "sudo APPLY='$APPLY' SERVICES='$SERVICES' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          install -m 644 /tmp/cc-compose.new.yml docker-compose.new.yml
+          rm -f /tmp/cc-compose.new.yml
+          redact() { sed -E 's/^([+ -]?[[:space:]]*(-[[:space:]]+)?"?[A-Za-z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|API_KEY|AUTHKEY|_KEY)[A-Za-z0-9_]*[[:space:]]*[:=][[:space:]]*)([^$[:space:]].*)$/\1<redacted>/I'; }
+
+          echo "=== validate new file with this box's .env ==="
+          docker compose version
+          ls -l docker-compose*.yml
+          docker compose -f docker-compose.new.yml config -q
+          echo "ok"
+          for svc in $SERVICES; do
+            docker compose -f docker-compose.new.yml config --services | grep -qx "$svc" \
+              || { echo "unknown service in new file: $svc"; exit 1; }
+          done
+
+          echo "=== diff: box file -> repo file (secret-looking values redacted) ==="
+          if diff -u docker-compose.yml docker-compose.new.yml > /tmp/cc-compose.diff; then
+            echo "(no differences)"
+          else
+            redact < /tmp/cc-compose.diff
+          fi
+          rm -f /tmp/cc-compose.diff
+
+          if [ "$APPLY" != "true" ]; then
+            rm -f docker-compose.new.yml
+            echo "apply=false: nothing changed"
+            exit 0
+          fi
+
+          backup="docker-compose.yml.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -p docker-compose.yml "$backup"
+          echo "backup: /opt/cybercontrol-docker/$backup"
+
+          # Keep queued WhatsApp media across the move to the named volume.
+          queue_saved=0
+          if [[ " $SERVICES " == *" whatsapp-service "* ]]; then
+            cid="$(docker compose ps -q whatsapp-service || true)"
+            if [ -n "$cid" ]; then
+              rm -rf /tmp/cc-upload-queue
+              if docker cp "$cid:/app/upload_queue" /tmp/cc-upload-queue 2>/dev/null; then
+                n="$(find /tmp/cc-upload-queue -type f | wc -l)"
+                echo "queued outbox files saved: $n"
+                [ "$n" -gt 0 ] && queue_saved=1
+              fi
+            fi
+          fi
+
+          mv docker-compose.new.yml docker-compose.yml
+          docker compose up -d --no-deps $SERVICES
+
+          # A container with network_mode: service:<svc> (tailscale-wa on whatsapp-service) stays in
+          # the old container's network namespace after <svc> is recreated. Recreate it as well;
+          # its state volume keeps the same Tailscale node.
+          dependents=""
+          for svc in $SERVICES; do
+            dependents="$dependents $(awk -v svc="$svc" '
+              { sub(/\r$/, "") }
+              /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { name = $1; sub(/:$/, "", name) }
+              $1 == "network_mode:" && $2 == ("service:" svc) { print name }
+            ' docker-compose.yml | tr '\n' ' ')"
+          done
+          dependents="$(echo $dependents)"
+          if [ -n "$dependents" ]; then
+            echo "recreating network dependents: $dependents"
+            docker compose up -d --no-deps --force-recreate $dependents
+          fi
+
+          if [ "$queue_saved" = "1" ]; then
+            docker cp /tmp/cc-upload-queue/. "$(docker compose ps -q whatsapp-service):/app/upload_queue/"
+            echo "queued outbox files restored"
+          fi
+          rm -rf /tmp/cc-upload-queue
+
+          echo "=== wait for health ==="
+          for i in $(seq 1 30); do
+            bad=0
+            for svc in $SERVICES $dependents; do
+              cid="$(docker compose ps -q "$svc")"
+              state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid")"
+              case "$state" in healthy|running) ;; *) bad=1 ;; esac
+            done
+            [ "$bad" = "0" ] && break
+            sleep 5
+          done
+          docker compose ps $SERVICES $dependents
+          if [[ " $SERVICES " == *" whatsapp-service "* ]]; then
+            echo "=== whatsapp-service mounts ==="
+            docker inspect -f '{{range .Mounts}}{{.Destination}} <- {{.Type}} {{.Name}}{{"\n"}}{{end}}' "$(docker compose ps -q whatsapp-service)"
+            echo "=== whatsapp-service log (connections, hub errors) ==="
+            sleep 15
+            docker compose logs --since 90s whatsapp-service 2>&1 | grep -Ei "Connected|401|unauthor|outbox|error" \
+              | sed -E 's/[0-9]{3,}([0-9]{4})/***\1/g' | tail -n 20 || true
+          fi
+          if [ "$bad" != "0" ]; then
+            echo "::error::not healthy after 150s. Roll back: cd /opt/cybercontrol-docker && cp $backup docker-compose.yml && docker compose up -d --no-deps $SERVICES $dependents"
+            exit 1
+          fi
+          REMOTE
