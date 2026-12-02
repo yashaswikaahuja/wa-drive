@@ -1,0 +1,72 @@
+name: AWS MVP disk
+
+# The AWS MVP box has one disk, shared by Postgres, Docker images and container logs. Every deploy
+# pulls new :latest images and the old ones stay behind as untagged ("dangling") images.
+#
+#   prune=false (default): report disk and Docker usage. Changes nothing.
+#   prune=true: also remove dangling images (untagged and not used by any container; anything
+#               still needed can be pulled again from GHCR) and the build cache. Tagged images,
+#               containers, volumes and logs are not touched.
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "SSH host"
+        type: string
+        default: "ubuntu@44.219.62.198"
+      prune:
+        description: "Remove dangling images and build cache"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  disk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+
+      - name: Report (and prune if asked)
+        env:
+          HOST: ${{ inputs.host }}
+          PRUNE: ${{ inputs.prune && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" \
+            "sudo PRUNE='$PRUNE' bash -s" <<'REMOTE'
+          set -uo pipefail
+          report() {
+            echo "=== df ==="
+            df -h / /var/lib/docker 2>/dev/null | awk '!seen[$0]++'
+            echo "=== docker system df ==="
+            docker system df
+            echo "=== largest under /var/lib (GB) ==="
+            du -x -s --block-size=1G /var/lib/docker /var/lib/containerd 2>/dev/null || true
+            echo "=== container log files (MB) ==="
+            for c in $(docker ps -q); do
+              f="$(docker inspect -f '{{.LogPath}}' "$c")"
+              n="$(docker inspect -f '{{.Name}}' "$c")"
+              [ -n "$f" ] && [ -f "$f" ] && echo "$(du -m "$f" | cut -f1) MB  $n"
+            done | sort -rn | head -n 15
+            echo "=== postgres data volume (MB) ==="
+            v="$(docker volume inspect -f '{{.Mountpoint}}' cybercontrol-docker_pgdata 2>/dev/null || true)"
+            [ -n "$v" ] && du -s -m "$v" | cut -f1
+            echo "=== dangling images ==="
+            docker images -f dangling=true --format '{{.Repository}} {{.ID}} {{.CreatedSince}} {{.Size}}' | head -n 40
+          }
+          report
+          if [ "$PRUNE" = "true" ]; then
+            echo "=== prune dangling images and build cache ==="
+            docker image prune -f
+            docker builder prune -f || true
+            report
+          fi
+          REMOTE

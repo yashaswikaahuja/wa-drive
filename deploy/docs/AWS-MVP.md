@@ -127,6 +127,7 @@ Workflow helpers:
 
 - `aws-mvp-tailscale-compose.yml` — inject OAuth + (re)start MagicDNS sidecars.
 - `aws-mvp-update-compose.yml` — install the repo compose file on the box (see item 7).
+- `aws-mvp-disk.yml` — disk and Docker usage; `prune = true` removes dangling images (old `:latest` pulls) and build cache. Run it when a pull fails with `no space left on device`.
 
 ---
 
