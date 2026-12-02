@@ -88,7 +88,7 @@ test('a differing value is ticked and replaces the old one; a doubtful learned v
   await villageRow.getByRole('button').first().click();
   await page.getByRole('combobox', { name: 'Village' }).fill('charw');
   await page.getByRole('option', { name: /Charwara/ }).click();
-  await expect(page.getByRole('checkbox', { name: /Sub-District/ })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /Circle \(Anchal\) \/ Tehsil/ })).toBeChecked();
   await expect(page.getByText('replaces: Atri')).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /Police Station/ })).not.toBeChecked();
   await page.getByRole('button', { name: 'Save village + 3 fields' }).click();

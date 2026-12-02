@@ -132,6 +132,8 @@ function tryMatchAlias(
       && profileKeyAgreesWithField(field, canonical)) continue;
     if (!profileKeyAgreesWithField(field, profileKey)) continue;
     if (profileKey === 'sub_division' && (ident === 'circle' || canonical === 'circle')) continue;
+    // "Block / Tehsil": a label that names the block wants the block.
+    if (profileKey === 'sub_district' && (canonical === 'block' || /(?:^|_)block(?:_|$)/.test(ident))) continue;
     if (profileKey === 'post_office' && identLooksLikePoliceStation(ident)) continue;
     if (profileKey === 'degree_name' && ident.includes('highest')) continue;
 

@@ -239,8 +239,10 @@ export const PROFILE_SCHEMA: Section[] = [
       { key: 'permanent_address', label: 'Permanent Address' },
       { key: 'village', label: 'Village' },
       { key: 'block', label: 'Block' },
-      { key: 'sub_district', label: 'Sub-District / Tehsil' },
-      { key: 'sub_division', label: 'Sub-Division' },
+      // Different levels: the sub-division (anumandal, e.g. Neemchak Bathani) holds several
+      // circles; the LGD sub-district is the circle (anchal) or tehsil (e.g. Muhra).
+      { key: 'sub_district', label: 'Circle (Anchal) / Tehsil' },
+      { key: 'sub_division', label: 'Sub-Division (Anumandal)' },
       { key: 'post_office', label: 'Post Office' },
       { key: 'police_station', label: 'Police Station' },
       { key: 'ward_no', label: 'Ward No.' },

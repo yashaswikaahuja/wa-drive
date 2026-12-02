@@ -36,7 +36,11 @@ const FIELD_ALIASES = {
   local_body_type: ['local body', 'local body type'],
   supporting_document_type: ['supporting document', 'document type'],
   husband_name: ['husband name', 'name of husband'],
-  sub_division: ['sub division', 'subdivision', 'sub div', 'anumandal', 'anchal', 'circle'],
+  // Anchal and circle are the LGD sub-district (Muhra), not the sub-division (Neemchak Bathani).
+  // 'circle' is left out: on Bihar forms it is the office to apply to (the extension never fills it).
+  sub_division: ['sub division', 'subdivision', 'sub div', 'anumandal'],
+  // Before block, so a tehsil label picks sub_district on a tie.
+  sub_district: ['sub district', 'subdistrict', 'tehsil', 'tahsil', 'taluka', 'taluk', 'anchal'],
   block: ['block', 'block name', 'taluka', 'tehsil', 'prakhnd'],
   house_no: ['house no', 'house number', 'house', 'flat no', 'door no'],
   street: ['street', 'street name', 'road', 'lane'],
@@ -70,6 +74,8 @@ export function guessProfileKey( label: any) {
   let bestKey = null;
   let bestScore = 0;
   for (const [key, aliases] of Object.entries(FIELD_ALIASES) as any) {
+    // "Block / Tehsil": a label that names the block wants the block.
+    if (key === 'sub_district' && norm.split(' ').includes('block')) continue;
     for (const alias of aliases) {
       // Exact normalized match: strongest
       if (norm === alias) {

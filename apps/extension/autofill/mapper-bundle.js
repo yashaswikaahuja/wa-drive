@@ -49,7 +49,11 @@
     village: ["village", "village_name", "gram", "gaon", "txt_village", "ddl_village"],
     post_office: ["post_office", "post", "txt_post", "post_name", "dakghar", "\u0921\u093E\u0915\u0918\u0930"],
     police_station: ["police_station", "thana", "ps", "txt_ps", "ddl_ps", "\u0925\u093E\u0928\u093E"],
-    sub_division: ["sub_division", "subdivision", "sub_div", "anumandal", "anchal", "txt_subdiv", "ddl_subdiv", "sub-division", "\u0905\u0928\u0941\u092E\u0902\u0921\u0932"],
+    sub_division: ["sub_division", "subdivision", "sub_div", "anumandal", "txt_subdiv", "ddl_subdiv", "sub-division", "\u0905\u0928\u0941\u092E\u0902\u0921\u0932"],
+    // LGD sub-district: tehsil, taluk, or in Bihar the anchal (circle), e.g. Muhra. Listed before block so it
+    // wins a tehsil/anchal field; block keeps tehsil/taluka as the fallback for profiles without one.
+    // A field the extractor calls 'circle' is the office to apply to and is never filled from here.
+    sub_district: ["sub_district", "subdistrict", "sub-district", "tehsil", "tahsil", "taluka", "taluk", "anchal", "txt_tehsil", "ddl_tehsil", "\u0924\u0939\u0938\u0940\u0932", "\u0905\u0902\u091A\u0932"],
     block: ["block", "block_name", "taluka", "tehsil", "prakhnd", "txt_block", "ddl_block", "\u092A\u094D\u0930\u0916\u0902\u0921"],
     panchayat: ["panchayat", "gram_panchayat", "panchayat_name", "\u0917\u094D\u0930\u093E\u092E_\u092A\u0902\u091A\u093E\u092F\u0924", "\u092A\u0902\u091A\u093E\u092F\u0924"],
     ward: ["ward", "ward_no", "ward_number", "ward_no", "\u0935\u093E\u0930\u094D\u0921"],
@@ -828,6 +832,7 @@
       if (canonical && LOCKED_CANONICAL.has(canonical) && profileKey !== canonical && profileKeyAgreesWithField(field, canonical)) continue;
       if (!profileKeyAgreesWithField(field, profileKey)) continue;
       if (profileKey === "sub_division" && (ident === "circle" || canonical === "circle")) continue;
+      if (profileKey === "sub_district" && (canonical === "block" || /(?:^|_)block(?:_|$)/.test(ident))) continue;
       if (profileKey === "post_office" && identLooksLikePoliceStation(ident)) continue;
       if (profileKey === "degree_name" && ident.includes("highest")) continue;
       if (field.type === "radio" || field.type === "radio-group") {
