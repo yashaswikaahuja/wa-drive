@@ -14,7 +14,7 @@
 // package installed under ./node_modules), CHECK_MAX_MS (fail when a search is slower; default:
 // report only). Prints place names and timings only. Exit 1 on any failed case.
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -80,8 +80,12 @@ async function main() {
   const lib = libDir();
   const file = path.join(lib, 'village-search.js');
   if (!existsSync(file)) throw new Error(`village-search.js not found in ${lib} (set ADDRESS_LIB)`);
-  const { searchVillages } = await import(pathToFileURL(file).href);
-  const pg = createRequire(file)('pg');
+  // In the backend image (pnpm deploy) node_modules/@cybercontrol/backend-address is a link into
+  // node_modules/.pnpm, and the package's own dependencies (pg) sit next to the real folder, not
+  // under the link. Resolve from the real path, as Node does for the import.
+  const real = realpathSync(file);
+  const { searchVillages } = await import(pathToFileURL(real).href);
+  const pg = createRequire(real)('pg');
   const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
   const maxMs = Number(process.env.CHECK_MAX_MS) || 0;
   let failed = 0;
@@ -113,4 +117,9 @@ async function main() {
   if (failed) process.exitCode = 1;
 }
 
-main().catch((e) => { console.error('live check could not run:', e?.code || e?.message); process.exitCode = 1; });
+// First line of the message only: it names the missing module or the failed connection, without
+// the require stack.
+main().catch((e) => {
+  console.error('live check could not run:', [e?.code, String(e?.message ?? e).split('\n')[0]].filter(Boolean).join(' '));
+  process.exitCode = 1;
+});
