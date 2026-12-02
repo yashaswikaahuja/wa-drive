@@ -2,7 +2,6 @@ import express, { type Express } from 'express';
 import http, { type Server as HttpServer } from 'http';
 import { loadConfig, type WaServiceConfig } from './config.js';
 import { createParentBridge } from './parent.js';
-import { attachWorkspaceWs } from './ws.js';
 import { createSessionManager } from './session.js';
 import { createHeartbeat } from './heartbeat.js';
 import { registerRoutes } from './routes.js';
@@ -23,7 +22,7 @@ export interface WaServiceApp {
 }
 
 /**
- * Build the WhatsApp Baileys service (express + http + ws). Does not listen until start().
+ * Build the WhatsApp Baileys service (express + http). Does not listen until start().
  */
 export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
   const config = loadConfig(env);
@@ -33,11 +32,11 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
   app.use(express.json());
   const server = http.createServer(app);
 
-  const { broadcastToWs } = attachWorkspaceWs(server, { port: config.PORT });
+  // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to
+  // anyone who knew its workspace id. Nothing used it; the hub gets both over HTTP.
   const { sessions, startSession, stopSession } = createSessionManager({
     config,
     parent,
-    broadcastToWs,
   });
   const heartbeat = createHeartbeat({ config, sessions, parent, startSession });
 

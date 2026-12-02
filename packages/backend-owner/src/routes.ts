@@ -397,32 +397,39 @@ router.get('/ai-settings', async (req: any, res) => {
 });
 
 // PATCH /owner/ai-settings — update AI keys (writes to all workspace settings as global override)
+// One parameterized statement. It used to splice the request values into SQL text
+// (`'"${value}"'::jsonb`), so a quote in a key or model name broke out into arbitrary SQL.
 router.patch('/ai-settings', async (req: any, res) => {
-  const { extractionProvider, extractionModel, mistralKey, textProvider, textModel, openrouterKey, llmKey, groqKey } = req.body;
-  const textKey = llmKey || groqKey;
+  const body = req.body || {};
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  // Masked values ('••••abcd1234') come back from the GET; they mean "unchanged".
+  const fresh = (v: string) => !!v && !v.startsWith('•');
+  const patch: Record<string, string> = {};
+  for (const k of ['extractionProvider', 'extractionModel', 'textProvider', 'textModel']) {
+    const v = str(body[k]);
+    if (v) patch[k] = v;
+  }
+  const mistralKey = str(body.mistralKey);
+  const openrouterKey = str(body.openrouterKey);
+  const textKey = str(body.llmKey) || str(body.groqKey);
+  if (fresh(mistralKey)) patch.mistralKey = mistralKey;
+  if (fresh(openrouterKey)) patch.openrouterKey = openrouterKey;
+  if (fresh(textKey)) { patch.llmKey = textKey; patch.groqKey = textKey; } // groqKey: compat
   try {
-    // Store globally in all workspaces (or we could just use a global table, but this reuses existing infra)
-    const updates: string[] = [];
-    if (extractionProvider) updates.push(`settings = jsonb_set(settings, '{ai,extractionProvider}', '"${extractionProvider}"'::jsonb)`);
-    if (extractionModel) updates.push(`settings = jsonb_set(settings, '{ai,extractionModel}', '"${extractionModel}"'::jsonb)`);
-    if (textProvider) updates.push(`settings = jsonb_set(settings, '{ai,textProvider}', '"${textProvider}"'::jsonb)`);
-    if (textModel) updates.push(`settings = jsonb_set(settings, '{ai,textModel}', '"${textModel}"'::jsonb)`);
-    if (mistralKey && !mistralKey.startsWith('•')) updates.push(`settings = jsonb_set(settings, '{ai,mistralKey}', '"${mistralKey}"'::jsonb)`);
-    if (openrouterKey && !openrouterKey.startsWith('•')) updates.push(`settings = jsonb_set(settings, '{ai,openrouterKey}', '"${openrouterKey}"'::jsonb)`);
-    if (textKey && !String(textKey).startsWith('•')) {
-      updates.push(`settings = jsonb_set(settings, '{ai,llmKey}', '"${textKey}"'::jsonb)`);
-      updates.push(`settings = jsonb_set(settings, '{ai,groqKey}', '"${textKey}"'::jsonb)`); // compat
-    }
-    if (updates.length > 0) {
-      // Ensure ai key exists first
-      await req.pool.query(`UPDATE workspaces SET settings = jsonb_set(settings, '{ai}', COALESCE(settings->'ai', '{}'::jsonb)) WHERE settings->'ai' IS NULL`);
-      for (const u of updates) {
-        await req.pool.query(`UPDATE workspaces SET ${u}`);
-      }
+    if (Object.keys(patch).length > 0) {
+      await req.pool.query(
+        `UPDATE workspaces
+            SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{ai}',
+                                     COALESCE(settings->'ai', '{}'::jsonb) || $1::jsonb)`,
+        [JSON.stringify(patch)],
+      );
     }
     // Fill AI on extension-service caches keys for 5m — note for operators
     res.json({ ok: true, note: 'Keys saved to workspaces.settings.ai (fill AI reads these; cache ≤5m)' });
-  } catch (e: any) { res.status(500).json({ error: e.message }); }
+  } catch (e: any) {
+    console.error('[owner/ai-settings] save failed:', e.message);
+    res.status(500).json({ error: 'Could not save AI settings' });
+  }
 });
 
 // GET /owner/document-extract-maps — which fields to extract per document type
