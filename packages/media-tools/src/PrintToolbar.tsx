@@ -9,6 +9,9 @@
  *     readable grid — no sideways scrolling, every tool visible with a label.
  * Every control is a real button with a visible label, a 44px touch target,
  * aria-pressed for toggles, and a focus ring. All data-* hooks are preserved.
+ * Inactive tools tint under the mouse; the active tool is tinted, outlined and
+ * underlined. The top bar shows the page count and a print-job summary (pages,
+ * copies, per sheet, sheets); on phone it sits under the header and in "More".
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -35,6 +38,8 @@ import type { PdfEditorMode } from '@cybercontrol/media-viewer';
 import type { DocPaperId } from './documentPrintLayout';
 import { DOC_SCAN_FILTERS, type DocScanFilter } from './docScanFilters';
 import { useIsNarrow } from './hub';
+import { printJob } from './printJob';
+import { PrintJobBar, PrintJobLine } from './PrintJobSummary';
 
 export type PrintTool = PdfEditorMode | 'whiteout';
 
@@ -44,6 +49,13 @@ const PAPERS: DocPaperId[] = ['a4', '4x6'];
 
 const focusRing =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] focus-visible:ring-offset-1 focus-visible:ring-offset-[hsl(var(--pt-card))]';
+
+/**
+ * Inactive tool feedback: a tint under the mouse (pointer devices only, so a tap
+ * on a phone does not leave it stuck), the same tint while pressed, none when disabled.
+ */
+const idleTool =
+  '[@media(hover:hover){&:hover}]:bg-[hsl(var(--pt-secondary))] active:bg-[hsl(var(--pt-secondary))] disabled:!bg-transparent';
 
 type ToolProps = {
   label: string;
@@ -70,14 +82,33 @@ function Tool({ label, icon, active, onClick, title, data, viewer, disabled, blo
       data-doc-print-viewer-tool={viewer}
       className={`relative flex flex-col items-center justify-center gap-0.5 ${
         block ? 'w-full' : 'min-w-[52px]'
-      } h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${focusRing}`}
-      style={{
-        color: active ? 'hsl(var(--marigold-deep))' : 'hsl(var(--pt-ink))',
-        background: active ? 'hsl(var(--marigold) / 0.16)' : 'transparent',
-      }}
+      } h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+        active ? '' : idleTool
+      } ${focusRing}`}
+      style={
+        active
+          ? {
+              // Ink label stays readable on the tint; the icon, outline and bar carry the colour.
+              color: 'hsl(var(--pt-ink))',
+              background: 'hsl(var(--marigold) / 0.16)',
+              outline: '1px solid hsl(var(--marigold) / 0.55)',
+              outlineOffset: '-1px',
+            }
+          : { color: 'hsl(var(--pt-ink))' }
+      }
     >
-      {icon}
+      <span className="flex" style={active ? { color: 'hsl(var(--marigold-deep))' } : undefined}>
+        {icon}
+      </span>
       <span className={active ? 'font-semibold' : undefined}>{label}</span>
+      {active && (
+        <span
+          aria-hidden="true"
+          data-doc-print-tool-on="1"
+          className="absolute bottom-0.5 left-1/2 -translate-x-1/2 h-[3px] w-5 rounded-full"
+          style={{ background: 'hsl(var(--marigold))' }}
+        />
+      )}
     </button>
   );
 }
@@ -150,6 +181,10 @@ export type PrintToolbarProps = {
   onCopies: (n: number) => void;
   nUp: 1 | 2 | 4;
   onNUp: (n: 1 | 2 | 4) => void;
+  /** Paper name without the size, for the phone subtitle (e.g. "A4 Portrait"). */
+  paperLabel: string;
+  /** Pages in the document that prints, at one per sheet. */
+  pageCount: number;
 };
 
 const ICON = 20;
@@ -188,12 +223,12 @@ function Segmented({
             onClick={() => onChange(o.key)}
             title={getTitle?.(o.key)}
             {...getData(o.key)}
-            className={`h-8 min-h-[32px] min-w-[36px] px-2.5 text-[11px] font-semibold rounded-[5px] ${focusRing}`}
-            style={
+            className={`h-8 min-h-[32px] min-w-[36px] px-2.5 text-[11px] font-semibold rounded-[5px] transition-colors ${
               on
-                ? { background: 'hsl(var(--pt-marigold))', color: 'hsl(var(--pt-marigold-ink, 24 30% 16%))' }
-                : { background: 'transparent', color: 'hsl(var(--pt-muted))' }
-            }
+                ? ''
+                : 'text-[hsl(var(--pt-muted))] [@media(hover:hover){&:hover}]:bg-[hsl(var(--pt-card))] [@media(hover:hover){&:hover}]:text-[hsl(var(--pt-ink))]'
+            } ${focusRing}`}
+            style={on ? { background: 'hsl(var(--pt-marigold))', color: 'hsl(var(--pt-marigold-ink, 24 30% 16%))' } : undefined}
           >
             {o.label}
           </button>
@@ -207,6 +242,8 @@ export default function PrintToolbar(p: PrintToolbarProps) {
   const isNarrow = useIsNarrow();
   const [moreOpen, setMoreOpen] = useState(false);
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
+  const job = printJob(p.pageCount, p.copies, p.nUp);
+  const paperShort = PAPER_LABEL[p.paperId];
 
   // Close the "More" sheet when we grow out of phone width.
   useEffect(() => {
@@ -273,7 +310,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
       onClick={p.onAddPage}
       data-doc-print-blank="1"
       title="Add a blank page"
-      className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium ${focusRing}`}
+      className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium transition-colors ${idleTool} ${focusRing}`}
       style={{ color: 'hsl(var(--pt-ink))' }}
     >
       <FilePlus size={ICON} />
@@ -350,9 +387,23 @@ export default function PrintToolbar(p: PrintToolbarProps) {
       </button>
       <div className="min-w-0 flex-1">
         <h1 className="text-sm font-semibold truncate leading-tight" title={p.title}>{p.title}</h1>
-        <p className="text-[11px] truncate" style={{ color: 'hsl(var(--pt-muted))' }}>{p.paperSizeLabel}</p>
+        <p
+          className="text-[11px] truncate"
+          style={{ color: 'hsl(var(--pt-muted))' }}
+          data-doc-print-subtitle="1"
+          data-doc-print-pages={p.pageCount}
+        >
+          {/* Page count first so a narrow title column never cuts it off. */}
+          <span className="font-semibold tabular-nums" style={{ color: 'hsl(var(--pt-ink-soft))' }}>
+            {p.pageCount} {p.pageCount === 1 ? 'page' : 'pages'}
+          </span>
+          {' · '}
+          <span className="hidden lg:inline">{p.paperSizeLabel}</span>
+          <span className="lg:hidden">{p.paperLabel}</span>
+        </p>
       </div>
       <span className="sr-only" data-doc-print-paper={p.paperId}>{p.paperSizeLabel}</span>
+      {!isNarrow && <PrintJobBar job={job} paper={paperShort} />}
       <button
         type="button"
         onClick={p.onDownload}
@@ -433,6 +484,8 @@ export default function PrintToolbar(p: PrintToolbarProps) {
         style={{ background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
       >
         {topBar}
+        {/* Copies and Per sheet live in "More"; this keeps what Print will do in view. */}
+        <PrintJobLine job={job} paper={paperShort} place="strip" />
       </header>
 
       {/* Bottom tool bar — thumb-reachable, no sideways scrolling. */}
@@ -459,7 +512,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
             aria-expanded={moreOpen}
             data-doc-print-more="1"
             title="More tools"
-            className={`flex flex-col items-center justify-center gap-0.5 w-full h-12 px-1.5 rounded-lg text-[11px] font-medium ${focusRing}`}
+            className={`flex flex-col items-center justify-center gap-0.5 w-full h-12 px-1.5 rounded-lg text-[11px] font-medium transition-colors ${idleTool} ${focusRing}`}
             style={{ color: 'hsl(var(--pt-ink))' }}
           >
             <DotsThree size={ICON} weight="bold" />
@@ -534,6 +587,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
                 {perSheetBlock}
                 {addPageBtn}
               </div>
+              <PrintJobLine job={job} paper={paperShort} place="sheet" />
             </SheetGroup>
           </div>
         </div>

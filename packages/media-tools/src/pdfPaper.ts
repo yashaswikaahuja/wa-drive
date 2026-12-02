@@ -11,6 +11,16 @@ GlobalWorkerOptions.workerSrc = pdfWorker;
 
 const MAX_PAGES = 20;
 
+/** Pages in a PDF, so the print summary counts the original when the viewer shows it. */
+export async function pdfPageCount(data: ArrayBuffer): Promise<number> {
+  const task = getDocument({ data: data.slice(0) });
+  try {
+    return (await task.promise).numPages;
+  } finally {
+    void task.destroy();
+  }
+}
+
 export async function pdfBytesToPages(data: ArrayBuffer, paper: DocPaperDef): Promise<DocPage[]> {
   const pdf = await getDocument({ data: data.slice(0) }).promise;
   const count = Math.min(pdf.numPages, MAX_PAGES);
