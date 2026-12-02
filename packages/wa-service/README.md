@@ -15,6 +15,10 @@ Baileys multi-tenant WhatsApp service runtime (sessions, media, parent bridge, H
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
 
+- **Secret:** `SERVICE_SECRET` guards this service's HTTP routes and is sent as `x-worker-secret`
+  on uploads, events and heartbeats to the hub. It falls back to `WA_SECRET` (the AWS compose sets
+  only that) and must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or
+  published value stops startup (`src/secret.ts`, tested in `src/secret.test.ts`).
 - **Logging:** `docker compose logs` and CI job output must not hold customer data. Log phones,
   LIDs and JIDs through `src/log-safe.ts` (`maskPhone` → `***2901`, `maskJid` → `***0123@lid`),
   and never log contact or push names or file names (they start with the sender's phone).

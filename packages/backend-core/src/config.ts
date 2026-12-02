@@ -1,11 +1,13 @@
 import dotenv from 'dotenv';
+import { resolveSecret } from './secrets.js';
 dotenv.config();
 
 export const DATABASE_URL = process.env.DATABASE_URL || '';
 export const PORT = Number(process.env.PORT ?? 3000);
 
-export const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret-change-me';
-export const JWT_REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || 'dev-refresh-secret';
+// Production refuses to start without these (see secrets.ts); the defaults are for local runs only.
+export const JWT_SECRET = resolveSecret('JWT_SECRET', 'dev-secret-change-me');
+export const JWT_REFRESH_SECRET = resolveSecret('JWT_REFRESH_SECRET', 'dev-refresh-secret');
 export const ACCESS_TOKEN_EXPIRY = '24h';
 export const REFRESH_TOKEN_EXPIRY = '7d';
 
@@ -51,7 +53,7 @@ export const OTP_MAX_ATTEMPTS = Number(process.env.OTP_MAX_ATTEMPTS ?? 5);
 
 // No baked-in prod tailnet host — set WA_SERVICE (or WA_INSTANCES) in env.
 export const WA_SERVICE = process.env.WA_SERVICE || '';
-export const WA_SECRET = process.env.WA_SECRET || 'wa-service-secret-2024';
+export const WA_SECRET = resolveSecret('WA_SECRET', 'wa-service-secret-2024');
 // Comma-separated whatsapp-service shard hostnames. Empty → single-instance via WA_SERVICE.
 export const WA_INSTANCES = (process.env.WA_INSTANCES || '').split(',').map(s => s.trim()).filter(Boolean);
 // Sticky-shard ruleset tuning:

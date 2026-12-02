@@ -17,6 +17,12 @@
 Shared plumbing for every `backend-*` package: env config (`config.ts`), the Postgres pool and
 activity log (`db.ts`), and auth helpers (`auth.ts`).
 
+Secrets (`secrets.ts`): `JWT_SECRET`, `JWT_REFRESH_SECRET` and `WA_SECRET` go through
+`resolveSecret(name, devDefault)`. With `NODE_ENV=production` a missing value, or one listed in
+`PUBLISHED_SECRETS` (values printed in this repo), throws at import and the backend does not start.
+The error names the variable, never the value. Outside production the dev default is used, so
+local runs and tests need no setup. Add a value to `PUBLISHED_SECRETS` whenever one appears in docs.
+
 Auth helpers:
 - `authMiddleware` accepts Hub login JWTs only. It refuses MCP tokens (403) and purpose tokens (401).
 - `requireRole(...roles)` runs after `authMiddleware`.

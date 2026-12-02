@@ -132,3 +132,30 @@ Workflow helpers:
 - API hostname stays **`api.cybercontrol.fun`**.
 - Service discovery stays **MagicDNS names**, not cloud IPs.
 - CD stays **pull GHCR + recreate**, not rebuild on EC2.
+
+---
+
+## Shared secrets
+
+`JWT_SECRET`, `JWT_REFRESH_SECRET` and `WA_SECRET` live in GitHub repo secrets and reach the box
+through *AWS MVP sync secrets* (`/opt/cybercontrol-docker/.env`).
+
+With `NODE_ENV=production` the backend, whatsapp-service and the resolver **refuse to start** when
+one of them is missing or equals a value printed in this repo (`wa-service-secret-2024`,
+`dev-secret-change-me`, `change-me`, ...). The error names the variable, never the value.
+
+`WA_SECRET` is shared by three services: the hub checks it on worker calls (`/api/worker/*`),
+whatsapp-service uses it both ways (`SERVICE_SECRET`, which falls back to `WA_SECRET`), and the
+resolver checks it on every call. All three must change together.
+
+### Rotate `WA_SECRET`
+1. `openssl rand -hex 32` and save it as the repo secret `WA_SECRET`.
+2. Wait until the Docker publish workflows for the commit you want are green (the step below pulls
+   `:latest`).
+3. Actions → *AWS MVP sync secrets* → Run workflow with **recreate_whatsapp = true**. It writes the
+   new value, pulls and recreates backend, extension-service, whatsapp-service and the resolver in
+   one go, then prints the worker's recent 401 lines (there should be none).
+4. Check: Hub → Settings shows WhatsApp connected; send a test photo; an anonymous
+   `POST https://api.cybercontrol.fun/api/worker/upload` returns 401.
+
+Do not deploy only the backend with a published `WA_SECRET` in `.env`: it will not start.
