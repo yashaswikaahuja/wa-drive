@@ -22,3 +22,5 @@ queued, and `new_whatsapp_file` is pushed to the cafe's Socket.IO room.
   request gets 401 and nothing is stored.
 - The workspace, phone and sender name come from the worker, which is trusted after that check.
 - Files are held in memory (50 MB limit) and uploaded to Drive one at a time.
+- Logs show the extension, size, masked phone (`***2901`), workspace prefix and Drive file id.
+  Never the file name, which starts with the sender's phone, or the sender's name.
