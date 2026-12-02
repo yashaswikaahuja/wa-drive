@@ -100,6 +100,8 @@ jobs:
           file: ./apps/backend/Dockerfile.monorepo
           platforms: linux/amd64
           push: true
+          # Read by _deploy.yml so a rollback can say which commit it went back to.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ghcr.io/yashaswikaahuja/cybercontrol-backend:latest
             ghcr.io/yashaswikaahuja/cybercontrol-backend:${{ github.sha }}

@@ -13,6 +13,10 @@ export interface WaServiceConfig {
   HEARTBEAT_MS: number;
   WA_ACCEPT_THRESHOLD_PCT: number;
   pgPool: Pool | null;
+  /** Disk queue for media the hub has not accepted yet (outbox.ts). */
+  UPLOAD_OUTBOX_DIR: string;
+  UPLOAD_OUTBOX_MAX_MB: number;
+  UPLOAD_OUTBOX_MAX_DAYS: number;
 }
 
 /**
@@ -41,5 +45,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WaServiceConfi
     HEARTBEAT_MS: Number(env.WA_HEARTBEAT_MS || 20_000),
     WA_ACCEPT_THRESHOLD_PCT: Number(env.WA_ACCEPT_THRESHOLD_PCT || 80),
     pgPool,
+    // The image declares /app/upload_queue as a volume (WORKDIR /app), so the queue survives restarts.
+    UPLOAD_OUTBOX_DIR: env.UPLOAD_OUTBOX_DIR || './upload_queue',
+    UPLOAD_OUTBOX_MAX_MB: Number(env.UPLOAD_OUTBOX_MAX_MB || 1024),
+    UPLOAD_OUTBOX_MAX_DAYS: Number(env.UPLOAD_OUTBOX_MAX_DAYS || 7),
   };
 }

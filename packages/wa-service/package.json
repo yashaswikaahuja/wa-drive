@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test src/auth-wipe-policy.test.ts"
+    "test": "node --experimental-strip-types --test src/auth-wipe-policy.test.ts src/log-safe.test.ts src/outbox.test.ts"
   },
   "dependencies": {
     "@cybercontrol/wa-auth": "workspace:*",

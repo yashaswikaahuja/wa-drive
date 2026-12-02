@@ -170,6 +170,8 @@ services:
       AUTH_DIR: /app/sessions
     volumes:
       - wa_sessions:/app/sessions
+      # Media the hub has not accepted yet (hub restarting, Drive not linked). See wa-service outbox.ts.
+      - wa_upload_queue:/app/upload_queue
     # Caps for tailscale-wa (network_mode: service:whatsapp-service)
     cap_add:
       - NET_ADMIN
@@ -352,6 +354,7 @@ volumes:
   pgdata:
   ext_data:
   wa_sessions:
+  wa_upload_queue:
   wa_resolver_session:
   wa_resolver_auth:
   caddy_data:
