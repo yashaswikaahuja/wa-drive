@@ -37,8 +37,9 @@ Scheduled runs (monitor, nightly backup) pile up the same way.
 | `.env` | `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` (no libicu, `sudo` needs a password), a Linux-only `PATH` (otherwise WSL appends Windows `node`/`pnpm`), `LANG=C.UTF-8`, and the job-completed hook |
 | Job hook | `deploy/scripts/runner-job-cleanup.sh` deletes the SSH keys workflows write to `~/.ssh` (`aws.pem`, `id_deploy`) after every job |
 
-Missing on this machine compared to `ubuntu-latest`: `jq`, `unzip`, libicu. Install them with
-`sudo apt-get install -y jq unzip libicu-dev` if a job needs them.
+Missing on this machine compared to `ubuntu-latest`: `jq`, `unzip`, libicu, the AWS CLI. Install
+them with `sudo apt-get install -y jq unzip libicu-dev` if a job needs them. The nightly DB backup
+does not need the AWS CLI installed: it falls back to the `amazon/aws-cli` Docker image.
 
 The repository is private and only the owner pushes to it. Do not keep a self-hosted runner
 attached if the repository is made public: anyone opening a pull request could run code on the PC.
