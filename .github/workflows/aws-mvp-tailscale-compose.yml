@@ -54,6 +54,7 @@ jobs:
           sleep 1
 
           cd /opt/cybercontrol-docker
+          dcx() { docker compose exec -T "$@" </dev/null; }  # stdin closed: exec would otherwise read the rest of this script
 
           upsert_env() {
             local k="$1" v="$2"
@@ -138,11 +139,11 @@ jobs:
           sleep 25
           docker compose ps
           echo "=== app status ==="
-          docker compose exec -T tailscale-app tailscale --socket=/tmp/tailscaled.sock status 2>&1 | head -30 || true
+          dcx tailscale-app tailscale --socket=/tmp/tailscaled.sock status 2>&1 | head -30 || true
           echo "=== db ip ==="
-          docker compose exec -T tailscale-db tailscale --socket=/tmp/tailscaled.sock ip -4 2>&1 || true
+          dcx tailscale-db tailscale --socket=/tmp/tailscaled.sock ip -4 2>&1 || true
           echo "=== wa ip ==="
-          docker compose exec -T tailscale-wa tailscale --socket=/tmp/tailscaled.sock ip -4 2>&1 || true
+          dcx tailscale-wa tailscale --socket=/tmp/tailscaled.sock ip -4 2>&1 || true
           echo "=== health ==="
           curl -fsS -o /dev/null -w "nginx:%{http_code}\n" http://127.0.0.1/api/health || true
           curl -fsS -o /dev/null -w "wa:%{http_code}\n" http://127.0.0.1:3100/health || true
