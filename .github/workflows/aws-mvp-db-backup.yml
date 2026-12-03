@@ -1,7 +1,8 @@
 name: AWS MVP database backup
 
 # Every night: dump the production Postgres on the AWS box, prove the dump restores into a
-# throwaway Postgres with the same extensions, encrypt it, and upload it to S3.
+# throwaway Postgres with the same extensions, encrypt it, then keep it on the self-hosted runner
+# (BACKUP_LOCAL_DIR) and/or upload it to S3.
 # A failed run means there is no fresh backup; GitHub emails whoever last edited this schedule.
 # Runbook: deploy/docs/DB-BACKUPS.md.
 #
@@ -9,13 +10,16 @@ name: AWS MVP database backup
 #   secret BACKUP_PASSPHRASE        long random passphrase; keep a copy in your password manager,
 #                                   without it no backup can be decrypted
 #   secret BACKUP_AWS_ACCESS_KEY_ID / BACKUP_AWS_SECRET_ACCESS_KEY
-#                                   IAM user cybercontrol-db-backup: s3:ListBucket on the backup
+#                                   optional (S3 copy). IAM user cybercontrol-db-backup: s3:ListBucket on the backup
 #                                   bucket, s3:PutObject and s3:GetObject on nightly/*. Nothing else,
 #                                   so a leaked key cannot delete or expire backups. The bucket and
 #                                   its lifecycle rule are created once by an admin (DB-BACKUPS.md).
 #   secret AWS_MVP_SSH_KEY          already used by the other aws-mvp workflows
 #   var    BACKUP_S3_BUCKET         optional; default cybercontrol-db-backups-<aws account id>
 #   var    BACKUP_S3_REGION         optional; default ap-south-1 (Mumbai)
+#   var    BACKUP_LOCAL_DIR         optional (copy on a self-hosted runner, e.g. the owner PC:
+#                                   /mnt/c/Users/yasha/CyberControl-backups). At least one of S3
+#                                   or BACKUP_LOCAL_DIR must be set.
 on:
   schedule:
     - cron: "30 20 * * *" # 02:00 IST
@@ -30,6 +34,8 @@ permissions:
 
 env:
   HOST: ubuntu@44.219.62.198
+  # BACKUP_LOCAL_DIR keeps this many days of backups (S3 retention is the bucket's lifecycle rule).
+  LOCAL_KEEP_DAYS: "35"
 
 jobs:
   backup:
@@ -54,15 +60,28 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
           SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+          LOCAL_DIR: ${{ vars.BACKUP_LOCAL_DIR }}
+          RUNNER_KIND: ${{ runner.environment }}
         run: |
           missing=0
           [ -n "$PASSPHRASE" ] || { echo "::error::Secret BACKUP_PASSPHRASE is not set"; missing=1; }
           [ ${#PASSPHRASE} -ge 20 ] || [ -z "$PASSPHRASE" ] || { echo "::error::BACKUP_PASSPHRASE must be at least 20 characters"; missing=1; }
-          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::BACKUP_AWS_ACCESS_KEY_ID / BACKUP_AWS_SECRET_ACCESS_KEY are not set"; missing=1; }
           [ -n "$SSH_KEY" ] || { echo "::error::AWS_MVP_SSH_KEY is not set"; missing=1; }
+          has_s3=false; has_local=false
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] && has_s3=true
+          # A GitHub-hosted machine is thrown away after the job, so a local copy there is useless.
+          if [ -n "$LOCAL_DIR" ]; then
+            if [ "$RUNNER_KIND" = "self-hosted" ]; then has_local=true
+            else echo "::warning::BACKUP_LOCAL_DIR is ignored on a GitHub-hosted runner"; fi
+          fi
+          [ "$has_s3" = true ] || [ "$has_local" = true ] || {
+            echo "::error::no destination: set BACKUP_AWS_ACCESS_KEY_ID/BACKUP_AWS_SECRET_ACCESS_KEY, or BACKUP_LOCAL_DIR with CC_RUNNER on a self-hosted runner"; missing=1; }
+          echo "destinations: s3=$has_s3 local=$has_local"
+          { echo "HAS_S3=$has_s3"; echo "HAS_LOCAL=$has_local"; } >> "$GITHUB_ENV"
           exit $missing
 
       - name: AWS CLI
+        if: env.HAS_S3 == 'true'
         run: |
           set -euo pipefail
           if command -v aws >/dev/null; then aws --version; exit 0; fi
@@ -138,8 +157,34 @@ jobs:
           gpg --batch --yes --pinentry-mode loopback --passphrase-file pass.txt \
             --symmetric --cipher-algo AES256 -o db.dump.gpg db.dump
           shred -u pass.txt db.dump
+          echo "BACKUP_NAME=cybercontrol-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg" >> "$GITHUB_ENV"
+          {
+            echo "## Database backup"
+            echo ""
+            echo "- Dump size: $DUMP_BYTES bytes"
+            echo "- Restore check: $RESTORE_SUMMARY"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Self-hosted runner only (owner PC). The file is the gpg-encrypted dump, never the plain one.
+      - name: Save on the runner
+        if: env.HAS_LOCAL == 'true'
+        env:
+          DIR: ${{ vars.BACKUP_LOCAL_DIR }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$DIR"
+          cp db.dump.gpg "$DIR/$BACKUP_NAME.part"
+          cmp -s db.dump.gpg "$DIR/$BACKUP_NAME.part" || { echo "::error::copy in $DIR differs"; rm -f "$DIR/$BACKUP_NAME.part"; exit 1; }
+          mv "$DIR/$BACKUP_NAME.part" "$DIR/$BACKUP_NAME"
+          # Same retention as S3. Only this workflow's own files are touched.
+          find "$DIR" -maxdepth 1 -type f -name 'cybercontrol-*.dump.gpg' -mtime +"$LOCAL_KEEP_DAYS" -print -delete
+          find "$DIR" -maxdepth 1 -type f -name 'cybercontrol-*.dump.gpg.part' -mmin +60 -delete
+          kept=$(find "$DIR" -maxdepth 1 -type f -name 'cybercontrol-*.dump.gpg' | wc -l)
+          echo "saved $DIR/$BACKUP_NAME ($kept backups kept)"
+          echo "- Saved on runner: \`$DIR/$BACKUP_NAME\` ($kept kept, older than $LOCAL_KEEP_DAYS days deleted)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload to S3
+        if: env.HAS_S3 == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
@@ -154,17 +199,10 @@ jobs:
           # expiry rule is a one-time admin step (deploy/docs/DB-BACKUPS.md, One-time setup).
           aws s3api head-bucket --bucket "$bucket" \
             || { echo "::error::bucket $bucket is missing or not readable by the backup key; see DB-BACKUPS.md"; exit 1; }
-          key="nightly/$(date -u +%Y/%m)/cybercontrol-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
+          key="nightly/$(date -u +%Y/%m)/$BACKUP_NAME"
           aws s3 cp db.dump.gpg "s3://$bucket/$key" --sse AES256 --only-show-errors
           aws s3api head-object --bucket "$bucket" --key "$key" --query ContentLength --output text
-          {
-            echo "## Database backup"
-            echo ""
-            echo "- Object: \`s3://$bucket/$key\`"
-            echo "- Dump size: $DUMP_BYTES bytes"
-            echo "- Restore check: $RESTORE_SUMMARY"
-          } >> "$GITHUB_STEP_SUMMARY"
-          shred -u db.dump.gpg
+          echo "- S3 object: \`s3://$bucket/$key\`" >> "$GITHUB_STEP_SUMMARY"
 
       # A self-hosted runner keeps its workspace between jobs. If any step above failed, the plain
       # dump (customer data) or the passphrase file would otherwise stay on that machine.
