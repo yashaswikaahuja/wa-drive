@@ -27,6 +27,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   `Runtime.callFunctionOn timed out` (2026-12-03, after a kernel OOM kill at 06:08 UTC, for about
   8 hours). The client now restarts the browser when it exits, when the page crashes, or after 3
   lookups in a row fail with a browser-level error (timed out, Target closed, Protocol error, ...).
-  Routes report each lookup with `resolver.noteResult(err?)`. A success resets the count, and
-  errors such as "number not on WhatsApp" are not counted. During the restart `/health` says
+  Routes report each lookup with `resolver.noteResult(err?)` (`/resolve`, `/resolve-bulk`, `/dp`,
+  `/contact` and `/send`, on success and on failure). A success on any of them resets the count,
+  and errors such as "number not on WhatsApp" are not counted. During the restart `/health` says
   `connected: false` and routes answer 503. `LocalAuth` keeps the login, so no QR scan is needed.

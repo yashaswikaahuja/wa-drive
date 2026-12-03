@@ -123,6 +123,7 @@ export function registerRoutes(
       const contact = await (getClient() as ResolverApi).getContactById(`${phone}@c.us`);
       const dpUrl = await contact.getProfilePicUrl();
       const name = contact?.name || contact?.pushname || null;
+      noteResult();
       res.json({ phone, name, dpUrl: dpUrl || null });
     } catch (e) {
       noteResult(e);
@@ -147,6 +148,7 @@ export function registerRoutes(
       } catch {
         /* privacy / not available */
       }
+      noteResult();
       res.json({
         phone,
         name: savedName,
