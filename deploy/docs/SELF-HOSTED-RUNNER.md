@@ -23,6 +23,27 @@ These jobs stay on GitHub-hosted because they install Tailscale or run `sudo` on
 `monitor.yml` (tailnet job), `service-connectivity.yml` (check job), `fix-wa-tailscale.yml`.
 `_deploy.yml` only joins the tailnet for the legacy VMs; the AWS targets (`auth: aws`) work here.
 
+### CI-only jobs: `CC_CI_RUNNER`
+
+Pull-request and push checks that need no Docker and no secrets use
+`runs-on: ${{ vars.CC_CI_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}`:
+`architecture-check.yml` (forbidden-deps), `architecture.yml` (all five jobs, including the
+Playwright browser tests), `turborepo-safety.yml` (layout-guards, turbo-build, turbo-pipeline),
+`package-extension.yml`.
+
+| Repo variable `CC_CI_RUNNER` | Those jobs run on |
+|---|---|
+| unset | wherever `CC_RUNNER` points |
+| `cc-code` | the Codespace runner below |
+
+Everything else stays on `CC_RUNNER` (the owner PC): jobs with service containers or Docker
+builds, and every job that holds production secrets (`AWS_MVP_SSH_KEY`, GHCR, deploy keys).
+
+```sh
+gh variable set CC_CI_RUNNER --body cc-code   # CI checks on the Codespace
+gh variable delete CC_CI_RUNNER               # CI checks back on CC_RUNNER
+```
+
 While `CC_RUNNER=cc-local`, jobs wait in the queue when the PC is off and fail after 24 hours.
 Scheduled runs (monitor, nightly backup) pile up the same way.
 
@@ -43,6 +64,25 @@ does not need the AWS CLI installed: it falls back to the `amazon/aws-cli` Docke
 
 The repository is private and only the owner pushes to it. Do not keep a self-hosted runner
 attached if the repository is made public: anyone opening a pull request could run code on the PC.
+
+## The Codespace runner
+
+| | |
+|---|---|
+| Name / labels | `code` / `self-hosted, Linux, X64, cc-code` (`cc-code` added with `gh api -X POST repos/yashaswikaahuja/wa-drive/actions/runners/<id>/labels`) |
+| Where | a GitHub Codespace (Debian 12, 4 CPUs, 16 GB), user `node`, `/workspaces/actions-runner` |
+| Has | git, node, pnpm, jq, gpg, ssh, unzip, libicu, passwordless `sudo` (so Playwright `--with-deps` works) |
+| Missing | Docker (no service containers, no image builds), the AWS CLI, libnss3 until Playwright installs it |
+
+- A Codespace stops after its idle timeout (30 minutes by default, set in GitHub → Settings →
+  Codespaces, up to 240). A running runner does not count as activity. While it is stopped,
+  `CC_CI_RUNNER` jobs wait in the queue. Start the Codespace again, or delete the variable.
+- Codespace compute counts against the account's monthly allowance: 120 core-hours on GitHub Free
+  (180 on Pro), so about 30 hours of this 4-core Codespace. Usage past that is billed, and the
+  billing failure that stopped GitHub-hosted runners applies to it too.
+- A Codespace unused for 30 days is deleted, and the runner with it.
+- Production secrets never go to this runner. Keep it that way: a Codespace is not the owner's
+  machine.
 
 ### Re-register or remove
 
