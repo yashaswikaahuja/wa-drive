@@ -22,3 +22,11 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **whatsapp-web.js** is `^1.34.8` (locked at 1.34.8), the version the resolver image already ran:
   the image used to `npm install` the newest match while the lockfile still said 1.34.7. The image
   now installs from `pnpm-lock.yaml`.
+- **Browser restart** (`src/client.ts`): Chromium can die while WhatsApp stays linked. wwebjs then
+  emits no `disconnected`, `/health` kept saying `connected: true`, and every lookup failed with
+  `Runtime.callFunctionOn timed out` (2026-12-03, after a kernel OOM kill at 06:08 UTC, for about
+  8 hours). The client now restarts the browser when it exits, when the page crashes, or after 3
+  lookups in a row fail with a browser-level error (timed out, Target closed, Protocol error, ...).
+  Routes report each lookup with `resolver.noteResult(err?)`. A success resets the count, and
+  errors such as "number not on WhatsApp" are not counted. During the restart `/health` says
+  `connected: false` and routes answer 503. `LocalAuth` keeps the login, so no QR scan is needed.
