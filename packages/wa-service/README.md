@@ -27,9 +27,16 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
     Docker restarts it.
   - SIGTERM/SIGINT run `stop()` and exit 0, within 8 s at most. Without a handler, Node as PID 1
     ignored `docker stop` for 10 s and was then killed.
-  - `stop()` (returned by `createApp`) stops the heartbeat and the HTTP server, then `pgPool.end()`
-    waits for queries in progress such as auth-key writes. WhatsApp sockets are not logged out;
-    they resume from the saved auth state.
+  - `stop()` (returned by `createApp`) runs in this order:
+    1. stop the heartbeat;
+    2. `closeAllSockets()` from `session.ts` ends every WhatsApp socket without logging it out.
+       `replacing` makes the close handler skip reconnects and hub notifications;
+    3. close the HTTP server;
+    4. `drainAuthWrites()` from `@cybercontrol/wa-auth` waits for queued creds and key writes;
+    5. `pgPool.end()`.
+
+    A Signal key write lost at shutdown would leave stale auth state for the next start. The next
+    process resumes from the saved auth state, so no QR scan is needed.
   - The auth pool has an `'error'` listener (`src/config.ts`). An idle client dropped by a
     Postgres restart used to be an uncaught exception.
 - **Secret:** `SERVICE_SECRET` guards this service's HTTP routes and is sent as `x-worker-secret`

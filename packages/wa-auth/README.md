@@ -22,3 +22,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   production, and every app-state sync failed. Tested in `src/postgres.test.ts`.
 - `baileys` is pinned to exactly `6.7.24`, the version the images run. A `^6.7.x` range also
   matches 6.17.16, a deprecated release affected by GHSA-qvv5-jq5g-4cgg; do not widen it.
+- **Write queue:** every read and write for a workspace runs through `runLocked`, one at a time,
+  so two Signal key updates never overlap. `drainAuthWrites()` resolves once every queue is empty,
+  including work queued while it waits, and a failed write does not block it. wa-service calls it
+  on shutdown after closing the sockets and before `pool.end()`.

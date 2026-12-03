@@ -5,6 +5,7 @@ import { createParentBridge } from './parent.js';
 import { createSessionManager } from './session.js';
 import { createHeartbeat } from './heartbeat.js';
 import { registerRoutes } from './routes.js';
+import { drainAuthWrites } from '@cybercontrol/wa-auth';
 
 export interface WaServiceApp {
   app: Express;
@@ -36,7 +37,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to
   // anyone who knew its workspace id. Nothing used it; the hub gets both over HTTP.
-  const { sessions, startSession, stopSession } = createSessionManager({
+  const { sessions, startSession, stopSession, closeAllSockets } = createSessionManager({
     config,
     parent,
   });
@@ -46,12 +47,14 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 
-  // WhatsApp sockets are not logged out: they drop with the process and resume from the saved
-  // auth state on the next start.
+  // Order matters: no new auth writes once the sockets are closed, then the queued ones finish,
+  // then the pool ends. Sockets are closed, not logged out: the next start resumes from the saved
+  // auth state.
   async function stop() {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
+    closeAllSockets();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    // end() waits for checked-out clients, so an auth-key write in progress completes.
+    await drainAuthWrites();
     await config.pgPool?.end();
   }
 

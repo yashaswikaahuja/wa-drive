@@ -711,5 +711,27 @@ export function createSessionManager({
     sessions.delete(workspaceId);
   }
 
-  return { sessions, startSession, stopSession };
+  /**
+   * Shutdown: close every socket without logging it out, so the next process resumes from the
+   * saved auth state. `replacing` makes the close handler skip reconnects and hub notifications.
+   */
+  function closeAllSockets() {
+    for (const session of sessions.values() as Iterable<any>) {
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+      if (!session.socket) continue;
+      session.replacing = true;
+      session.stopping = true;
+      try {
+        session.socket.end(undefined);
+      } catch {
+        /* already closed */
+      }
+      session.socket = null;
+    }
+  }
+
+  return { sessions, startSession, stopSession, closeAllSockets };
 }
