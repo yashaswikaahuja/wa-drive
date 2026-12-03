@@ -24,7 +24,7 @@ jobs:
   # ── Fast layout / path guards (no install) ───────────────────────────────
   layout-guards:
     name: Layout & CI path guards
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +40,7 @@ jobs:
   turbo-build:
     name: Turbo build smoke
     needs: layout-guards
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +72,7 @@ jobs:
   turbo-pipeline:
     name: Turbo build + test (core)
     needs: layout-guards
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

@@ -24,7 +24,7 @@ jobs:
   # ════════════════════════════════════════════════════════════════════
   architecture:
     name: Architecture Governance
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -245,7 +245,7 @@ jobs:
   # ════════════════════════════════════════════════════════════════════
   unit-and-knowledge:
     name: Unit & Knowledge Tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -300,7 +300,7 @@ jobs:
   # ════════════════════════════════════════════════════════════════════
   extension-security:
     name: Extension & Browser Boundary Security
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -322,7 +322,7 @@ jobs:
   # ════════════════════════════════════════════════════════════════════
   schema-conformance:
     name: Phase 3 Schema Conformance
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -342,7 +342,7 @@ jobs:
   # ════════════════════════════════════════════════════════════════════
   browser:
     name: Browser Capability Tests
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

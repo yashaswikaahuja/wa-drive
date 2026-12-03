@@ -38,7 +38,7 @@ jobs:
   # Empty / unset → that pool target produces an empty matrix and simply no-ops.
   prep:
     if: ${{ inputs.target == 'backend-pool' || inputs.target == 'whatsapp-pool' }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     outputs:
       backend_hosts: ${{ steps.parse.outputs.backend_hosts }}
       wa_hosts: ${{ steps.parse.outputs.wa_hosts }}

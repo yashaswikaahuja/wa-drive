@@ -17,7 +17,7 @@ on:
 
 jobs:
   start:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Write SSH key
         env:
@@ -47,10 +47,13 @@ jobs:
             printf 'CLIENT_SECRET=%q\n' "$TS_OAUTH_SECRET"
             printf 'PURGE=%q\n' "$PURGE"
             cat <<'REMOTE'
-          # Compose sidecars own Tailscale — stop host agent so TUN is free
-          systemctl stop tailscaled 2>/dev/null || true
-          systemctl disable tailscaled 2>/dev/null || true
-          pkill -9 tailscaled 2>/dev/null || true
+          # Compose sidecars own Tailscale — stop host agent so TUN is free.
+          # mask, not just disable: a host tailscaled started later (package upgrade, a script's
+          # `enable --now`) finds tailscale0 busy, exits, and its ExecStopPost `--cleanup` deletes
+          # the sidecar's 100.x address. cybercontrol-app then drops all tailnet traffic (2026-12-02).
+          systemctl disable --now tailscaled 2>/dev/null || true
+          systemctl mask tailscaled 2>/dev/null || true
+          # No pkill: the sidecars' tailscaled processes are visible from the host and would die too.
           sleep 1
 
           cd /opt/cybercontrol-docker

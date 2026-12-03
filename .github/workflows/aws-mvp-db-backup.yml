@@ -35,7 +35,7 @@ env:
 
 jobs:
   backup:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     services:
       # Same major version and extensions as production (pgvector image ships pg_trgm too).
