@@ -41,7 +41,8 @@ jobs:
           POSTGRES_PASSWORD: ccpass
           POSTGRES_DB: cybercontrol
         ports:
-          - 5432:5432
+          # Random host port: a self-hosted runner may already run Postgres on 5432.
+          - 5432
         options: >-
           --health-cmd "pg_isready -U cc"
           --health-interval 5s
@@ -58,7 +59,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Semantic memory tests (pgvector, #367)
         env:
-          SEMANTIC_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:5432/cybercontrol
+          SEMANTIC_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cybercontrol
         run: |
           pnpm --filter "@cybercontrol/svc-ai-mapper..." --filter "@cybercontrol/svc-session..." run build
           pnpm --filter @cybercontrol/svc-knowledge test
@@ -67,7 +68,7 @@ jobs:
           pnpm --filter @cybercontrol/svc-learning test
       - name: Address engine tests (pg_trgm, #367)
         env:
-          ADDRESS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:5432/cybercontrol
+          ADDRESS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cybercontrol
         run: |
           pnpm --filter "@cybercontrol/backend-address..." run build
           pnpm --filter @cybercontrol/backend-address test
