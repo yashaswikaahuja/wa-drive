@@ -10,9 +10,11 @@ them.
   WHEN      02:00 IST nightly (GitHub Actions schedule, may start late) + on demand
   CHECK     every dump is restored into a throwaway Postgres before upload; a failed restore
             fails the run and nothing is uploaded
-  RETENTION 35 days (S3 lifecycle rule on nightly/)
+  RETENTION 35 days (S3 lifecycle rule on nightly/, set once by an admin)
   WORKFLOW  .github/workflows/aws-mvp-db-backup.yml
   KEY       secret BACKUP_PASSPHRASE. Without it no backup can be decrypted.
+  AWS KEY   secrets BACKUP_AWS_ACCESS_KEY_ID / _SECRET_ACCESS_KEY (IAM user cybercontrol-db-backup,
+            can only put and get objects under nightly/)
 ```
 
 ## How it works
@@ -29,9 +31,15 @@ them.
 ```
 
 The dump never touches the box's disk and is not stored by GitHub (no artifact). The runner deletes
-the plain and encrypted files when the run ends.
+the plain and encrypted files when the run ends, also when a step fails (the *Remove dump files*
+step always runs). That matters on the self-hosted runner, which keeps its workspace between jobs.
 
 The run summary shows the S3 key, the dump size and the restored row counts (counts only, no data).
+
+### Runner requirements
+The job runs where `CC_RUNNER` points (deploy/docs/SELF-HOSTED-RUNNER.md). It needs Docker (for the
+restore service container), `gpg`, `shred` and `ssh`. If the runner has no `aws` command, the job
+runs the AWS CLI from the `amazon/aws-cli` image, pinned by digest in the workflow.
 
 ## One-time setup
 1. **Passphrase.** Generate one and save it in your password manager first:
@@ -39,11 +47,29 @@ The run summary shows the S3 key, the dump size and the restored row counts (cou
    openssl rand -base64 32
    ```
    Add it as the repository secret `BACKUP_PASSPHRASE` (at least 20 characters).
-2. **AWS permissions.** The IAM user behind `AWS_ACCESS_KEY_ID` needs, on the backup bucket:
-   `s3:CreateBucket`, `s3:ListBucket`, `s3:PutObject`, `s3:GetObject`,
-   `s3:PutBucketPublicAccessBlock`, `s3:PutEncryptionConfiguration`,
-   `s3:PutLifecycleConfiguration`, plus `sts:GetCallerIdentity`.
-   The first run creates the bucket private (public access blocked) with default SSE.
+2. **Bucket and backup key (admin, once).** The workflow's key can only write and read objects, so
+   a leaked key cannot delete backups or shorten their expiry. An admin creates the rest
+   (AWS CLI logged in as an account admin; `$b` = bucket name):
+   ```bash
+   acct=$(aws sts get-caller-identity --query Account --output text)
+   b=cybercontrol-db-backups-$acct; r=ap-south-1
+   aws s3api create-bucket --bucket $b --region $r --create-bucket-configuration LocationConstraint=$r
+   aws s3api put-public-access-block --bucket $b --public-access-block-configuration \
+     BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+   aws s3api put-bucket-encryption --bucket $b --server-side-encryption-configuration \
+     '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+   aws s3api put-bucket-lifecycle-configuration --bucket $b --lifecycle-configuration \
+     '{"Rules":[{"ID":"expire-nightly","Status":"Enabled","Filter":{"Prefix":"nightly/"},"Expiration":{"Days":35}}]}'
+   aws iam create-user --user-name cybercontrol-db-backup
+   aws iam put-user-policy --user-name cybercontrol-db-backup --policy-name db-backup-write \
+     --policy-document "{\"Version\":\"2012-10-17\",\"Statement\":[
+       {\"Effect\":\"Allow\",\"Action\":\"s3:ListBucket\",\"Resource\":\"arn:aws:s3:::$b\"},
+       {\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:GetObject\"],\"Resource\":\"arn:aws:s3:::$b/nightly/*\"}]}"
+   aws iam create-access-key --user-name cybercontrol-db-backup   # → the two secrets below
+   ```
+   Add the key as the repository secrets `BACKUP_AWS_ACCESS_KEY_ID` and
+   `BACKUP_AWS_SECRET_ACCESS_KEY`. Do not reuse `AWS_ACCESS_KEY_ID`: that is the SES mail user.
+   To change retention, re-run the lifecycle command with a new `Days` value.
 3. **Optional repo variables.** `BACKUP_S3_BUCKET` (default `cybercontrol-db-backups-<account>`),
    `BACKUP_S3_REGION` (default `ap-south-1`).
 4. Run it once by hand: Actions → *AWS MVP database backup* → Run workflow. Check that the summary

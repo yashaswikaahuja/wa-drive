@@ -8,11 +8,11 @@ name: AWS MVP database backup
 # Needs (Settings → Secrets and variables → Actions):
 #   secret BACKUP_PASSPHRASE        long random passphrase; keep a copy in your password manager,
 #                                   without it no backup can be decrypted
-#   secret AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
-#                                   IAM user allowed sts:GetCallerIdentity and, on the backup
-#                                   bucket, s3:CreateBucket, s3:ListBucket, s3:PutObject,
-#                                   s3:GetObject, s3:PutBucketPublicAccessBlock,
-#                                   s3:PutEncryptionConfiguration, s3:PutLifecycleConfiguration
+#   secret BACKUP_AWS_ACCESS_KEY_ID / BACKUP_AWS_SECRET_ACCESS_KEY
+#                                   IAM user cybercontrol-db-backup: s3:ListBucket on the backup
+#                                   bucket, s3:PutObject and s3:GetObject on nightly/*. Nothing else,
+#                                   so a leaked key cannot delete or expire backups. The bucket and
+#                                   its lifecycle rule are created once by an admin (DB-BACKUPS.md).
 #   secret AWS_MVP_SSH_KEY          already used by the other aws-mvp workflows
 #   var    BACKUP_S3_BUCKET         optional; default cybercontrol-db-backups-<aws account id>
 #   var    BACKUP_S3_REGION         optional; default ap-south-1 (Mumbai)
@@ -30,8 +30,6 @@ permissions:
 
 env:
   HOST: ubuntu@44.219.62.198
-  # S3 lifecycle deletes nightly dumps after this many days.
-  KEEP_DAYS: "35"
 
 jobs:
   backup:
@@ -53,14 +51,14 @@ jobs:
       - name: Check secrets
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
           SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
         run: |
           missing=0
           [ -n "$PASSPHRASE" ] || { echo "::error::Secret BACKUP_PASSPHRASE is not set"; missing=1; }
           [ ${#PASSPHRASE} -ge 20 ] || [ -z "$PASSPHRASE" ] || { echo "::error::BACKUP_PASSPHRASE must be at least 20 characters"; missing=1; }
-          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY are not set"; missing=1; }
+          [ -n "$AWS_ACCESS_KEY_ID" ] && [ -n "$AWS_SECRET_ACCESS_KEY" ] || { echo "::error::BACKUP_AWS_ACCESS_KEY_ID / BACKUP_AWS_SECRET_ACCESS_KEY are not set"; missing=1; }
           [ -n "$SSH_KEY" ] || { echo "::error::AWS_MVP_SSH_KEY is not set"; missing=1; }
           exit $missing
 
@@ -143,8 +141,8 @@ jobs:
 
       - name: Upload to S3
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_AWS_SECRET_ACCESS_KEY }}
           BUCKET_VAR: ${{ vars.BACKUP_S3_BUCKET }}
           REGION_VAR: ${{ vars.BACKUP_S3_REGION }}
         run: |
@@ -152,22 +150,10 @@ jobs:
           export AWS_DEFAULT_REGION="${REGION_VAR:-ap-south-1}"
           account=$(aws sts get-caller-identity --query Account --output text)
           bucket="${BUCKET_VAR:-cybercontrol-db-backups-$account}"
-          if ! aws s3api head-bucket --bucket "$bucket" 2>/dev/null; then
-            echo "creating private bucket $bucket in $AWS_DEFAULT_REGION"
-            if [ "$AWS_DEFAULT_REGION" = "us-east-1" ]; then
-              aws s3api create-bucket --bucket "$bucket"
-            else
-              aws s3api create-bucket --bucket "$bucket" --create-bucket-configuration LocationConstraint="$AWS_DEFAULT_REGION"
-            fi
-            aws s3api put-public-access-block --bucket "$bucket" --public-access-block-configuration \
-              BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-            aws s3api put-bucket-encryption --bucket "$bucket" --server-side-encryption-configuration \
-              '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-          fi
-          # Re-applied every run so a changed KEEP_DAYS takes effect.
-          aws s3api put-bucket-lifecycle-configuration --bucket "$bucket" --lifecycle-configuration \
-            "{\"Rules\":[{\"ID\":\"expire-nightly\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"nightly/\"},\"Expiration\":{\"Days\":$KEEP_DAYS}}]}" \
-            || echo "::warning::could not set the lifecycle rule; old backups will not expire"
+          # The backup key may only write objects. Creating the bucket, its encryption and its
+          # expiry rule is a one-time admin step (deploy/docs/DB-BACKUPS.md, One-time setup).
+          aws s3api head-bucket --bucket "$bucket" \
+            || { echo "::error::bucket $bucket is missing or not readable by the backup key; see DB-BACKUPS.md"; exit 1; }
           key="nightly/$(date -u +%Y/%m)/cybercontrol-$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
           aws s3 cp db.dump.gpg "s3://$bucket/$key" --sse AES256 --only-show-errors
           aws s3api head-object --bucket "$bucket" --key "$key" --query ContentLength --output text
