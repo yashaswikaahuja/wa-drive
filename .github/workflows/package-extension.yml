@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CC_CI_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
 

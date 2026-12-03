@@ -17,7 +17,7 @@ on:
 
 jobs:
   forbidden-deps:
-    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CC_CI_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
