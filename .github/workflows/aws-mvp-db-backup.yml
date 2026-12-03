@@ -64,6 +64,23 @@ jobs:
           [ -n "$SSH_KEY" ] || { echo "::error::AWS_MVP_SSH_KEY is not set"; missing=1; }
           exit $missing
 
+      - name: AWS CLI
+        run: |
+          set -euo pipefail
+          if command -v aws >/dev/null; then aws --version; exit 0; fi
+          # Self-hosted runners may lack the AWS CLI (deploy/docs/SELF-HOSTED-RUNNER.md): run the
+          # official image instead, pinned by digest because it receives the AWS keys.
+          mkdir -p "$RUNNER_TEMP/awsbin"
+          cat > "$RUNNER_TEMP/awsbin/aws" <<'EOF'
+          #!/usr/bin/env bash
+          exec docker run --rm -i -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN \
+            -e AWS_DEFAULT_REGION -v "$PWD:/aws" -w /aws \
+            amazon/aws-cli:2.43.2@sha256:a78e90514d530c381797ce712a684c3213a0ef12b984837891041aa35766fd49 "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/awsbin/aws"
+          echo "$RUNNER_TEMP/awsbin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/awsbin/aws" --version
+
       - name: SSH key
         env:
           KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
@@ -162,3 +179,12 @@ jobs:
             echo "- Restore check: $RESTORE_SUMMARY"
           } >> "$GITHUB_STEP_SUMMARY"
           shred -u db.dump.gpg
+
+      # A self-hosted runner keeps its workspace between jobs. If any step above failed, the plain
+      # dump (customer data) or the passphrase file would otherwise stay on that machine.
+      - name: Remove dump files
+        if: always()
+        run: |
+          for f in db.dump db.dump.gpg pass.txt restore.err; do
+            if [ -e "$f" ]; then shred -u "$f"; fi
+          done
