@@ -50,6 +50,8 @@ jobs:
             | grep -E "\[Hub\] (Upload|Dedup|Drive)|Not connected to Drive" | tail -n 40 | mask || true
           echo "=== outbox: files waiting for the hub ==="
           dcx whatsapp-service sh -c 'find /app/upload_queue -type f -name "*.json" | wc -l' || true
+          echo "=== resolver log (last 40 lines) ==="
+          docker compose logs --timestamps --tail=40 whatsapp-resolver 2>&1 | mask || true
           echo "=== resolver /health ==="
           dcx whatsapp-resolver node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.log('error', e.message))" || true
           echo "=== drive_files for workspace ==="
