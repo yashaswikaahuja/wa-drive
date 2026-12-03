@@ -48,3 +48,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   after 3 attempts (.jpg from ***2901): ... (HTTP 410)`, URLs removed, digit runs masked). The
   message is still skipped then: Baileys has already acked it, and the outbox only covers the
   upload to the hub.
+- **Ignored chats** (`isIgnoredChat` in `src/media.ts`): messages from WhatsApp channels
+  (`@newsletter`) and status updates (`@broadcast`) are dropped before anything else. They are not
+  customers, a linked device cannot download their media ("Cannot derive from empty media key"),
+  and each one used to cost a resolver lookup. Groups (`@g.us`) are still handled.

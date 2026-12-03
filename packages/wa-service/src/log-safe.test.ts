@@ -24,7 +24,7 @@ test('session logs no raw phone, LID, name or file name', () => {
   // Every console.* call, including multi-line ones, up to its closing `);`.
   const calls = src.match(/console\.(log|warn|error|info)\([\s\S]*?\);/g) || [];
   assert.ok(calls.length > 10, `found only ${calls.length} console calls`);
-  const raw = /\$\{\s*(phone|session\.phone|lidNum|senderJid|rawJid|pushName|fileName|contactListName|local\?\.name|data\.savedName)\s*[}|]/;
+  const raw = /\$\{\s*(phone|session\.phone|lidNum|senderJid|rawJid|msg\.key\.remoteJid|msg\.key\.participant|pushName|fileName|contactListName|local\?\.name|data\.savedName)\s*[}|]/;
   const leaks = calls.filter((c) => raw.test(c));
   assert.deepEqual(leaks, []);
 });

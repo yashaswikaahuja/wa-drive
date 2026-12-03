@@ -9,7 +9,7 @@ import {
 import { Boom } from '@hapi/boom';
 import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
-import { downloadMedia, getExtFromMsg } from './media.js';
+import { downloadMedia, getExtFromMsg, isIgnoredChat } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
 import { maskJid, maskPhone } from './log-safe.js';
 import { createOutbox } from './outbox.js';
@@ -552,10 +552,14 @@ export function createSessionManager({
     sock.ev.on('messages.upsert', async ({ messages }) => {
       for (const msg of messages) {
         if (msg.key.fromMe) continue;
+        // Channels (@newsletter) and status updates are not customers sending documents: their
+        // media cannot be downloaded by a linked device ("empty media key") and each one used
+        // to cost a resolver lookup.
+        if (isIgnoredChat(msg.key.remoteJid)) continue;
         rememberMessage(msg);
         if (!msg.message && msg.messageStubType) {
           console.warn(
-            `[WA:${workspaceId.slice(0, 8)}] Undecryptable message from ${msg.key.remoteJid || '?'} stub=${msg.messageStubType}`,
+            `[WA:${workspaceId.slice(0, 8)}] Undecryptable message from ${maskJid(msg.key.remoteJid)} stub=${msg.messageStubType}`,
           );
           continue;
         }

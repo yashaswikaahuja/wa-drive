@@ -1,5 +1,11 @@
 type DownloadFn = (msg: any, type: 'buffer', options: object, ctx?: any) => Promise<Buffer>;
 
+/** Chats that are never a customer sending a document: WhatsApp channels and status updates. */
+export function isIgnoredChat(remoteJid: unknown): boolean {
+  const jid = String(remoteJid ?? '');
+  return jid.endsWith('@newsletter') || jid.endsWith('@broadcast');
+}
+
 export interface MediaDownload {
   buffer: Buffer | null;
   /** Why the last attempt failed, without URLs or long digit runs; null on success. */
