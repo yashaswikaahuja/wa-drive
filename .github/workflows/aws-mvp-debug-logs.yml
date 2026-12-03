@@ -40,7 +40,17 @@ jobs:
           echo "=== WA logs for WS=$WS (and errors) ==="
           docker compose logs --tail=800 whatsapp-service 2>&1 | grep -E "$WS|Uploaded|Media error|Disconnected|Connected|Session error|resolver" | tail -n 120 | mask || true
           echo "=== backend upload lines ==="
-          docker compose logs --tail=500 backend 2>&1 | grep -E "Upload|DB:|Drive|Not connected|workspace|✓|✗" | tail -n 80 | mask || true
+          docker compose logs --tail=500 backend 2>&1 | grep -E "Upload|DB:|Drive|Not connected|workspace|✓|✗" | grep -v "QR cached" | tail -n 80 | mask || true
+          # Every workspace, with times: did a received file reach the hub, wait in the outbox, or fail?
+          echo "=== media pipeline, last 12h, all workspaces (UTC) ==="
+          docker compose logs --timestamps --since 12h whatsapp-service 2>&1 \
+            | grep -E "Uploaded|Media download|Media error|delivered after|resolver failed|Undecryptable" | tail -n 60 | mask || true
+          docker compose logs --timestamps --since 12h backend 2>&1 \
+            | grep -E "\[Hub\] (Upload|Dedup|Drive)|Not connected to Drive" | tail -n 40 | mask || true
+          echo "=== outbox: files waiting for the hub ==="
+          docker compose exec -T whatsapp-service sh -c 'find /app/upload_queue -type f -name "*.json" | wc -l' || true
+          echo "=== resolver /health ==="
+          docker compose exec -T whatsapp-resolver node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.log('error', e.message))" || true
           echo "=== drive_files for workspace ==="
           docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(id::text,22) id, lower(coalesce(substring(file_name from '[.]([A-Za-z0-9]{1,8})\$'), 'file')) ext, '***' || right(customer_id, 4) customer, source, uploaded_at FROM drive_files WHERE workspace_id::text LIKE '${WS}%' ORDER BY uploaded_at DESC NULLS LAST LIMIT 20;\"" | mask
           echo "=== all workspaces recent uploads count 24h ==="
@@ -48,5 +58,5 @@ jobs:
           echo "=== wa_auth_creds workspaces ==="
           docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(workspace_id::text,8) ws, updated_at FROM wa_auth_creds ORDER BY updated_at DESC LIMIT 20;\""
           echo "=== whatsapp status endpoints via service ==="
-          docker compose exec -T whatsapp-service sh -c 'wget -qO- http://127.0.0.1:3100/health; echo'
+          docker compose exec -T whatsapp-service node -e "fetch('http://127.0.0.1:3100/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.log('error', e.message))" || true
           REMOTE
