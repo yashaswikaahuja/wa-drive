@@ -15,6 +15,23 @@ Baileys multi-tenant WhatsApp service runtime (sessions, media, parent bridge, H
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
 
+- **Process lifecycle** (`src/lifecycle.ts`, `installProcessHandlers({ stop })`, called by the
+  app entry before `start()`):
+  - An unhandled rejection is logged with its stack and the worker keeps running. The same
+    message is logged once per minute, and repeats are counted. Baileys 6.7.24 decodes frames
+    in a promise nobody awaits. One frame that failed to decrypt ("Unsupported state or unable
+    to authenticate data") used to stop Node 20 and drop every cafe's session (three times on
+    2026-12-03). The affected socket stops receiving frames, so Baileys' keep-alive closes it as
+    `connectionLost` and `session.ts` reconnects it.
+  - An uncaught exception is logged with its stack, `stop()` runs, and the worker exits 1.
+    Docker restarts it.
+  - SIGTERM/SIGINT run `stop()` and exit 0, within 8 s at most. Without a handler, Node as PID 1
+    ignored `docker stop` for 10 s and was then killed.
+  - `stop()` (returned by `createApp`) stops the heartbeat and the HTTP server, then `pgPool.end()`
+    waits for queries in progress such as auth-key writes. WhatsApp sockets are not logged out;
+    they resume from the saved auth state.
+  - The auth pool has an `'error'` listener (`src/config.ts`). An idle client dropped by a
+    Postgres restart used to be an uncaught exception.
 - **Secret:** `SERVICE_SECRET` guards this service's HTTP routes and is sent as `x-worker-secret`
   on uploads, events and heartbeats to the hub. It falls back to `WA_SECRET` (the AWS compose sets
   only that) and must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or

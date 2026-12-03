@@ -19,6 +19,8 @@ export interface WaServiceApp {
     config: WaServiceConfig;
     sessions: Map<string, unknown>;
   }>;
+  /** Stop the heartbeat, stop accepting HTTP, then wait for pending DB writes (auth keys). */
+  stop: () => Promise<void>;
 }
 
 /**
@@ -42,6 +44,17 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   registerRoutes(app, { config, sessions, startSession, stopSession });
 
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  // WhatsApp sockets are not logged out: they drop with the process and resume from the saved
+  // auth state on the next start.
+  async function stop() {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    // end() waits for checked-out clients, so an auth-key write in progress completes.
+    await config.pgPool?.end();
+  }
+
   function start() {
     return new Promise<{
       app: Express;
@@ -60,7 +73,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
           console.log(
             `[WhatsApp Service] Instance: ${config.WA_INSTANCE_NAME} (heartbeat every ${config.HEARTBEAT_MS}ms)`,
           );
-          heartbeat.startHeartbeatLoop();
+          heartbeatTimer = heartbeat.startHeartbeatLoop();
           heartbeat.resumeAssignedSessions();
         }
         resolve({ app, server, config, sessions });
@@ -68,5 +81,5 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
     });
   }
 
-  return { app, server, config, sessions, startSession, stopSession, start };
+  return { app, server, config, sessions, startSession, stopSession, start, stop };
 }

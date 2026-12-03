@@ -21,6 +21,15 @@ owner listener when `OWNER_PORT` is set. Business logic belongs in the packages,
 - AI provider keys never leave the server. `GET /api/settings/llm` and `/api/settings/groq-key`
   answer 410; they used to return the platform key to any logged-in user.
 - `/api/worker/*` is for the WhatsApp worker only; each route checks `WA_SECRET`.
+- **Process lifecycle** (end of `src/index.ts`):
+  - An uncaught exception is logged with its stack, and the hub shuts down and exits 1. Docker
+    (`restart: unless-stopped`) starts a clean process. Until 2026-12 these were logged as one
+    line and ignored, which left the process running in an unknown state.
+  - An unhandled rejection is logged with its stack, and the hub keeps serving.
+  - SIGTERM/SIGINT shut down gracefully and exit 0. Shutdown closes the owner listener, then
+    `io.close()` disconnects Socket.IO clients (they reconnect) and closes the HTTP server, so
+    requests in flight finish. Then the pool closes. If that takes more than 8 s, the hub exits
+    anyway. Without a SIGTERM handler, `docker stop` waited 10 s and then killed the process.
 
 ### Database migrations
 

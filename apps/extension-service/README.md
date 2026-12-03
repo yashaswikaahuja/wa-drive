@@ -85,3 +85,11 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
 4. **Workspace isolation: profiles only.** Mappings + adapters are intentionally global (same site/form behaves the same for all operators).
 5. **Every mapping and adapter route needs a cafe login** (`router.use(authMiddleware)`). The store is shared by all cafes, so an open write would let anyone change how every cafe's forms are filled. Callers in the extension send `Authorization: Bearer <token>`; the 5.91-era Teach adapter save and the unused correction observer do not, and now get 401.
 6. **Never log secret material.** Startup logs say whether `JWT_SECRET` is set, not any part of it.
+7. **Process lifecycle** (`index.ts`):
+   - An uncaught exception is logged with its stack, and the service exits 1 after a graceful
+     shutdown. Docker restarts it.
+   - An unhandled rejection is logged with its stack, and the service keeps serving.
+   - SIGTERM/SIGINT run `shutdown()` from `src/ws/server.ts`, which sends extensions
+     `server_shutdown` and closes their sockets. Extensions go to Suspended and reconnect.
+     Then the HTTP server and the pool close, and the service exits 0, within 8 s at most.
+     Without a SIGTERM handler, `docker stop` waited 10 s and then killed the process.

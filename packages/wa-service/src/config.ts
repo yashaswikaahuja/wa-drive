@@ -34,6 +34,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): WaServiceConfi
     WA_AUTH_BACKEND === 'postgres' && DATABASE_URL
       ? new pg.Pool({ connectionString: DATABASE_URL })
       : null;
+  // An idle client that loses its connection (Postgres restart, deploy) emits 'error' on the pool.
+  // Without a listener that is an uncaught exception and takes every session down. The pool
+  // replaces the client on the next query.
+  pgPool?.on('error', (err) => console.error('[WhatsApp Service] idle DB client error:', err.message));
 
   return {
     PORT: Number(env.WA_PORT || 3100),

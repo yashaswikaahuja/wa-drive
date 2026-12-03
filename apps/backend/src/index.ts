@@ -20,7 +20,7 @@ setTimeout(() => {
   } catch {}
 }, 1000);
 import { authMiddleware } from '@cybercontrol/backend-core';
-import { setupSocket } from '@cybercontrol/backend-realtime';
+import { setupSocket, getIO } from '@cybercontrol/backend-realtime';
 import { loadDriveTokenFromDB } from '@cybercontrol/backend-drive';
 import { startExtractionRecovery } from '@cybercontrol/backend-documents';
 import { scheduleHealthMonitor, scheduleWaFailover } from '@cybercontrol/backend-operations';
@@ -142,12 +142,41 @@ scheduleHealthMonitor();
 // Proactive WA failover — every 60s reassigns workspaces from dead instances to healthy ones.
 scheduleWaFailover();
 
-// Crash prevention
-process.on('uncaughtException', (err) => { console.error('[FATAL] Uncaught:', err.message); });
-process.on('unhandledRejection', (err: any) => { console.error('[FATAL] Unhandled:', err?.message || err); });
+// ── Process lifecycle ────────────────────────────────────────────────────────────
+// uncaughtException: the process state after a synchronous throw nobody caught is unknown (half-
+// written responses, timers, pool clients). Log the stack and exit 1; Docker (restart:
+// unless-stopped) starts a clean process. These used to be logged as one line and ignored.
+// unhandledRejection: log the stack and keep serving. A failed background promise is contained,
+// and exiting would drop every connected cafe.
+// SIGTERM (docker stop, every deploy): stop accepting, let requests in flight finish, close the
+// pool, exit. Node as PID 1 ignores SIGTERM without a handler, so Docker waited 10 s and killed it.
+let ownerServer: ReturnType<typeof createServer> | undefined;
+let shuttingDown = false;
+function shutdown(reason: string, exitCode: number) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Hub] ${reason}: shutting down`);
+  setTimeout(() => process.exit(exitCode), 8000).unref();
+  ownerServer?.close();
+  const finish = () => { pool.end().catch(() => {}).finally(() => process.exit(exitCode)); };
+  // io.close() disconnects every Socket.IO client (they reconnect to the next process) and closes
+  // httpServer with it.
+  const io = getIO();
+  if (io) io.close(() => finish());
+  else httpServer.close(() => finish());
+}
+const describeError = (e: unknown) => (e instanceof Error ? e.stack || e.message : String(e));
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught exception, restarting:', describeError(err));
+  shutdown('uncaughtException', 1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[FATAL] Unhandled rejection (still running):', describeError(reason));
+});
+process.on('SIGTERM', () => shutdown('SIGTERM', 0));
+process.on('SIGINT', () => shutdown('SIGINT', 0));
 
 httpServer.listen(PORT, () => console.log(`[Hub] Running on http://localhost:${PORT}`));
-process.on('SIGINT', () => httpServer.close(() => process.exit(0)));
 
 // ── Owner control panel API (tailnet-only) ──────────────────────────────────────
 // A SEPARATE listener the public LB does not proxy, bound to OWNER_BIND (the VM's tailscale IP in
@@ -201,7 +230,7 @@ if (OWNER_PORT) {
     });
     console.log('[Owner] serving panel from', panelDir);
   }
-  const ownerServer = createServer(ownerApp);
+  ownerServer = createServer(ownerApp);
   ownerServer.on('error', (e: any) => console.error('[Owner] listen error:', e?.message || e));
   ownerServer.listen(OWNER_PORT, bind, () =>
     console.log(`[Owner] tailnet-only API on ${bind}:${OWNER_PORT}`));

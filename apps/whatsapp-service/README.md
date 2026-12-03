@@ -46,6 +46,8 @@ pm2 save
 - **Retry + disk queue** — no file loss even if parent is down
 - **Exponential backoff** — prevents reconnect floods
 - **Health endpoint** — disk, memory, session status
+- **Crash isolation** — one session's bad frame no longer restarts the worker; SIGTERM stops it in
+  under a second (`installProcessHandlers` in `index.ts`, details in `packages/wa-service/README.md`)
 
 ## Health Check
 
