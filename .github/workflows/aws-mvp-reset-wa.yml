@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   reset:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Clear wa_auth and restart session
         env:

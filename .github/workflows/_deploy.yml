@@ -27,7 +27,7 @@ on:
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     environment: ${{ inputs.environment }}
     steps:
       - name: Join tailnet (ephemeral, OAuth)

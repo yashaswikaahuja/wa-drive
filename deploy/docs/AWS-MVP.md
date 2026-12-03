@@ -79,7 +79,7 @@ Inside compose, prefer Docker DNS (`postgres`, `backend`, `whatsapp-service`) �
 | `docker-compose.wa.yml` on wa VM | `whatsapp-service` + `tailscale-wa` |
 | resolver via **pm2** on wa host | `whatsapp-resolver` container (MVP-only; live session migrate carefully) |
 | nginx+certbot on **lb** VMs | **Caddy** on this box (TLS) + internal nginx (routes) |
-| host `tailscaled` per VM | compose sidecars (disable host `tailscaled` — TUN conflict) |
+| host `tailscaled` per VM | compose sidecars (host `tailscaled` **masked** — TUN conflict, see below) |
 
 ---
 
@@ -105,6 +105,29 @@ that mapping, the Windows peer falls back to DERP, and
 peers every 20s. Durable fix: open UDP 41641 on the SG, then pin
 `--port=41641` in `TS_EXTRA_ARGS`. AWS CLI session is needed for the SG change.
 
+### Host `tailscaled` must stay masked
+
+`tailscale-app` (`network_mode: host`) owns the host's `tailscale0`. The host also has the
+`tailscale` apt package from the GCP days. If its `tailscaled.service` starts, it finds
+`tailscale0` busy, exits, and its `ExecStopPost=tailscaled --cleanup` deletes the sidecar's
+`100.x` address from `tailscale0`. The sidecar does not notice: `tailscale ping` still answers,
+but the kernel drops every real packet, so `cybercontrol-app:3000/3010/3200` and SSH over the
+tailnet all time out. This happened on 2026-12-02 07:09 UTC when the old host-agent workflow
+(`aws-mvp-tailscale.yml`, now removed) ran right after *AWS MVP Tailscale (compose)*, and the
+node stayed dead for 20 hours.
+
+- `systemctl mask tailscaled` on the box (done 2026-12-03; *AWS MVP Tailscale (compose)* masks it too).
+- `cc-tailscale-keepalive` restarts `tailscale-app` when `tailscale0` loses the node's address for
+  two checks in a row (at most once per 10 minutes) and logs `tailscale0 lost ...` to the journal.
+- Quick check: `ip -br addr show tailscale0` must list `100.x/32`, not only `fe80::`.
+
+### Resolver QR page
+
+The resolver has no Tailscale sidecar. `/opt/cybercontrol-docker/docker-compose.override.yml`
+(on the box, not in the repo) publishes `3200:3200` on the host, so the QR page is
+`http://cybercontrol-app:3200/qr-page?secret=<WA_SECRET>`. `cybercontrol-wa:3200` does not work
+here: `cybercontrol-wa` is the sidecar inside the whatsapp-service container, which only has `:3100`.
+
 ---
 
 ## Ops (keep GCP habits)
@@ -125,9 +148,12 @@ peers every 20s. Durable fix: open UDP 41641 on the SG, then pin
 
 Workflow helpers:
 
-- `aws-mvp-tailscale-compose.yml` — inject OAuth + (re)start MagicDNS sidecars.
+- `aws-mvp-tailscale-compose.yml` — inject OAuth + (re)start MagicDNS sidecars. Also masks the host `tailscaled`.
+  (The old `aws-mvp-tailscale.yml`, which installed and started a host `tailscaled`, is removed: see *Host `tailscaled` must stay masked*.)
 - `aws-mvp-update-compose.yml` — install the repo compose file on the box (see item 7).
 - `aws-mvp-disk.yml` — disk and Docker usage; `prune = true` removes dangling images (old `:latest` pulls) and build cache. Run it when a pull fails with `no space left on device`.
+
+If GitHub-hosted jobs stop starting (billing), set `CC_RUNNER=cc-local` to run them on the owner PC: [`SELF-HOSTED-RUNNER.md`](./SELF-HOSTED-RUNNER.md).
 
 ---
 

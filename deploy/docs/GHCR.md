@@ -176,7 +176,8 @@ SERVICE_SECRET=<WA_SECRET>
 # whatsapp-web.js session stored in ./session (LocalAuth)
 ```
 **Resolver QR**: served over HTTP, reachable from any tailnet device at
-`http://cybercontrol-wa:3200/qr-page?secret=<WA_SECRET>`. A QR only appears when the resolver is
+`http://cybercontrol-wa:3200/qr-page?secret=<WA_SECRET>` (GCP layout). On the AWS MVP box use
+`http://cybercontrol-app:3200/qr-page?secret=<WA_SECRET>`, see [`AWS-MVP.md`](./AWS-MVP.md#resolver-qr-page). A QR only appears when the resolver is
 **not** connected (i.e. session lost / needs re-linking).
 
 ### frontend (nginx, port 80)

@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   disk:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
       - name: Write SSH key
         env:
