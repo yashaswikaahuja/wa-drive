@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeDownloadError, downloadMedia } from './media.ts';
+import { describeDownloadError, downloadMedia, isIgnoredChat } from './media.ts';
 
 const msg = { key: { id: 'ABC' }, message: { imageMessage: {} } };
 
@@ -71,4 +71,13 @@ test('error text drops media URLs (they carry tokens) and masks long digit runs'
   );
   assert.equal(text, 'Failed to fetch stream from <url> for ***2901 (HTTP 403)');
   assert.doesNotMatch(text, /mmg\.whatsapp|tok|917209/);
+});
+
+test('channels and status updates are ignored; people and groups are not', () => {
+  assert.equal(isIgnoredChat('120363000000005813@newsletter'), true);
+  assert.equal(isIgnoredChat('status@broadcast'), true);
+  assert.equal(isIgnoredChat('917209372901@s.whatsapp.net'), false);
+  assert.equal(isIgnoredChat('1234567890123@lid'), false);
+  assert.equal(isIgnoredChat('120363000000000000@g.us'), false);
+  assert.equal(isIgnoredChat(undefined), false);
 });
