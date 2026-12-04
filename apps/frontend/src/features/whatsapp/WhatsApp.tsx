@@ -106,15 +106,8 @@ const INCOMING_STALE_MS = 4 * 60_000;
 /** How long a failed or waiting card stays before it is dropped. */
 const INCOMING_KEEP_MS = 15 * 60_000;
 
-/**
- * WhatsApp's own small preview per fileName (data: URL), from whatsapp_file_status. The stored
- * message shows it blurred until its real thumbnail has loaded. Session only, at most 200.
- */
-const previewByName = new Map<string, string>();
-function rememberPreview(fileName: string, dataUrl: string) {
-  previewByName.set(fileName, dataUrl);
-  if (previewByName.size > 200) previewByName.delete(previewByName.keys().next().value as string);
-}
+/** At most this many WhatsApp previews (data: URLs) are kept per page session. */
+const MAX_PREVIEWS = 200;
 
 /** The blurred preview with a download spinner on top (incoming card, and stored file still loading). */
 const BlurredPreview = ({ src, failed = false }: { src?: string; failed?: boolean }) => (
@@ -340,7 +333,7 @@ const ActionBtn = ({ title, onClick, danger, accent, children }: any) => (
   </button>
 );
 
-const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSelect, onDelete, onSetType }: any) => {
+const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSelect, onDelete, onSetType, preview }: any) => {
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -505,7 +498,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
             className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] select-none"
             title="Open · double-click or long-press to select"
           >
-            <LazyThumbnail src={thumbUrl} fullSrc={fullSrc} ext={ext} kind={kind} label={primaryTitle} fileId={driveId} preview={msg.fileName ? previewByName.get(msg.fileName) : undefined} />
+            <LazyThumbnail src={thumbUrl} fullSrc={fullSrc} ext={ext} kind={kind} label={primaryTitle} fileId={driveId} preview={preview} />
           </button>
           {showCheck && (
             <button
@@ -718,6 +711,9 @@ export default function WhatsApp() {
   // Files already stored. A file_status event can arrive after new_whatsapp_file (both are
   // fire-and-forget), so a late "downloading" must not bring the card back.
   const storedNamesRef = useRef<Set<string>>(new Set());
+  // WhatsApp's own small preview per fileName (data: URL). The stored message shows it blurred
+  // until its real thumbnail has loaded. State, so a preview that arrives late still renders.
+  const [previews, setPreviews] = useState<Map<string, string>>(new Map());
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [viewerFile, setViewerFile] = useState<Message | null>(null);
   const [viewerResolved, setViewerResolved] = useState<MediaViewerFile | null>(null);
@@ -888,13 +884,21 @@ export default function WhatsApp() {
     // The worker has the customer's file and is downloading it (or it failed / waits for Drive).
     socket.on('whatsapp_file_status', (s: any) => {
       if (!mounted || !s?.fileName || !s?.phone) return;
-      if (storedNamesRef.current.has(s.fileName)) return; // late event for a file already shown
-      const status: IncomingFile['status'] =
-        s.status === 'failed' ? 'failed' : s.status === 'waiting' ? 'waiting' : 'downloading';
-      // Base64 JPEG only (the Hub checks this too); kept for the stored message's placeholder.
+      // Base64 JPEG only (the Hub checks this too). Kept even when the file is already stored:
+      // its tile shows the preview blurred until the real thumbnail loads.
       const thumb = typeof s.thumb === 'string' && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(s.thumb) && s.thumb.length <= 33_000
         ? `data:image/jpeg;base64,${s.thumb}` : undefined;
-      if (thumb) rememberPreview(s.fileName, thumb);
+      if (thumb) {
+        setPreviews(prev => {
+          if (prev.get(s.fileName) === thumb) return prev;
+          const m = new Map(prev); m.set(s.fileName, thumb);
+          while (m.size > MAX_PREVIEWS) m.delete(m.keys().next().value as string);
+          return m;
+        });
+      }
+      if (storedNamesRef.current.has(s.fileName)) return; // late event: no card for a stored file
+      const status: IncomingFile['status'] =
+        s.status === 'failed' ? 'failed' : s.status === 'waiting' ? 'waiting' : 'downloading';
       setIncoming(prev => {
         const m = new Map(prev);
         const old = m.get(s.fileName);
@@ -1732,6 +1736,7 @@ export default function WhatsApp() {
                       onToggleSelect={toggleDocSelection}
                       onDelete={handleDeleteDoc}
                       onSetType={(m: Message) => setTypePickerFile(m)}
+                      preview={msg.fileName ? previews.get(msg.fileName) : undefined}
                     />
                   </div>
                 );

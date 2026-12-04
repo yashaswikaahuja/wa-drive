@@ -43,7 +43,7 @@ Sent to the workspace room only: `{ phone, fileName, senderName, status, thumb? 
 
 The card shows `thumb` blurred with a spinner on top ("Downloading…"). The page keeps the preview
 by `fileName` for the session (at most 200), and the stored message shows it the same way until
-its real thumbnail from Drive has loaded.
+its real thumbnail from Drive has loaded. A preview that arrives after `new_whatsapp_file` is still kept for the stored tile, but does not bring the card back.
 
 The frontend keys cards by `fileName` and removes a card when one of these happens:
 - `new_whatsapp_file` arrives with the same `fileName`;
