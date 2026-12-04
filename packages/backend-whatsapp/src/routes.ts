@@ -295,6 +295,21 @@ router.post('/event', async (req, res) => {
       attempt: attempt || 0,
       desynced: !!desynced,
     });
+  } else if (event === 'file_status') {
+    // "A customer's file is on its way" (or failed / waiting) for the chat's placeholder card.
+    // Relayed to this cafe's room only; not stored and not logged (fileName starts with the phone).
+    const { fileName, senderName, status } = req.body;
+    const ok =
+      typeof phone === 'string' && phone.length > 0 && phone.length <= 40 &&
+      typeof fileName === 'string' && fileName.length > 0 && fileName.length <= 200 &&
+      ['downloading', 'waiting', 'failed'].includes(status);
+    if (!ok) return res.status(400).json({ error: 'phone, fileName and status required' });
+    io.to(workspaceId).emit('whatsapp_file_status', {
+      phone,
+      fileName,
+      senderName: typeof senderName === 'string' ? senderName.slice(0, 120) : phone,
+      status,
+    });
   } else if (event === 'disconnected') {
     io.to(workspaceId).emit('connection:status', { connected: false, workspaceId });
     console.log(`[Hub] Disconnected (${workspaceId.slice(0, 8)})`);

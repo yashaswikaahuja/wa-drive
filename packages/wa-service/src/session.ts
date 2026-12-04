@@ -134,6 +134,14 @@ export function createSessionManager({
     maxAgeMs: config.UPLOAD_OUTBOX_MAX_DAYS * 24 * 60 * 60_000,
     upload: (job, buffer) =>
       uploadToParent(job.workspaceId, buffer, job.fileName, job.phone, job.senderName, job.profilePicUrl),
+    // A queued file given up for good: the chat card showed "waiting", now it must say "failed".
+    onDrop: (job) =>
+      void notifyParent(job.workspaceId, 'file_status', {
+        phone: job.phone,
+        fileName: job.fileName,
+        senderName: job.senderName,
+        status: 'failed',
+      }),
   });
   outbox.start();
 
@@ -609,6 +617,24 @@ export function createSessionManager({
           console.warn(`[WA] sender JID has unknown format: ${maskJid(senderJid)} (rawJid=${maskJid(rawJid)})`);
         }
 
+        // Stable per WhatsApp message (time it was sent + message id). A retry from the outbox
+        // sends the same name, and the hub skips a name it already stored for this customer.
+        const ext = getExtFromMsg(msg);
+        const sentMs = messageTimeMs(msg);
+        const msgId = String(msg.key.id || sentMs).replace(/[^A-Za-z0-9]/g, '');
+        const fileName = `${phone}_${sentMs}_${msgId.slice(-8)}.${ext}`;
+        // Tell the Hub now, before the lookups and the download below (seconds; about 50 s when
+        // the resolver hangs), so the chat shows a "receiving" card at once. The upload's
+        // new_whatsapp_file carries the same fileName and replaces the card. Not awaited.
+        const fileStatus = (status: 'downloading' | 'waiting' | 'failed') =>
+          void notifyParent(workspaceId, 'file_status', {
+            phone,
+            fileName,
+            senderName: msg.pushName || phone,
+            status,
+          });
+        fileStatus('downloading');
+
         // 1) Cafe WA address book (Baileys + DB) — ONLY source for contact-list names.
         const local = await lookupLocalContact(session, { phone, senderJid, workspaceId });
         if (local?.name) contactListName = local.name;
@@ -655,17 +681,11 @@ export function createSessionManager({
           if (!buffer) {
             console.warn(
               `[WA:${workspaceId.slice(0, 8)}] Media download failed after ${download.attempts} attempts` +
-                ` (.${getExtFromMsg(msg)} from ${maskPhone(phone)}): ${download.error} — message skipped`,
+                ` (.${ext} from ${maskPhone(phone)}): ${download.error} — message skipped`,
             );
+            fileStatus('failed');
             continue;
           }
-
-          const ext = getExtFromMsg(msg);
-          // Stable per WhatsApp message (time it was sent + message id). A retry from the outbox
-          // sends the same name, and the hub skips a name it already stored for this customer.
-          const sentMs = messageTimeMs(msg);
-          const msgId = String(msg.key.id || sentMs).replace(/[^A-Za-z0-9]/g, '');
-          const fileName = `${phone}_${sentMs}_${msgId.slice(-8)}.${ext}`;
 
           const result = await outbox.deliver(
             {
@@ -683,11 +703,17 @@ export function createSessionManager({
             session.lastUploadAt = new Date().toISOString();
             session.failedMediaDownloads = 0;
             console.log(`[WA:${workspaceId.slice(0, 8)}] Uploaded .${ext} from ${maskPhone(phone)}`);
+          } else if (result === 'queued') {
+            // The Hub did not take it yet (restarting, Drive not linked); the outbox retries.
+            fileStatus('waiting');
+          } else {
+            fileStatus('failed');
           }
         } catch (e) {
           const message = e instanceof Error ? e.message : String(e);
           console.error(`[WA:${workspaceId.slice(0, 8)}] Media error:`, message);
           hardTracker.note(message);
+          fileStatus('failed');
         }
       }
     });

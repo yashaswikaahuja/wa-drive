@@ -52,6 +52,8 @@ export interface OutboxOptions {
   maxBytes?: number;
   now?: () => number;
   log?: Pick<Console, 'log' | 'warn' | 'error'>;
+  /** Called when a queued file is given up for good (age, queue full, hub refused, file lost). */
+  onDrop?: (job: OutboxJob) => void;
 }
 
 const safeId = (id: string) => String(id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80) || `job${Date.now()}`;
@@ -65,7 +67,11 @@ export function createOutbox(opts: OutboxOptions) {
     maxBytes = 1024 * 1024 * 1024,
     now = Date.now,
     log = console,
+    onDrop,
   } = opts;
+  const dropped = (job: OutboxJob) => {
+    try { onDrop?.(job); } catch { /* reporting only */ }
+  };
   let draining: Promise<void> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -104,6 +110,7 @@ export function createOutbox(opts: OutboxOptions) {
     for (let i = 0; total + incoming > maxBytes && i < jobs.length; i++) {
       log.error(`${tag(jobs[i])} outbox full: dropping the oldest queued file`);
       await remove(jobs[i].id);
+      dropped(jobs[i]);
       total -= sizes[i];
     }
     return true;
@@ -149,11 +156,12 @@ export function createOutbox(opts: OutboxOptions) {
       if (now() - job.receivedAt > maxAgeMs) {
         log.error(`${tag(job)} not accepted by the hub for ${Math.round(maxAgeMs / 86_400_000)} days; dropped`);
         await remove(job.id);
+        dropped(job);
         continue;
       }
       if (job.nextAt > now()) continue;
       let buffer: Buffer;
-      try { buffer = await readFile(binPath(job.id)); } catch { await remove(job.id); continue; }
+      try { buffer = await readFile(binPath(job.id)); } catch { await remove(job.id); dropped(job); continue; }
       try {
         await upload(job, buffer);
         await remove(job.id);
@@ -162,6 +170,7 @@ export function createOutbox(opts: OutboxOptions) {
         if (!isRetryable(e)) {
           log.error(`${tag(job)} hub refused the file (HTTP ${e?.status}); dropped`);
           await remove(job.id);
+          dropped(job);
           continue;
         }
         job.attempts += 1;

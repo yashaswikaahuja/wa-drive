@@ -74,6 +74,15 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   after 3 attempts (.jpg from ***2901): ... (HTTP 410)`, URLs removed, digit runs masked). The
   message is still skipped then: Baileys has already acked it, and the outbox only covers the
   upload to the hub.
+- **File status** (`session.ts`, `fileStatus`): once the sender's phone is known, before the
+  contact lookups and the download, the worker sends `notifyParent(..., 'file_status',
+  { phone, fileName, senderName, status: 'downloading' })`, so the Hub chat shows a "Receiving…"
+  card at once. After that it sends `waiting` when the outbox queued the upload, or `failed` when
+  the download failed, the outbox dropped the file or the upload threw. The outbox's `onDrop`
+  option reports a queued file it later gives up on (age, queue full, Hub refused it, spool file
+  lost), and `session.ts` sends `failed` for it. Not awaited. `fileName` is
+  the upload's name. Contract:
+  [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).
 - **Ignored chats** (`isIgnoredChat` in `src/media.ts`): messages from WhatsApp channels
   (`@newsletter`) and status updates (`@broadcast`) are dropped before anything else. They are not
   customers, a linked device cannot download their media ("Cannot derive from empty media key"),
