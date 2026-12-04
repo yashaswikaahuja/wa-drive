@@ -40,6 +40,9 @@ The frontend keys cards by `fileName` and removes a card when one of these happe
 - the inbox list (`GET /api/drive/files/ws`) contains that `fileName`;
 - 15 minutes have passed.
 
+A `whatsapp_file_status` for a `fileName` the page has already seen stored is ignored. The status
+event and `new_whatsapp_file` are both sent without waiting, so they can arrive in either order.
+
 A card still `downloading` after 4 minutes turns into `failed` (the upload gives up after about
 2.5 minutes). A first file from a new customer shows its chat in the list before the file is
 stored.

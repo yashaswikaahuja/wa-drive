@@ -678,6 +678,9 @@ export default function WhatsApp() {
   const QR_TIMEOUT_MS = 120_000; // 2 minutes
   const [chats, setChats] = useState<Map<string, Chat>>(new Map());
   const [incoming, setIncoming] = useState<Map<string, IncomingFile>>(new Map());
+  // Files already stored. A file_status event can arrive after new_whatsapp_file (both are
+  // fire-and-forget), so a late "downloading" must not bring the card back.
+  const storedNamesRef = useRef<Set<string>>(new Set());
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [viewerFile, setViewerFile] = useState<Message | null>(null);
   const [viewerResolved, setViewerResolved] = useState<MediaViewerFile | null>(null);
@@ -831,6 +834,7 @@ export default function WhatsApp() {
         mimeType: file.mimeType || file.mimetype, driveFileId: file.driveFileId });
       // The stored file replaces its "receiving" card.
       if (file.fileName) {
+        storedNamesRef.current.add(file.fileName);
         setIncoming(prev => {
           if (!prev.has(file.fileName)) return prev;
           const m = new Map(prev); m.delete(file.fileName); return m;
@@ -847,6 +851,7 @@ export default function WhatsApp() {
     // The worker has the customer's file and is downloading it (or it failed / waits for Drive).
     socket.on('whatsapp_file_status', (s: any) => {
       if (!mounted || !s?.fileName || !s?.phone) return;
+      if (storedNamesRef.current.has(s.fileName)) return; // late event for a file already shown
       const status: IncomingFile['status'] =
         s.status === 'failed' ? 'failed' : s.status === 'waiting' ? 'waiting' : 'downloading';
       setIncoming(prev => {
@@ -887,9 +892,10 @@ export default function WhatsApp() {
     });
     setChats(map);
     // A file the inbox already lists needs no "receiving" card (missed or late socket event).
+    const stored = new Set(msgs.map(m => m.fileName).filter(Boolean) as string[]);
+    for (const n of stored) storedNamesRef.current.add(n);
     setIncoming(prev => {
       if (prev.size === 0) return prev;
-      const stored = new Set(msgs.map(m => m.fileName).filter(Boolean));
       let changed = false;
       const m = new Map(prev);
       for (const name of prev.keys()) if (stored.has(name)) { m.delete(name); changed = true; }
