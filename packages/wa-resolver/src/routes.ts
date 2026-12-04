@@ -2,6 +2,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import wwebjs from 'whatsapp-web.js';
 import type { ResolverConfig } from './config.js';
 import type { ResolverClient } from './client.js';
+import { isBrowserFailure } from './client.js';
 
 const { MessageMedia } = wwebjs as {
   MessageMedia: new (type: string, data: string, filename: string) => unknown;
@@ -30,7 +31,7 @@ export function registerRoutes(
   },
 ) {
   const { SECRET } = config;
-  const { getClient, isReady, getQr } = resolver;
+  const { getClient, isReady, getQr, noteResult } = resolver;
 
   function auth(req: Request, res: Response, next: NextFunction) {
     if (req.headers['x-service-secret'] !== SECRET) {
@@ -55,6 +56,9 @@ export function registerRoutes(
       let savedName: string | null = null;
       let pushname: string | null = null;
       let isMyContact = false;
+      // A browser-level failure in the enrichment calls still counts toward a restart, even when
+      // the LID lookup itself answered (the response then carries partial data).
+      let browserErr: unknown;
       try {
         const contact = await client.getContactById(phone ? `${phone}@c.us` : lidJid);
         isMyContact = !!contact?.isMyContact;
@@ -63,13 +67,14 @@ export function registerRoutes(
         pushname = contact?.pushname || null;
         try {
           dpUrl = (await contact.getProfilePicUrl()) || null;
-        } catch {
-          /* privacy */
+        } catch (e) {
+          if (isBrowserFailure(e)) browserErr = e; // otherwise privacy: no picture
         }
-      } catch {
-        /* ignore enrichment failures */
+      } catch (e) {
+        if (isBrowserFailure(e)) browserErr = e; // otherwise ignore enrichment failures
       }
 
+      noteResult(browserErr);
       res.json({
         lid,
         phone,
@@ -83,6 +88,7 @@ export function registerRoutes(
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error('[Resolver] Error:', msg);
+      noteResult(e);
       res.status(500).json({ error: msg });
     }
   });
@@ -103,9 +109,11 @@ export function registerRoutes(
           phone: r?.pn?.replace('@c.us', '').replace('@s.whatsapp.net', '') || null,
         };
       });
+      noteResult();
       res.json({ resolved });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      noteResult(e);
       res.status(500).json({ error: msg });
     }
   });
@@ -119,8 +127,10 @@ export function registerRoutes(
       const contact = await (getClient() as ResolverApi).getContactById(`${phone}@c.us`);
       const dpUrl = await contact.getProfilePicUrl();
       const name = contact?.name || contact?.pushname || null;
+      noteResult();
       res.json({ phone, name, dpUrl: dpUrl || null });
-    } catch {
+    } catch (e) {
+      noteResult(e);
       res.json({ phone, name: null, dpUrl: null });
     }
   });
@@ -137,11 +147,13 @@ export function registerRoutes(
       const savedName = contact?.name || null;
       const pushname = contact?.pushname || null;
       let dpUrl: string | null = null;
+      let browserErr: unknown;
       try {
         dpUrl = (await contact.getProfilePicUrl()) || null;
-      } catch {
-        /* privacy / not available */
+      } catch (e) {
+        if (isBrowserFailure(e)) browserErr = e; // otherwise privacy / not available
       }
+      noteResult(browserErr);
       res.json({
         phone,
         name: savedName,
@@ -150,7 +162,8 @@ export function registerRoutes(
         dpUrl,
         isMyContact,
       });
-    } catch {
+    } catch (e) {
+      noteResult(e);
       res.json({ phone, name: null, savedName: null, pushname: null, dpUrl: null, isMyContact: false });
     }
   });
@@ -178,10 +191,12 @@ export function registerRoutes(
       } else {
         await client.sendMessage(numberId._serialized, message);
       }
+      noteResult();
       res.json({ ok: true });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error('[Resolver] send error:', msg);
+      noteResult(e);
       res.status(500).json({ error: msg });
     }
   });

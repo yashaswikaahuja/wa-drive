@@ -145,6 +145,19 @@ here: `cybercontrol-wa` is the sidecar inside the whatsapp-service container, wh
    backs up the old file as `docker-compose.yml.bak-<UTC time>`, keeps queued WhatsApp uploads, and
    also recreates `tailscale-wa`/`tailscale-db` when their `network_mode: service:` owner is
    recreated. Other containers pick up the change the next time they are recreated.
+8. **Memory.** The box has 1.9 GB RAM. On Dec 1, 2 and 3 2026 the kernel OOM killer took a `node`
+   process or the resolver's Chromium. After the Dec 3 kill the resolver stayed "connected" but
+   failed every lookup for about 8 hours. A 2 GB swap file was added on 2026-12-03 (host change,
+   not in compose):
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-cc-swap.conf && sudo sysctl -p /etc/sysctl.d/99-cc-swap.conf
+   ```
+   `swappiness=10` keeps the working set in RAM and uses swap only under pressure. Check it with
+   `free -m` and `swapon --show`. To remove it: `sudo swapoff /swapfile`, delete the fstab line
+   and `/etc/sysctl.d/99-cc-swap.conf`, then `sudo rm /swapfile`. A rebuilt box needs these
+   commands again. Kernel OOM kills: `sudo journalctl -k | grep -i 'killed process'`.
 
 Workflow helpers:
 

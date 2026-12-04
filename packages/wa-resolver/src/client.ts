@@ -12,7 +12,8 @@ type WwebClient = {
   on: (event: string, handler: (...args: unknown[]) => void) => void;
   initialize: () => Promise<void>;
   destroy: () => Promise<void>;
-  pupBrowser?: { close?: () => Promise<void> } | null;
+  pupBrowser?: { close?: () => Promise<void>; on?: (event: string, fn: () => void) => void } | null;
+  pupPage?: { on?: (event: string, fn: (err?: unknown) => void) => void } | null;
 };
 
 const { Client, LocalAuth } = wwebjs as {
@@ -25,10 +26,28 @@ export interface ResolverClient {
   getClient: () => unknown;
   isReady: () => boolean;
   getQr: () => string | null;
+  /** Report a lookup's outcome: no argument on success, the error on failure. */
+  noteResult: (err?: unknown) => void;
 }
 
 const INIT_BACKOFF_MS = [10_000, 20_000, 40_000, 60_000, 120_000];
 const LOCK_NAMES = new Set(['SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+
+// Chromium can die under the resolver while WhatsApp stays linked. On 2026-12-03 at 06:08 UTC the
+// kernel OOM killer took its renderer; wwebjs never emitted 'disconnected', `ready` stayed true,
+// /health said connected, and every lookup failed with "Runtime.callFunctionOn timed out" for
+// hours. The browser is now restarted when it exits, when the page crashes, or after
+// MAX_BROWSER_FAILURES lookups in a row fail with a browser-level error. LocalAuth keeps the
+// WhatsApp login, so no new QR scan is needed.
+const BROWSER_FAILURE =
+  /timed out|Target closed|Session closed|Protocol error|detached Frame|Execution context was destroyed|Connection closed|Page crashed/i;
+const MAX_BROWSER_FAILURES = 3;
+
+/** True for errors that mean the browser or page is broken, not that the lookup had no answer. */
+export function isBrowserFailure(err: unknown): boolean {
+  if (err === undefined || err === null) return false;
+  return BROWSER_FAILURE.test(err instanceof Error ? err.message : String(err));
+}
 
 /**
  * Chromium Singleton* entries are often dangling symlinks after a container
@@ -104,6 +123,38 @@ export function createResolverClient({
   let initAttempt = 0;
   let initTimer: ReturnType<typeof setTimeout> | null = null;
   let initializing = false;
+  let browserFailures = 0;
+
+  function restartBrowser(reason: string) {
+    if (initializing) return;
+    ready = false;
+    browserFailures = 0;
+    console.error(`[Resolver] ${reason}: restarting the browser`);
+    scheduleInit(2_000);
+  }
+
+  /** Restart when this instance's browser or page dies. Ignored once the instance is replaced. */
+  function watchBrowser(instance: WwebClient) {
+    instance.pupPage?.on?.('error', () => {
+      if (client === instance) restartBrowser('browser page crashed');
+    });
+    instance.pupBrowser?.on?.('disconnected', () => {
+      if (client === instance) restartBrowser('browser exited');
+    });
+  }
+
+  function noteResult(err?: unknown) {
+    if (err === undefined) {
+      browserFailures = 0;
+      return;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!isBrowserFailure(err)) return;
+    browserFailures += 1;
+    if (browserFailures >= MAX_BROWSER_FAILURES) {
+      restartBrowser(`${browserFailures} lookups failed in a row (${msg.slice(0, 80)})`);
+    }
+  }
 
   function puppeteerOptions() {
     const executablePath =
@@ -223,6 +274,8 @@ export function createResolverClient({
 
       await client.initialize();
       initAttempt = 0;
+      browserFailures = 0;
+      watchBrowser(client);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error('[Resolver] Init failed:', msg);
@@ -244,5 +297,6 @@ export function createResolverClient({
     getClient: () => client,
     isReady: () => ready,
     getQr: () => currentQr,
+    noteResult,
   };
 }
