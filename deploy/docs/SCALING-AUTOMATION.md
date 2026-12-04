@@ -69,7 +69,7 @@ The original targets are unchanged for one-off deploys / the current single VM:
 ```
    target=backend            → just cybercontrol-app
    target=extension-service  → just cybercontrol-app
-   target=whatsapp-service   → cybercontrol-wa
+   target=whatsapp-service   → AWS MVP box 44.219.62.198
    target=whatsapp-service-2 → cybercontrol-wa-2
    target=whatsapp-instance  → any one VM via -f wa_host=<name>
    target=backend-pool       → ALL of BACKEND_HOSTS  (rolling)   ← new
