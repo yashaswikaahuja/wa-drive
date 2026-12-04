@@ -121,6 +121,20 @@ node stayed dead for 20 hours.
   two checks in a row (at most once per 10 minutes) and logs `tailscale0 lost ...` to the journal.
 - Quick check: `ip -br addr show tailscale0` must list `100.x/32`, not only `fe80::`.
 
+### Sidecar nodes must not be ephemeral
+
+The sidecars log in with the OAuth client secret (`TS_CLIENT_SECRET`). Tailscale registers a node
+logged in that way as **ephemeral** unless the secret ends in `?ephemeral=false`, and deletes an
+ephemeral node soon after it goes offline. The sidecar keeps its saved state for the deleted node,
+and `TS_AUTH_ONCE=true` stops it from logging in again: its log shows `AuthURL is ...` or
+`PollNetMap: ... 404: node not found`, and the name stops resolving. On 2026-12-04 all three nodes
+were gone, and *Service connectivity (private DNS)* had failed for `cybercontrol-app` and
+`cybercontrol-db` since 2026-12-03.
+
+The compose file now appends `?ephemeral=false` to the secret for all three sidecars. A node that
+was already deleted needs new state: run *AWS MVP Tailscale (compose)* (it wipes the sidecars' state
+volumes and joins again). Check with `tailscale status` in a sidecar, or the Tailscale admin page.
+
 ### Resolver QR page
 
 The resolver has no Tailscale sidecar. `/opt/cybercontrol-docker/docker-compose.override.yml`
