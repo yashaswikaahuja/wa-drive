@@ -135,11 +135,13 @@ jobs:
           # fails because the volumes are in use, and the sidecars keep the state of deleted nodes
           # (2026-12-04: cybercontrol-db and -wa stayed on "404: node not found").
           docker compose rm -sf tailscale-app tailscale-db tailscale-wa
+          # One listing: a Docker error fails here (set -e) instead of looking like "no volume".
+          volumes="$(docker volume ls -q)"
           for v in cybercontrol-docker_tailscale-state \
                    cybercontrol-docker_tailscale-app-state \
                    cybercontrol-docker_tailscale-db-state \
                    cybercontrol-docker_tailscale-wa-state; do
-            docker volume inspect "$v" >/dev/null 2>&1 || continue
+            grep -qxF "$v" <<<"$volumes" || continue
             docker volume rm "$v"
           done
 
