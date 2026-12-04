@@ -52,6 +52,20 @@ export function runLocked(workspaceId: string, work: () => Promise<void>): Promi
   return run;
 }
 
+/**
+ * Resolve once every queued auth read and write has settled, including work queued while waiting.
+ * Shutdown calls this after closing the sockets and before ending the pool, so a creds or key write
+ * still in the queue is not lost.
+ */
+export async function drainAuthWrites(): Promise<void> {
+  for (;;) {
+    const pending = [...workspaceLocks.values()];
+    await Promise.all(pending);
+    const now = [...workspaceLocks.values()];
+    if (now.length === pending.length && now.every((p, i) => p === pending[i])) return;
+  }
+}
+
 export async function usePostgresAuthState(pool: Pool, workspaceId: string) {
   const credRow = await pool.query(
     'SELECT creds FROM wa_auth_creds WHERE workspace_id = $1',

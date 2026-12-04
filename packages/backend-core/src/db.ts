@@ -27,12 +27,17 @@ export function setPool(nextPool: pg.Pool) {
 
 /** Create the configured pool from the application composition root. */
 export function createPool() {
-  return new Pool({
+  const created = new Pool({
     connectionString: DATABASE_URL,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 30000,
     max: PG_POOL_MAX,
   });
+  // An idle client that loses its connection (Postgres restart, deploy) emits 'error' on the pool.
+  // Without a listener that is an uncaught exception, and the hub exits on those. The pool
+  // replaces the client on the next query.
+  created.on('error', (err) => console.error('[DB] idle client error:', err.message));
+  return created;
 }
 
 /** Establish the configured database connection when the application starts. */

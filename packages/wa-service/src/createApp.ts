@@ -5,6 +5,7 @@ import { createParentBridge } from './parent.js';
 import { createSessionManager } from './session.js';
 import { createHeartbeat } from './heartbeat.js';
 import { registerRoutes } from './routes.js';
+import { drainAuthWrites } from '@cybercontrol/wa-auth';
 
 export interface WaServiceApp {
   app: Express;
@@ -19,6 +20,8 @@ export interface WaServiceApp {
     config: WaServiceConfig;
     sessions: Map<string, unknown>;
   }>;
+  /** Stop the heartbeat, stop accepting HTTP, then wait for pending DB writes (auth keys). */
+  stop: () => Promise<void>;
 }
 
 /**
@@ -34,13 +37,26 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to
   // anyone who knew its workspace id. Nothing used it; the hub gets both over HTTP.
-  const { sessions, startSession, stopSession } = createSessionManager({
+  const { sessions, startSession, stopSession, closeAllSockets } = createSessionManager({
     config,
     parent,
   });
   const heartbeat = createHeartbeat({ config, sessions, parent, startSession });
 
   registerRoutes(app, { config, sessions, startSession, stopSession });
+
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+  // Order matters: no new auth writes once the sockets are closed, then the queued ones finish,
+  // then the pool ends. Sockets are closed, not logged out: the next start resumes from the saved
+  // auth state.
+  async function stop() {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    closeAllSockets();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await drainAuthWrites();
+    await config.pgPool?.end();
+  }
 
   function start() {
     return new Promise<{
@@ -60,7 +76,7 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
           console.log(
             `[WhatsApp Service] Instance: ${config.WA_INSTANCE_NAME} (heartbeat every ${config.HEARTBEAT_MS}ms)`,
           );
-          heartbeat.startHeartbeatLoop();
+          heartbeatTimer = heartbeat.startHeartbeatLoop();
           heartbeat.resumeAssignedSessions();
         }
         resolve({ app, server, config, sessions });
@@ -68,5 +84,5 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
     });
   }
 
-  return { app, server, config, sessions, startSession, stopSession, start };
+  return { app, server, config, sessions, startSession, stopSession, start, stop };
 }

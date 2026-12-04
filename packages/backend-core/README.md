@@ -17,6 +17,10 @@
 Shared plumbing for every `backend-*` package: env config (`config.ts`), the Postgres pool and
 activity log (`db.ts`), auth helpers (`auth.ts`), and the SQL migration runner (`migrations.ts`).
 
+`createPool()` attaches an `'error'` listener that logs `[DB] idle client error`. An idle client
+dropped by a Postgres restart emits that event. Without a listener it is an uncaught exception,
+and the hub exits on those. A pool you create yourself needs the same listener.
+
 Migration runner (`runMigrations(client, { dir, log })`, called by `apps/backend/src/migrate.ts`):
 - It needs one connection, not the pool, because it holds `pg_advisory_lock` for the whole run.
 - Files in `<dir>/baseline.txt` are never executed. Every other `*.sql` must be

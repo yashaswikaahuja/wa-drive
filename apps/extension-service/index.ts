@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import { createRequire } from 'module';
-import { attachWebSocket, send as wsSend } from './src/ws/server.js';
+import { attachWebSocket, send as wsSend, shutdown as wsShutdown } from './src/ws/server.js';
 import { createHandlers } from './src/ws/handlers.js';
 
 // Architecture doctrine runtime check (see /ARCHITECTURE.md §5).
@@ -107,10 +107,6 @@ app.use((err, _req, res, _next) => {
   res.status(500).json({ error: err.message });
 });
 
-// Crash safety
-process.on('uncaughtException', (err) => console.error('[FATAL] Uncaught:', err.message));
-process.on('unhandledRejection', (err: any) => console.error('[FATAL] Unhandled:', err?.message || err));
-
 // ── HTTP + WebSocket server ──────────────────────────────────────────────
 const server = http.createServer(app);
 const wsHandlers = createHandlers();
@@ -123,6 +119,32 @@ const wsServer = attachWebSocket(server, {
 // Inject WSS send into packages that must not import this app.
 setRuntimeWsSend(wsSend);
 setTeachWsSend(wsSend);
+
+// ── Process lifecycle ────────────────────────────────────────────────────
+// uncaughtException: state after a synchronous throw nobody caught is unknown. Log the stack and
+// exit 1; Docker (restart: unless-stopped) starts a clean process. These used to be ignored.
+// unhandledRejection: log the stack and keep serving; exiting would drop every extension.
+// SIGTERM (docker stop, deploys): tell extensions (server_shutdown), finish requests in flight,
+// close the pool, exit. Node as PID 1 ignores SIGTERM without a handler (10 s, then SIGKILL).
+let shuttingDown = false;
+function shutdown(reason: string, exitCode: number) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[extension-service] ${reason}: shutting down`);
+  setTimeout(() => process.exit(exitCode), 8000).unref();
+  wsShutdown();
+  server.close(() => { pool.end().catch(() => {}).finally(() => process.exit(exitCode)); });
+}
+const describeError = (e: unknown) => (e instanceof Error ? e.stack || e.message : String(e));
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught exception, restarting:', describeError(err));
+  shutdown('uncaughtException', 1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[FATAL] Unhandled rejection (still running):', describeError(reason));
+});
+process.on('SIGTERM', () => shutdown('SIGTERM', 0));
+process.on('SIGINT', () => shutdown('SIGINT', 0));
 
 export { server, wsServer };
 

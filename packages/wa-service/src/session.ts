@@ -123,6 +123,8 @@ export function createSessionManager({
   parent,
 }: any) {
   const sessions = new Map();
+  // Set by closeAllSockets() on shutdown; startSession() then creates no new sockets.
+  let shuttingDown = false;
   const { AUTH_DIR, pgPool } = config;
   const { uploadToParent, notifyParent, resolveLid, fetchContactName } = parent;
   // Files the hub did not take yet (hub down, 5xx, Drive not linked) wait here and are retried.
@@ -256,6 +258,7 @@ export function createSessionManager({
   }
 
   async function startSession(workspaceId: any) {
+    if (shuttingDown) return;
     const existing = sessions.get(workspaceId);
     if (isSocketLive(existing)) {
       console.log(`[WA:${workspaceId.slice(0, 8)}] Session already active`);
@@ -380,6 +383,10 @@ export function createSessionManager({
         /* ignore */
       }
     }
+
+    // Shutdown began while this start was awaiting the auth state or version: do not create a
+    // socket that closeAllSockets() has already missed.
+    if (shuttingDown) return;
 
     const sock = makeWASocket({
       version,
@@ -711,5 +718,29 @@ export function createSessionManager({
     sessions.delete(workspaceId);
   }
 
-  return { sessions, startSession, stopSession };
+  /**
+   * Shutdown: close every socket without logging it out, so the next process resumes from the
+   * saved auth state. `replacing` makes the close handler skip reconnects and hub notifications.
+   * After this, startSession() refuses to create sockets, including starts already awaiting.
+   */
+  function closeAllSockets() {
+    shuttingDown = true;
+    for (const session of sessions.values() as Iterable<any>) {
+      if (session.reconnectTimer) {
+        clearTimeout(session.reconnectTimer);
+        session.reconnectTimer = null;
+      }
+      if (!session.socket) continue;
+      session.replacing = true;
+      session.stopping = true;
+      try {
+        session.socket.end(undefined);
+      } catch {
+        /* already closed */
+      }
+      session.socket = null;
+    }
+  }
+
+  return { sessions, startSession, stopSession, closeAllSockets };
 }
