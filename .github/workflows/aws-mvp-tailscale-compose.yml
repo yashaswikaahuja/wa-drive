@@ -130,11 +130,20 @@ jobs:
           fi
 
           docker compose pull || true
-          docker compose rm -sf tailscale tailscale-app tailscale-db tailscale-wa 2>/dev/null || true
-          docker volume rm cybercontrol-docker_tailscale-state \
-            cybercontrol-docker_tailscale-app-state \
-            cybercontrol-docker_tailscale-db-state \
-            cybercontrol-docker_tailscale-wa-state 2>/dev/null || true
+          # Only services that exist: one unknown name ("tailscale", the old single sidecar) makes
+          # compose reject the whole command, the containers keep running, the volume removal below
+          # fails because the volumes are in use, and the sidecars keep the state of deleted nodes
+          # (2026-12-04: cybercontrol-db and -wa stayed on "404: node not found").
+          docker compose rm -sf tailscale-app tailscale-db tailscale-wa
+          # One listing: a Docker error fails here (set -e) instead of looking like "no volume".
+          volumes="$(docker volume ls -q)"
+          for v in cybercontrol-docker_tailscale-state \
+                   cybercontrol-docker_tailscale-app-state \
+                   cybercontrol-docker_tailscale-db-state \
+                   cybercontrol-docker_tailscale-wa-state; do
+            grep -qxF "$v" <<<"$volumes" || continue
+            docker volume rm "$v"
+          done
 
           docker compose up -d postgres
           sleep 3
