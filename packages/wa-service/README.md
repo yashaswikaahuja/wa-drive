@@ -80,7 +80,9 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   card at once. After that it sends `waiting` when the outbox queued the upload, or `failed` when
   the download failed, the outbox dropped the file or the upload threw. The outbox's `onDrop`
   option reports a queued file it later gives up on (age, queue full, Hub refused it, spool file
-  lost), and `session.ts` sends `failed` for it. Not awaited. `fileName` is
+  lost), and `session.ts` sends `failed` for it. The `downloading` event also carries WhatsApp's
+  own small preview as `thumb` (`getThumbFromMsg` in `media.ts`: `jpegThumbnail`, JPEG only,
+  24 KB at most). Not awaited. `fileName` is
   the upload's name. Contract:
   [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).
 - **Ignored chats** (`isIgnoredChat` in `src/media.ts`): messages from WhatsApp channels

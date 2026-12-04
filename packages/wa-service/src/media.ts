@@ -97,3 +97,24 @@ export function getExtFromMsg(msg: any) {
   }
   return 'bin';
 }
+
+/** Largest WhatsApp preview passed on (bytes). They are usually 1 to 10 KB. */
+export const MAX_THUMB_BYTES = 24 * 1024;
+
+/**
+ * The small JPEG preview WhatsApp sends inside the message (`jpegThumbnail`, page 1 for a
+ * PDF), as base64, so the Hub can show a blurred card before the file is downloaded.
+ * Null when there is none or it is larger than MAX_THUMB_BYTES.
+ */
+export function getThumbFromMsg(msg: any): string | null {
+  const m = unwrapMessage(msg?.message);
+  const raw = (m.imageMessage || m.documentMessage || m.videoMessage)?.jpegThumbnail;
+  if (!raw) return null;
+  let buf: Buffer;
+  if (typeof raw === 'string') buf = Buffer.from(raw, 'base64');
+  else if (raw instanceof Uint8Array) buf = Buffer.from(raw);
+  else return null;
+  // JPEG magic bytes; anything else is not shown.
+  if (buf.length < 4 || buf.length > MAX_THUMB_BYTES || buf[0] !== 0xff || buf[1] !== 0xd8) return null;
+  return buf.toString('base64');
+}

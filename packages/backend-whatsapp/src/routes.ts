@@ -298,17 +298,20 @@ router.post('/event', async (req, res) => {
   } else if (event === 'file_status') {
     // "A customer's file is on its way" (or failed / waiting) for the chat's placeholder card.
     // Relayed to this cafe's room only; not stored and not logged (fileName starts with the phone).
-    const { fileName, senderName, status } = req.body;
+    const { fileName, senderName, status, thumb } = req.body;
     const ok =
       typeof phone === 'string' && phone.length > 0 && phone.length <= 40 &&
       typeof fileName === 'string' && fileName.length > 0 && fileName.length <= 200 &&
       ['downloading', 'waiting', 'failed'].includes(status);
     if (!ok) return res.status(400).json({ error: 'phone, fileName and status required' });
+    // WhatsApp's small JPEG preview (base64, at most 24 KB of image). Anything else is dropped.
+    const thumbOk = typeof thumb === 'string' && thumb.length <= 33_000 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(thumb);
     io.to(workspaceId).emit('whatsapp_file_status', {
       phone,
       fileName,
       senderName: typeof senderName === 'string' ? senderName.slice(0, 120) : phone,
       status,
+      ...(thumbOk ? { thumb } : {}),
     });
   } else if (event === 'disconnected') {
     io.to(workspaceId).emit('connection:status', { connected: false, workspaceId });
