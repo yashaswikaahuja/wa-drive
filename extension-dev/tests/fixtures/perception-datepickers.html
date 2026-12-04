@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <title>Perception Test — Date Picker Families</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-  <link rel="stylesheet" href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
+  <link rel="stylesheet" href="../browser/node_modules/flatpickr/dist/flatpickr.min.css">
+  <link rel="stylesheet" href="../browser/node_modules/jquery-ui/dist/themes/base/jquery-ui.css">
   <style>
     body { font-family: sans-serif; padding: 20px; }
     .field { margin: 20px 0; }
@@ -79,9 +79,9 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-  <script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
+  <script src="../browser/node_modules/flatpickr/dist/flatpickr.min.js"></script>
+  <script src="../browser/node_modules/jquery/dist/jquery.min.js"></script>
+  <script src="../browser/node_modules/jquery-ui/dist/jquery-ui.min.js"></script>
   <script>
     flatpickr('#fp-dob', { dateFormat: 'd/m/Y', allowInput: true });
     $(function() { $('#jq-dob').datepicker({ dateFormat: 'dd/mm/yy' }); });

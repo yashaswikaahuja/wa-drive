@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Real Select Widgets — Select2, Choices.js, jQuery UI</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/choices.js/public/assets/styles/choices.min.css">
+<link rel="stylesheet" href="../browser/node_modules/select2/dist/css/select2.min.css">
+<link rel="stylesheet" href="../browser/node_modules/choices.js/public/assets/styles/choices.min.css">
 <style>
   body { font-family: sans-serif; max-width: 700px; margin: 20px auto; padding: 20px; }
   .field { margin: 20px 0; }
@@ -20,7 +20,7 @@
 <body>
 
 <h1>Real Select Widget Fixture</h1>
-<p>These use <strong>real libraries</strong> loaded from CDN — not div-based simulations.</p>
+<p>These use <strong>real libraries</strong> loaded from npm (extension-dev/tests/browser/node_modules) — not div-based simulations.</p>
 
 <!-- ═══ SECTION 1: Select2 ═════════════════════════════════════════ -->
 <h2>Select2 (jQuery plugin)</h2>
@@ -120,9 +120,9 @@
 </div>
 
 <!-- ═══ Scripts ═════════════════════════════════════════════════════ -->
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/choices.js/public/assets/scripts/choices.min.js"></script>
+<script src="../browser/node_modules/jquery/dist/jquery.min.js"></script>
+<script src="../browser/node_modules/select2/dist/js/select2.min.js"></script>
+<script src="../browser/node_modules/choices.js/public/assets/scripts/choices.min.js"></script>
 
 <script>
 // ── Select2 initialization ───────────────────────────────────────────

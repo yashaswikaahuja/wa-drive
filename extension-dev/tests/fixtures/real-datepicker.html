@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Real Datepicker — flatpickr + jQuery UI</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<link rel="stylesheet" href="https://code.jquery.com/ui/1.13.2/themes/base/jquery-ui.css">
+<link rel="stylesheet" href="../browser/node_modules/flatpickr/dist/flatpickr.min.css">
+<link rel="stylesheet" href="../browser/node_modules/jquery-ui/dist/themes/base/jquery-ui.css">
 <style>
   body { font-family: sans-serif; max-width: 700px; margin: 20px auto; padding: 20px; }
   .field { margin: 20px 0; }
@@ -18,7 +18,7 @@
 <body>
 
 <h1>Real Datepicker Fixture</h1>
-<p>These use <strong>real libraries</strong> loaded from CDN — not simulations.</p>
+<p>These use <strong>real libraries</strong> loaded from npm (extension-dev/tests/browser/node_modules) — not simulations.</p>
 
 <!-- ═══ SECTION 1: flatpickr ═══════════════════════════════════════ -->
 <h2>flatpickr (Calendar Overlay)</h2>
@@ -77,9 +77,9 @@
 </div>
 
 <!-- ═══ Scripts ═════════════════════════════════════════════════════ -->
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://code.jquery.com/ui/1.13.2/jquery-ui.min.js"></script>
+<script src="../browser/node_modules/flatpickr/dist/flatpickr.min.js"></script>
+<script src="../browser/node_modules/jquery/dist/jquery.min.js"></script>
+<script src="../browser/node_modules/jquery-ui/dist/jquery-ui.min.js"></script>
 
 <script>
 // ── flatpickr instances ──────────────────────────────────────────────

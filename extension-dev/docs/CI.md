@@ -49,6 +49,12 @@ All three jobs run **in parallel**.
 | Browser Capabilities | `browser/run.ts` | 1 | 107 |
 | Real Widget Tests | `browser/run-real-widgets.ts` | 1 | 49 |
 
+Fixtures that use real widget libraries (jQuery, jQuery UI, flatpickr, Select2, Choices.js,
+bootstrap-datepicker) load them from `extension-dev/tests/browser/node_modules`, pinned in that
+folder's `package.json` (`npm ci` there). Do not link a CDN from a fixture: `page.goto` waits for
+the page's `load` event, and a slow CDN request made the job time out on the self-hosted runners
+(`page.goto: Timeout 30000ms exceeded` on `real-portal-datepickers.html`, 2026-12-03/04).
+
 ### Browser Capability Coverage
 
 The browser tests exercise these input types against fixture HTML pages:

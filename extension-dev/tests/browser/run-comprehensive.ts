@@ -403,7 +403,7 @@ async function run() {
 
   const DATEPICKER_FIXTURE = resolve(FIXTURES, 'real-portal-datepickers.html');
   await page.goto(`file://${DATEPICKER_FIXTURE}`);
-  await page.waitForTimeout(1500); // let CDN libraries load
+  await page.waitForTimeout(1500); // let the libraries (../browser/node_modules) initialise
 
   // 1. ServicePlus split dropdowns (DD/MM/YYYY)
   await page.selectOption('#sp-day', '15');
