@@ -2,7 +2,8 @@
  * Phase 1.4 — Real Framework Browser Tests
  *
  * Tests CyberControl extension scripts against REAL framework widgets
- * loaded from CDN — not hand-rolled simulations.
+ * loaded from npm packages in extension-dev/tests/browser/node_modules (no network; the CDN
+ * versions made page.goto wait for "load" and time out) — not hand-rolled simulations.
  *
  * What this proves:
  * - Extension can extract fields from Select2/Choices.js enhanced selects
@@ -56,14 +57,13 @@ async function testRealDatepicker(browser) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
 
-  // These fixtures need network access for CDN resources
+  // Libraries come from ../browser/node_modules (npm ci in extension-dev/tests/browser).
   await page.goto(`file://${FIXTURES}/real-datepicker.html`.replace(/\\/g, '/'));
 
-  // Wait for libraries to load (they're from CDN so may take a moment)
   try {
     await page.waitForFunction(() => typeof flatpickr !== 'undefined' && typeof jQuery !== 'undefined' && typeof jQuery.ui !== 'undefined', { timeout: 15000 });
   } catch (e) {
-    console.log('  ⚠ CDN libraries failed to load (network required). Skipping suite.');
+    ok('datepicker libraries load from node_modules', false, 'run npm ci in extension-dev/tests/browser');
     await ctx.close();
     return;
   }
@@ -195,7 +195,7 @@ async function testRealSelectWidgets(browser) {
   try {
     await page.waitForFunction(() => typeof jQuery !== 'undefined' && jQuery.fn.select2 && typeof Choices !== 'undefined', { timeout: 15000 });
   } catch (e) {
-    console.log('  ⚠ CDN libraries failed to load (network required). Skipping suite.');
+    ok('select libraries load from node_modules', false, 'run npm ci in extension-dev/tests/browser');
     await ctx.close();
     return;
   }
@@ -538,8 +538,7 @@ console.log('Fixtures:', FIXTURES);
 if (executablePath) console.log('Chrome:', executablePath);
 else console.log('Chrome: using Playwright bundled Chromium');
 console.log('');
-console.log('NOTE: CDN fixtures require network access.');
-console.log('      Tests that need CDN will be skipped if offline.');
+console.log('NOTE: widget libraries load from extension-dev/tests/browser/node_modules (npm ci).');
 
 let browser;
 try {
