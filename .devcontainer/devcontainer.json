@@ -6,7 +6,10 @@
     "ghcr.io/devcontainers/features/common-utils:2": {
       "installZsh": false,
       "upgradePackages": false
-    }
+    },
+    // Docker for the self-hosted Actions runner in a Codespace (image builds, service
+    // containers). See deploy/docs/SELF-HOSTED-RUNNER.md.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
   "postCreateCommand": "corepack enable && corepack prepare pnpm@10.12.1 --activate && pnpm install --frozen-lockfile",
   "customizations": {

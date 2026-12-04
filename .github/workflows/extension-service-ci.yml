@@ -32,7 +32,7 @@ on:
 
 jobs:
   privacy-and-service:
-    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CC_DOCKER_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}
     services:
       postgres:
         image: pgvector/pgvector:pg15
