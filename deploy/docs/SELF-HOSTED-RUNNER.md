@@ -39,6 +39,20 @@ Playwright browser tests), `turborepo-safety.yml` (layout-guards, turbo-build, t
 Everything else stays on `CC_RUNNER` (the owner PC): jobs with service containers or Docker
 builds, and every job that holds production secrets (`AWS_MVP_SSH_KEY`, GHCR, deploy keys).
 
+### Docker jobs: `CC_DOCKER_RUNNER`
+
+Jobs that need Docker but no repository secrets (only the job's own `GITHUB_TOKEN`, which can
+push to GHCR and expires with the job) use
+`runs-on: ${{ vars.CC_DOCKER_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}`:
+`docker-publish.yml`, `docker-publish-extension.yml`, `docker-publish-frontend.yml`,
+`docker-publish-whatsapp.yml` (image builds) and `extension-service-ci.yml` (pgvector service
+container).
+
+```sh
+gh variable set CC_DOCKER_RUNNER --body cc-code   # once the Codespace has Docker
+gh variable delete CC_DOCKER_RUNNER               # back to CC_RUNNER
+```
+
 ```sh
 gh variable set CC_CI_RUNNER --body cc-code   # CI checks on the Codespace
 gh variable delete CC_CI_RUNNER               # CI checks back on CC_RUNNER
@@ -72,7 +86,16 @@ attached if the repository is made public: anyone opening a pull request could r
 | Name / labels | `code` / `self-hosted, Linux, X64, cc-code` (`cc-code` added with `gh api -X POST repos/yashaswikaahuja/wa-drive/actions/runners/<id>/labels`) |
 | Where | a GitHub Codespace (Debian 12, 4 CPUs, 16 GB), user `node`, `/workspaces/actions-runner` |
 | Has | git, node, pnpm, jq, gpg, ssh, unzip, libicu, passwordless `sudo` (so Playwright `--with-deps` works) |
-| Missing | Docker (no service containers, no image builds), the AWS CLI, libnss3 until Playwright installs it |
+| Docker | from the `docker-in-docker` feature in `.devcontainer/devcontainer.json`, after a full rebuild of the Codespace (see below) |
+| Missing | the AWS CLI, libnss3 until Playwright installs it |
+
+**Adding Docker to an existing Codespace.** In the Codespace: Command Palette → *Codespaces: Full
+Rebuild Container*. `/workspaces` is kept, so `/workspaces/actions-runner` survives, but the
+runner process stops. Start it again from a terminal, then check:
+```sh
+cd /workspaces/actions-runner && nohup ./run.sh > runner.log 2>&1 &
+docker run --rm hello-world
+```
 
 - A Codespace stops after its idle timeout (30 minutes by default, set in GitHub → Settings →
   Codespaces, up to 240). A running runner does not count as activity. While it is stopped,
