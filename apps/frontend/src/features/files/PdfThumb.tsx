@@ -80,6 +80,7 @@ export default function PdfThumb({
   driveThumbUrl,
   className = '',
   variant = 'dark',
+  onReady,
 }: {
   fileId: string;
   /** Optional extra URL while pdf.js loads — Google Drive thumbnail hosts 403 in-app. */
@@ -87,6 +88,8 @@ export default function PdfThumb({
   className?: string;
   /** Paper tiles (Documents) vs dark wells (File Manager). */
   variant?: 'paper' | 'dark';
+  /** Called once page 1 has painted, or the tile gave up and shows the PDF icon. */
+  onReady?: () => void;
 }) {
   const hubUrl = hubThumbUrl(fileId);
   const [src, setSrc] = useState<string | null>(() => thumbCache.get(fileId) || null);
@@ -96,6 +99,12 @@ export default function PdfThumb({
   const [driveBroken, setDriveBroken] = useState(false);
   const [visible, setVisible] = useState(false);
   const wellRef = useRef<HTMLDivElement>(null);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+
+  useEffect(() => {
+    if (src || hubReady || failed) onReadyRef.current?.();
+  }, [src, hubReady, failed]);
 
   useEffect(() => {
     if (thumbCache.has(fileId)) {

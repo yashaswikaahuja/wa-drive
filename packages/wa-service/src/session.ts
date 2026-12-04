@@ -9,7 +9,7 @@ import {
 import { Boom } from '@hapi/boom';
 import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
-import { downloadMedia, getExtFromMsg, isIgnoredChat } from './media.js';
+import { downloadMedia, getExtFromMsg, getThumbFromMsg, isIgnoredChat } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
 import { maskJid, maskPhone } from './log-safe.js';
 import { createOutbox } from './outbox.js';
@@ -626,12 +626,15 @@ export function createSessionManager({
         // Tell the Hub now, before the lookups and the download below (seconds; about 50 s when
         // the resolver hangs), so the chat shows a "receiving" card at once. The upload's
         // new_whatsapp_file carries the same fileName and replaces the card. Not awaited.
+        // The first event also carries WhatsApp's own small preview (blurred on the card).
+        const thumb = getThumbFromMsg(msg);
         const fileStatus = (status: 'downloading' | 'waiting' | 'failed') =>
           void notifyParent(workspaceId, 'file_status', {
             phone,
             fileName,
             senderName: msg.pushName || phone,
             status,
+            ...(status === 'downloading' && thumb ? { thumb } : {}),
           });
         fileStatus('downloading');
 

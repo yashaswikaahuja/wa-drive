@@ -15,8 +15,14 @@ Header `x-worker-secret`. Body:
 ```json
 { "workspaceId": "<uuid>", "event": "file_status", "phone": "<digits>",
   "fileName": "<phone>_<sentMs>_<msgId8>.<ext>", "senderName": "<push name or phone>",
-  "status": "downloading" | "waiting" | "failed" }
+  "status": "downloading" | "waiting" | "failed", "thumb": "<base64 JPEG, optional>" }
 ```
+
+`thumb` is the small JPEG preview WhatsApp itself puts in the message (`jpegThumbnail`; page 1
+for a PDF), base64, at most 24 KB of image. The worker sends it only with `downloading`, and only
+when it starts with the JPEG magic bytes. The Hub passes it on only if it is base64 that starts with
+`/9j/` and is at most 33,000 characters; otherwise it drops the field. It is customer content:
+it goes only to the workspace room, and is never stored or logged.
 
 - `downloading`: sent right after the sender's phone is known (after the LID lookup), before
   the contact lookups, the download and the upload.
@@ -33,7 +39,11 @@ customer's phone.
 
 ## Hub to frontend: Socket.IO `whatsapp_file_status`
 
-Sent to the workspace room only: `{ phone, fileName, senderName, status }`.
+Sent to the workspace room only: `{ phone, fileName, senderName, status, thumb? }`.
+
+The card shows `thumb` blurred with a spinner on top ("Downloading…"). The page keeps the preview
+by `fileName` for the session (at most 200), and the stored message shows it the same way until
+its real thumbnail from Drive has loaded. A preview that arrives after `new_whatsapp_file` is still kept for the stored tile, but does not bring the card back.
 
 The frontend keys cards by `fileName` and removes a card when one of these happens:
 - `new_whatsapp_file` arrives with the same `fileName`;

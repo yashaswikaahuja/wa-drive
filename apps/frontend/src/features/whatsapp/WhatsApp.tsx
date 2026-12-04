@@ -100,11 +100,41 @@ interface Chat { phone: string; name: string; lastTime: string; messages: Messag
  * Keyed by fileName: the worker sends the same name with the upload, so new_whatsapp_file (or the
  * next inbox load) replaces the card.
  */
-interface IncomingFile { fileName: string; phone: string; name: string; status: 'downloading' | 'waiting' | 'failed'; at: number; }
+interface IncomingFile { fileName: string; phone: string; name: string; status: 'downloading' | 'waiting' | 'failed'; at: number; thumb?: string; }
 /** A "downloading" card that never resolved: the worker's upload gives up after about 2.5 minutes. */
 const INCOMING_STALE_MS = 4 * 60_000;
 /** How long a failed or waiting card stays before it is dropped. */
 const INCOMING_KEEP_MS = 15 * 60_000;
+
+/** At most this many WhatsApp previews (data: URLs) are kept per page session. */
+const MAX_PREVIEWS = 200;
+
+/** The blurred preview with a download spinner on top (incoming card, and stored file still loading). */
+const BlurredPreview = ({ src, failed = false }: { src?: string; failed?: boolean }) => (
+  <>
+    {src && (
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        className="absolute inset-0 w-full h-full object-cover scale-110"
+        style={{ filter: 'blur(6px)' }}
+      />
+    )}
+    <span className="absolute inset-0 flex items-center justify-center" style={{ background: src ? 'hsl(0 0% 0% / 0.25)' : undefined }}>
+      <span
+        className="w-11 h-11 rounded-full flex items-center justify-center shadow-md"
+        style={{ background: src ? 'hsl(0 0% 0% / 0.55)' : 'transparent' }}
+      >
+        {failed ? (
+          <WarningCircle size={26} weight="fill" style={{ color: src ? 'white' : 'hsl(0 65% 48%)' }} />
+        ) : (
+          <SpinnerGap size={26} className="animate-spin" style={{ color: src ? 'white' : 'hsl(var(--whatsapp))' }} />
+        )}
+      </span>
+    </span>
+  </>
+);
 
 const IncomingCard = memo(({ file }: { file: IncomingFile }) => {
   const { title, kind } = docTitle(file.fileName);
@@ -113,7 +143,7 @@ const IncomingCard = memo(({ file }: { file: IncomingFile }) => {
     ? 'Could not receive this file. Ask the customer to send it again.'
     : file.status === 'waiting'
       ? 'Received. Waiting to save it to Drive…'
-      : 'Receiving…';
+      : 'Downloading…';
   return (
     <div
       className="rounded-2xl max-w-[min(100%,540px)] overflow-hidden"
@@ -123,14 +153,10 @@ const IncomingCard = memo(({ file }: { file: IncomingFile }) => {
     >
       <div className="flex gap-3 p-3 items-center">
         <div
-          className="w-[96px] h-[96px] sm:w-[108px] sm:h-[108px] rounded-xl flex items-center justify-center shrink-0"
+          className="w-[96px] h-[96px] sm:w-[108px] sm:h-[108px] rounded-xl relative overflow-hidden flex items-center justify-center shrink-0"
           style={{ background: 'hsl(var(--pt-secondary))', border: '1px solid hsl(var(--pt-border))' }}
         >
-          {failed ? (
-            <WarningCircle size={30} weight="fill" style={{ color: 'hsl(0 65% 48%)' }} />
-          ) : (
-            <SpinnerGap size={28} className="animate-spin" style={{ color: 'hsl(var(--whatsapp))' }} />
-          )}
+          <BlurredPreview src={file.thumb} failed={failed} />
         </div>
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <p className="text-[15px] font-semibold leading-snug" style={{ color: 'hsl(var(--ink))' }}>{title}</p>
@@ -217,10 +243,12 @@ const KindGlyph = ({ kind, size = 28 }: { kind: string; size?: number }) => {
   return <FileIcon size={size} weight="fill" style={{ color: 'hsl(var(--pt-muted))' }} />;
 };
 
-const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId }: { src?: string; fullSrc?: string; ext: string; kind: string; label?: string; fileId?: string }) => {
+const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId, preview }: { src?: string; fullSrc?: string; ext: string; kind: string; label?: string; fileId?: string; preview?: string }) => {
   const [visible, setVisible] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [useFull, setUseFull] = useState(false);
+  // The real thumbnail has painted; until then a WhatsApp preview (if any) shows blurred on top.
+  const [ready, setReady] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ref.current || visible) return;
@@ -247,16 +275,17 @@ const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId }: { src?: 
       }}
     >
       {showPdf ? (
-        <PdfThumb fileId={fileId!} variant="paper" />
+        <PdfThumb fileId={fileId!} variant="paper" onReady={() => setReady(true)} />
       ) : showImg ? (
         <img
           src={imgSrc}
           className="w-full h-full object-cover"
           loading="lazy"
           alt={label || ''}
+          onLoad={() => setReady(true)}
           onError={() => {
             if (!useFull && fullSrc && fullSrc !== src) setUseFull(true);
-            else setImgError(true);
+            else { setImgError(true); setReady(true); }
           }}
         />
       ) : (
@@ -270,6 +299,7 @@ const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId }: { src?: 
           </span>
         </div>
       )}
+      {preview && !ready && (((isImage || isVideo) && !!imgSrc && !imgError) || (isPdf && !!fileId)) && <BlurredPreview src={preview} />}
       {isVideo && showImg && (
         <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <span className="w-8 h-8 rounded-full bg-black/55 flex items-center justify-center text-white shadow-md">
@@ -303,7 +333,7 @@ const ActionBtn = ({ title, onClick, danger, accent, children }: any) => (
   </button>
 );
 
-const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSelect, onDelete, onSetType }: any) => {
+const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSelect, onDelete, onSetType, preview }: any) => {
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -468,7 +498,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
             className="rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] select-none"
             title="Open · double-click or long-press to select"
           >
-            <LazyThumbnail src={thumbUrl} fullSrc={fullSrc} ext={ext} kind={kind} label={primaryTitle} fileId={driveId} />
+            <LazyThumbnail src={thumbUrl} fullSrc={fullSrc} ext={ext} kind={kind} label={primaryTitle} fileId={driveId} preview={preview} />
           </button>
           {showCheck && (
             <button
@@ -681,6 +711,9 @@ export default function WhatsApp() {
   // Files already stored. A file_status event can arrive after new_whatsapp_file (both are
   // fire-and-forget), so a late "downloading" must not bring the card back.
   const storedNamesRef = useRef<Set<string>>(new Set());
+  // WhatsApp's own small preview per fileName (data: URL). The stored message shows it blurred
+  // until its real thumbnail has loaded. State, so a preview that arrives late still renders.
+  const [previews, setPreviews] = useState<Map<string, string>>(new Map());
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [viewerFile, setViewerFile] = useState<Message | null>(null);
   const [viewerResolved, setViewerResolved] = useState<MediaViewerFile | null>(null);
@@ -851,7 +884,19 @@ export default function WhatsApp() {
     // The worker has the customer's file and is downloading it (or it failed / waits for Drive).
     socket.on('whatsapp_file_status', (s: any) => {
       if (!mounted || !s?.fileName || !s?.phone) return;
-      if (storedNamesRef.current.has(s.fileName)) return; // late event for a file already shown
+      // Base64 JPEG only (the Hub checks this too). Kept even when the file is already stored:
+      // its tile shows the preview blurred until the real thumbnail loads.
+      const thumb = typeof s.thumb === 'string' && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(s.thumb) && s.thumb.length <= 33_000
+        ? `data:image/jpeg;base64,${s.thumb}` : undefined;
+      if (thumb) {
+        setPreviews(prev => {
+          if (prev.get(s.fileName) === thumb) return prev;
+          const m = new Map(prev); m.set(s.fileName, thumb);
+          while (m.size > MAX_PREVIEWS) m.delete(m.keys().next().value as string);
+          return m;
+        });
+      }
+      if (storedNamesRef.current.has(s.fileName)) return; // late event: no card for a stored file
       const status: IncomingFile['status'] =
         s.status === 'failed' ? 'failed' : s.status === 'waiting' ? 'waiting' : 'downloading';
       setIncoming(prev => {
@@ -863,6 +908,7 @@ export default function WhatsApp() {
           name: s.senderName || old?.name || String(s.phone),
           status,
           at: old?.at ?? Date.now(),
+          thumb: thumb ?? old?.thumb,
         });
         return m;
       });
@@ -1690,6 +1736,7 @@ export default function WhatsApp() {
                       onToggleSelect={toggleDocSelection}
                       onDelete={handleDeleteDoc}
                       onSetType={(m: Message) => setTypePickerFile(m)}
+                      preview={msg.fileName ? previews.get(msg.fileName) : undefined}
                     />
                   </div>
                 );

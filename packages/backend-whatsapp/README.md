@@ -21,4 +21,6 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   customer's file as `downloading`, `waiting` or `failed` before it is stored. The route checks
   `phone`, `fileName` (200 characters at most) and `status`, then emits `whatsapp_file_status` to
   the workspace room. It stores nothing and logs nothing (the file name starts with the phone).
+  An optional `thumb` (WhatsApp's base64 JPEG preview) is passed on only if it starts with `/9j/`
+  and is at most 33,000 characters.
   Contract: [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).
