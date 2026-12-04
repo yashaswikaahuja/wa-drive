@@ -29,5 +29,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   lookups in a row fail with a browser-level error (timed out, Target closed, Protocol error, ...).
   Routes report each lookup with `resolver.noteResult(err?)` (`/resolve`, `/resolve-bulk`, `/dp`,
   `/contact` and `/send`, on success and on failure). A success on any of them resets the count,
-  and errors such as "number not on WhatsApp" are not counted. During the restart `/health` says
+  and errors such as "number not on WhatsApp" are not counted. A browser-level error in the
+  contact or profile-picture enrichment of `/resolve` and `/contact` is reported even when the
+  response still returns partial data (`isBrowserFailure` in `client.ts`). During the restart `/health` says
   `connected: false` and routes answer 503. `LocalAuth` keeps the login, so no QR scan is needed.

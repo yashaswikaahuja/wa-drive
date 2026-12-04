@@ -43,6 +43,12 @@ const BROWSER_FAILURE =
   /timed out|Target closed|Session closed|Protocol error|detached Frame|Execution context was destroyed|Connection closed|Page crashed/i;
 const MAX_BROWSER_FAILURES = 3;
 
+/** True for errors that mean the browser or page is broken, not that the lookup had no answer. */
+export function isBrowserFailure(err: unknown): boolean {
+  if (err === undefined || err === null) return false;
+  return BROWSER_FAILURE.test(err instanceof Error ? err.message : String(err));
+}
+
 /**
  * Chromium Singleton* entries are often dangling symlinks after a container
  * restart. fs.existsSync follows the target and returns false, so we must
@@ -143,7 +149,7 @@ export function createResolverClient({
       return;
     }
     const msg = err instanceof Error ? err.message : String(err);
-    if (!BROWSER_FAILURE.test(msg)) return;
+    if (!isBrowserFailure(err)) return;
     browserFailures += 1;
     if (browserFailures >= MAX_BROWSER_FAILURES) {
       restartBrowser(`${browserFailures} lookups failed in a row (${msg.slice(0, 80)})`);

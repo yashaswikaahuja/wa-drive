@@ -2,6 +2,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import wwebjs from 'whatsapp-web.js';
 import type { ResolverConfig } from './config.js';
 import type { ResolverClient } from './client.js';
+import { isBrowserFailure } from './client.js';
 
 const { MessageMedia } = wwebjs as {
   MessageMedia: new (type: string, data: string, filename: string) => unknown;
@@ -55,6 +56,9 @@ export function registerRoutes(
       let savedName: string | null = null;
       let pushname: string | null = null;
       let isMyContact = false;
+      // A browser-level failure in the enrichment calls still counts toward a restart, even when
+      // the LID lookup itself answered (the response then carries partial data).
+      let browserErr: unknown;
       try {
         const contact = await client.getContactById(phone ? `${phone}@c.us` : lidJid);
         isMyContact = !!contact?.isMyContact;
@@ -63,14 +67,14 @@ export function registerRoutes(
         pushname = contact?.pushname || null;
         try {
           dpUrl = (await contact.getProfilePicUrl()) || null;
-        } catch {
-          /* privacy */
+        } catch (e) {
+          if (isBrowserFailure(e)) browserErr = e; // otherwise privacy: no picture
         }
-      } catch {
-        /* ignore enrichment failures */
+      } catch (e) {
+        if (isBrowserFailure(e)) browserErr = e; // otherwise ignore enrichment failures
       }
 
-      noteResult();
+      noteResult(browserErr);
       res.json({
         lid,
         phone,
@@ -143,12 +147,13 @@ export function registerRoutes(
       const savedName = contact?.name || null;
       const pushname = contact?.pushname || null;
       let dpUrl: string | null = null;
+      let browserErr: unknown;
       try {
         dpUrl = (await contact.getProfilePicUrl()) || null;
-      } catch {
-        /* privacy / not available */
+      } catch (e) {
+        if (isBrowserFailure(e)) browserErr = e; // otherwise privacy / not available
       }
-      noteResult();
+      noteResult(browserErr);
       res.json({
         phone,
         name: savedName,
