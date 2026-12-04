@@ -157,13 +157,18 @@ function shutdown(reason: string, exitCode: number) {
   shuttingDown = true;
   console.log(`[Hub] ${reason}: shutting down`);
   setTimeout(() => process.exit(exitCode), 8000).unref();
-  ownerServer?.close();
-  const finish = () => { pool.end().catch(() => {}).finally(() => process.exit(exitCode)); };
+  // Both listeners must finish their requests in flight before the pool ends; an owner-panel
+  // PATCH runs several queries in a row and would otherwise be cut off halfway.
+  const closeServer = (s: { close: (cb: () => void) => unknown } | undefined) =>
+    new Promise<void>((resolve) => (s ? s.close(() => resolve()) : resolve()));
   // io.close() disconnects every Socket.IO client (they reconnect to the next process) and closes
   // httpServer with it.
   const io = getIO();
-  if (io) io.close(() => finish());
-  else httpServer.close(() => finish());
+  const mainClosed = io ? new Promise<void>((resolve) => io.close(() => resolve())) : closeServer(httpServer);
+  Promise.all([mainClosed, closeServer(ownerServer)])
+    .then(() => pool.end())
+    .catch(() => {})
+    .finally(() => process.exit(exitCode));
 }
 const describeError = (e: unknown) => (e instanceof Error ? e.stack || e.message : String(e));
 process.on('uncaughtException', (err) => {
