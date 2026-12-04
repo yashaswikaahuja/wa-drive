@@ -256,7 +256,11 @@ services:
     network_mode: host
     environment:
       TS_CLIENT_ID: ${TS_CLIENT_ID:-}
-      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:-}
+      # OAuth-registered nodes are ephemeral unless the secret ends in ?ephemeral=false, and
+      # Tailscale deletes an ephemeral node soon after it goes offline. After a restart the saved
+      # state then points at a deleted node and TS_AUTH_ONCE keeps it from logging in again, so the
+      # name drops out of MagicDNS (all three nodes were gone on 2026-12-04).
+      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:+${TS_CLIENT_SECRET}?ephemeral=false}
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${TS_HOSTNAME_APP:-cybercontrol-app}
       TS_STATE_DIR: /var/lib/tailscale
@@ -310,7 +314,7 @@ services:
         condition: service_healthy
     environment:
       TS_CLIENT_ID: ${TS_CLIENT_ID:-}
-      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:-}
+      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:+${TS_CLIENT_SECRET}?ephemeral=false}  # permanent node, see tailscale-app
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${TS_HOSTNAME_DB:-cybercontrol-db}
       TS_STATE_DIR: /var/lib/tailscale
@@ -337,7 +341,7 @@ services:
         condition: service_started
     environment:
       TS_CLIENT_ID: ${TS_CLIENT_ID:-}
-      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:-}
+      TS_CLIENT_SECRET: ${TS_CLIENT_SECRET:+${TS_CLIENT_SECRET}?ephemeral=false}  # permanent node, see tailscale-app
       TS_AUTHKEY: ${TS_AUTHKEY:-}
       TS_HOSTNAME: ${TS_HOSTNAME_WA:-cybercontrol-wa}
       TS_STATE_DIR: /var/lib/tailscale
