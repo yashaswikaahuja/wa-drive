@@ -95,12 +95,17 @@ jobs:
     if: ${{ inputs.target == 'whatsapp-service' }}
     uses: ./.github/workflows/_deploy.yml
     with:
-      host: cybercontrol-wa
-      compose_path: /opt/cybercontrol-docker/docker-compose.wa.yml
+      # AWS MVP box. On this host `cybercontrol-wa` is the tailscale-wa sidecar inside the
+      # whatsapp-service container, which has no SSH (the old target failed with "port 22:
+      # Connection refused"). _deploy.yml recreates tailscale-wa along with the service.
+      host: 44.219.62.198
+      compose_path: /opt/cybercontrol-docker/docker-compose.yml
       services: whatsapp-service
       health_url: http://localhost:3100/health
       image_tag: ${{ inputs.version }}
       environment: whatsapp-service
+      auth: aws
+      preserve_env: true
     secrets: inherit
 
   whatsapp-service-2:

@@ -28,7 +28,7 @@ flowchart LR
 |---|---|---|---|
 | backend | `docker-publish.yml` | `cybercontrol-app` | `:3000/api/health` |
 | extension-service | `docker-publish-extension.yml` | `cybercontrol-app` | `:3300/health` (public: `/api/extension/health`) |
-| whatsapp-service | `docker-publish-whatsapp.yml` | `cybercontrol-wa` | `:3100/health` |
+| whatsapp-service | `docker-publish-whatsapp.yml` | AWS MVP box `44.219.62.198` (also recreates `tailscale-wa`) | `:3100/health` |
 
 **Extension package pairing:** Chrome extension zip `build-info.json` commit must match extension-service `BUILD_SHA`. See [`EXTENSION-DEPLOY-LOCK.md`](EXTENSION-DEPLOY-LOCK.md) (Phase 0 / CYB-85).
 
@@ -78,6 +78,9 @@ ssh deploy@cybercontrol-app "cd /opt/cybercontrol-docker && IMAGE_TAG=<tag> \
    `docker compose --env-file <service>.env … pull` → stop/rm/**create**/**start** (this host's Compose
    CLI rejects `up -d`). Per-service env files mean co-located services never clobber each other's env.
 5. Polls `health_url` for ~90s; **auto-rollback** to the previous image on failure.
+6. AWS targets (`auth: aws`) also recreate any container with `network_mode: service:<service>`,
+   such as `tailscale-wa` on whatsapp-service. Otherwise it stays in the old container's network
+   namespace and the `cybercontrol-wa` tailnet name stops answering.
 
 **Database migrations** run inside the backend container, before the API starts
 (`apps/backend/entrypoint.sh` → `dist/migrate.js`); see `apps/backend/README.md`. A failed migration

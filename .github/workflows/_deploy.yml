@@ -156,9 +156,27 @@ jobs:
           # AWS: every image has `pull_policy: always`, so a plain `up` pulls the tag again. The
           # rollback re-tags the previous image locally and then had its `up` pull the broken
           # :latest straight back. The explicit pull below is the only pull; `--pull never` here.
+          # Containers with `network_mode: service:<svc>` (tailscale-wa on whatsapp-service) stay in
+          # the old container's network namespace when <svc> is recreated, so recreate them too.
+          # Their state volume keeps the same Tailscale node.
+          DEPENDENTS=""
+          if [ "$AUTH" = "aws" ]; then
+            for svc in $SERVICES; do
+              DEPENDENTS="$DEPENDENTS $(awk -v svc="$svc" '
+                { sub(/\r$/, "") }
+                /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { name = $1; sub(/:$/, "", name) }
+                $1 == "network_mode:" && $2 == ("service:" svc) { print name }
+              ' "$FILE" | tr '\n' ' ')"
+            done
+            DEPENDENTS="$(echo $DEPENDENTS)"
+          fi
           recreate() {
             if [ "$AUTH" = "aws" ]; then
               $DC up -d --no-deps --force-recreate --pull never $SERVICES
+              if [ -n "$DEPENDENTS" ]; then
+                echo "recreating network dependents: $DEPENDENTS"
+                $DC up -d --no-deps --force-recreate --pull never $DEPENDENTS
+              fi
               $DC exec -T nginx nginx -s reload || true
             else
               $DC stop $SERVICES || true
