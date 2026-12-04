@@ -34,3 +34,9 @@ Only parts documented so far:
   `auth: (cb) => cb({ token })`, read from the auth store on every reconnect. The API refuses
   sockets without a Hub login and only sends the cafe's own events. Do not put the token in
   `query`: URLs end up in proxy logs.
+- **Receiving cards** (`WhatsApp.tsx`, `IncomingCard`): `whatsapp_file_status` shows a
+  "Receiving…" card with a spinner in the customer's chat (and "Receiving N files…" in the chat
+  list) as soon as the WhatsApp worker has the file. The card is keyed by `fileName`. It goes away
+  when `new_whatsapp_file` or the inbox list brings that file, turns into "Could not receive"
+  after 4 minutes, and is dropped after 15. Contract:
+  [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).

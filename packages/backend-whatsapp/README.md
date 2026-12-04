@@ -17,3 +17,8 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 
 - **Logging:** the connected cafe number is logged as `maskPhone(phone)` from backend-core
   (`***2901`). Never log raw phone numbers or names.
+- **File status relay** (`POST /api/worker/event`, `event: "file_status"`): the worker reports a
+  customer's file as `downloading`, `waiting` or `failed` before it is stored. The route checks
+  `phone`, `fileName` (200 characters at most) and `status`, then emits `whatsapp_file_status` to
+  the workspace room. It stores nothing and logs nothing (the file name starts with the phone).
+  Contract: [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).

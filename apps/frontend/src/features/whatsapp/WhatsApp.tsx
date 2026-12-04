@@ -24,6 +24,7 @@ import {
   Printer, Camera, WhatsappLogo, Eye, Tag, DownloadSimple, Trash, UserCircle,
   PaperPlaneTilt, AddressBook, CheckSquare, ArrowClockwise, FilePdf, Image as ImageIcon,
   FileVideo, FileAudio, File as FileIcon, Play, DotsThree, Check, CaretLeft,
+  SpinnerGap, WarningCircle,
 } from '@phosphor-icons/react';
 
 const DOCS_RETURN = '/app/whatsapp';
@@ -93,6 +94,56 @@ function docNeedsTypeTag(msg: Message): boolean {
   return !hasStoredDocType(msg);
 }
 interface Chat { phone: string; name: string; lastTime: string; messages: Message[]; newCount: number; dpUrl?: string; }
+
+/**
+ * A file the WhatsApp worker has received but the Hub has not stored yet (whatsapp_file_status).
+ * Keyed by fileName: the worker sends the same name with the upload, so new_whatsapp_file (or the
+ * next inbox load) replaces the card.
+ */
+interface IncomingFile { fileName: string; phone: string; name: string; status: 'downloading' | 'waiting' | 'failed'; at: number; }
+/** A "downloading" card that never resolved: the worker's upload gives up after about 2.5 minutes. */
+const INCOMING_STALE_MS = 4 * 60_000;
+/** How long a failed or waiting card stays before it is dropped. */
+const INCOMING_KEEP_MS = 15 * 60_000;
+
+const IncomingCard = memo(({ file }: { file: IncomingFile }) => {
+  const { title, kind } = docTitle(file.fileName);
+  const failed = file.status === 'failed';
+  const text = failed
+    ? 'Could not receive this file. Ask the customer to send it again.'
+    : file.status === 'waiting'
+      ? 'Received. Waiting to save it to Drive…'
+      : 'Receiving…';
+  return (
+    <div
+      className="rounded-2xl max-w-[min(100%,540px)] overflow-hidden"
+      data-incoming-file={file.status}
+      role="status"
+      style={{ background: 'hsl(var(--pt-card))', border: '1px dashed hsl(var(--pt-border))', boxShadow: 'var(--shadow-paper)' }}
+    >
+      <div className="flex gap-3 p-3 items-center">
+        <div
+          className="w-[96px] h-[96px] sm:w-[108px] sm:h-[108px] rounded-xl flex items-center justify-center shrink-0"
+          style={{ background: 'hsl(var(--pt-secondary))', border: '1px solid hsl(var(--pt-border))' }}
+        >
+          {failed ? (
+            <WarningCircle size={30} weight="fill" style={{ color: 'hsl(0 65% 48%)' }} />
+          ) : (
+            <SpinnerGap size={28} className="animate-spin" style={{ color: 'hsl(var(--whatsapp))' }} />
+          )}
+        </div>
+        <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+          <p className="text-[15px] font-semibold leading-snug" style={{ color: 'hsl(var(--ink))' }}>{title}</p>
+          <p className="text-[12px]" style={{ color: failed ? 'hsl(0 65% 42%)' : 'hsl(var(--ink-soft))' }}>{text}</p>
+          <span className="inline-flex items-center gap-1 text-[10px] font-medium" style={{ color: 'hsl(var(--pt-muted))' }}>
+            <KindGlyph kind={kind} size={12} />
+            {timeAgo(new Date(file.at).toISOString())}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 interface Person { id: string; name: string; displayLabel: string; relationship: string; }
 interface Household { phone: string; persons: Person[]; person_count: string; }
@@ -546,7 +597,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
   );
 });
 
-const ChatItem = memo(({ chat, selected, onClick, unreadCount, pinned, onPin }: any) => (
+const ChatItem = memo(({ chat, selected, onClick, unreadCount, pinned, onPin, receiving = 0 }: any) => (
   <div
     onClick={() => onClick(chat.phone)}
     className="group px-3 py-2.5 cursor-pointer transition-colors"
@@ -575,6 +626,12 @@ const ChatItem = memo(({ chat, selected, onClick, unreadCount, pinned, onPin }: 
           {formatPhoneDisplay(chat.phone)}
           {' · '}{chat.newCount} doc{chat.newCount !== 1 ? 's' : ''}
         </p>
+        {receiving > 0 && (
+          <p className="text-[11px] mt-0.5 flex items-center gap-1 font-medium" style={{ color: 'hsl(var(--whatsapp))' }}>
+            <SpinnerGap size={11} className="animate-spin" />
+            Receiving {receiving} file{receiving !== 1 ? 's' : ''}…
+          </p>
+        )}
       </div>
       <div className="flex flex-col items-end gap-1.5 shrink-0">
         <span className="text-[10px] font-medium" style={{ color: unreadCount > 0 ? 'hsl(var(--whatsapp))' : 'hsl(var(--pt-muted))' }}>
@@ -620,6 +677,7 @@ export default function WhatsApp() {
   const deepPhoneAppliedRef = useRef<string | null>(null);
   const QR_TIMEOUT_MS = 120_000; // 2 minutes
   const [chats, setChats] = useState<Map<string, Chat>>(new Map());
+  const [incoming, setIncoming] = useState<Map<string, IncomingFile>>(new Map());
   const [selectedChat, setSelectedChat] = useState<string | null>(null);
   const [viewerFile, setViewerFile] = useState<Message | null>(null);
   const [viewerResolved, setViewerResolved] = useState<MediaViewerFile | null>(null);
@@ -771,6 +829,13 @@ export default function WhatsApp() {
       addMessage({ id: file.id || Date.now().toString(), phone, name, fileName: file.fileName,
         fileUrl: file.fileUrl, timestamp: file.timestamp || new Date().toISOString(), dpUrl: file.dpUrl || file.profilePicUrl,
         mimeType: file.mimeType || file.mimetype, driveFileId: file.driveFileId });
+      // The stored file replaces its "receiving" card.
+      if (file.fileName) {
+        setIncoming(prev => {
+          if (!prev.has(file.fileName)) return prev;
+          const m = new Map(prev); m.delete(file.fileName); return m;
+        });
+      }
       // Browser notification
       if (Notification.permission === 'granted') {
         new Notification(`📄 ${name}`, { body: file.fileName || 'New document received', icon: '/favicon.ico' });
@@ -778,6 +843,24 @@ export default function WhatsApp() {
       }
       // Track unread
       setUnread(prev => { const m = new Map(prev); m.set(phone, (m.get(phone) || 0) + 1); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); localStorage.setItem('cc-wa-unread', String(total)); return m; });
+    });
+    // The worker has the customer's file and is downloading it (or it failed / waits for Drive).
+    socket.on('whatsapp_file_status', (s: any) => {
+      if (!mounted || !s?.fileName || !s?.phone) return;
+      const status: IncomingFile['status'] =
+        s.status === 'failed' ? 'failed' : s.status === 'waiting' ? 'waiting' : 'downloading';
+      setIncoming(prev => {
+        const m = new Map(prev);
+        const old = m.get(s.fileName);
+        m.set(s.fileName, {
+          fileName: s.fileName,
+          phone: String(s.phone),
+          name: s.senderName || old?.name || String(s.phone),
+          status,
+          at: old?.at ?? Date.now(),
+        });
+        return m;
+      });
     });
     // Request notification permission
     if (Notification.permission === 'default') Notification.requestPermission();
@@ -803,6 +886,15 @@ export default function WhatsApp() {
       chat.newCount = chat.messages.length;
     });
     setChats(map);
+    // A file the inbox already lists needs no "receiving" card (missed or late socket event).
+    setIncoming(prev => {
+      if (prev.size === 0) return prev;
+      const stored = new Set(msgs.map(m => m.fileName).filter(Boolean));
+      let changed = false;
+      const m = new Map(prev);
+      for (const name of prev.keys()) if (stored.has(name)) { m.delete(name); changed = true; }
+      return changed ? m : prev;
+    });
   }, []);
 
   const addMessage = useCallback((msg: Message) => {
@@ -1245,7 +1337,38 @@ export default function WhatsApp() {
     }
   };
 
-  const sortedChats = useMemo(() => Array.from(chats.values()).sort((a, b) => b.lastTime.localeCompare(a.lastTime)), [chats]);
+  const sortedChats = useMemo(() => {
+    const list = Array.from(chats.values());
+    // A first file from a new customer: show the chat while it is still downloading.
+    for (const f of incoming.values()) {
+      if (chats.has(f.phone) || list.some(c => c.phone === f.phone)) continue;
+      list.push({ phone: f.phone, name: f.name, lastTime: new Date(f.at).toISOString(), messages: [], newCount: 0 });
+    }
+    return list.sort((a, b) => b.lastTime.localeCompare(a.lastTime));
+  }, [chats, incoming]);
+  const incomingByPhone = useMemo(() => {
+    const m = new Map<string, IncomingFile[]>();
+    for (const f of incoming.values()) m.set(f.phone, [...(m.get(f.phone) || []), f]);
+    for (const list of m.values()) list.sort((a, b) => a.at - b.at);
+    return m;
+  }, [incoming]);
+  // Downloading cards that never resolved turn into "failed"; old ones are dropped.
+  useEffect(() => {
+    if (incoming.size === 0) return;
+    const t = setInterval(() => {
+      const now = Date.now();
+      setIncoming(prev => {
+        let changed = false;
+        const m = new Map(prev);
+        for (const [k, f] of prev) {
+          if (now - f.at > INCOMING_KEEP_MS) { m.delete(k); changed = true; }
+          else if (f.status === 'downloading' && now - f.at > INCOMING_STALE_MS) { m.set(k, { ...f, status: 'failed' }); changed = true; }
+        }
+        return changed ? m : prev;
+      });
+    }, 15_000);
+    return () => clearInterval(t);
+  }, [incoming.size]);
   const filteredChats = useMemo(() => {
     let list = sortedChats;
     if (chatSearch.trim()) {
@@ -1259,7 +1382,10 @@ export default function WhatsApp() {
       return bp - ap;
     });
   }, [sortedChats, chatSearch, pinnedChats]);
-  const activeChat = selectedChat ? chats.get(selectedChat) : null;
+  const activeChat = selectedChat
+    ? chats.get(selectedChat) ?? sortedChats.find(c => c.phone === selectedChat) ?? null
+    : null;
+  const activeIncoming = activeChat ? incomingByPhone.get(activeChat.phone) || [] : [];
   const untaggedSelected = useMemo(
     () => Array.from(selectedDocs.values()).filter(docNeedsTypeTag),
     [selectedDocs],
@@ -1320,7 +1446,7 @@ export default function WhatsApp() {
   // Auto-scroll on new messages if user hasn't scrolled up
   useEffect(() => {
     if (!userScrolledUpRef.current) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [reversedMessages.length]);
+  }, [reversedMessages.length, activeIncoming.length]);
 
   useEffect(() => {
     if (connected !== null) trigger();
@@ -1433,7 +1559,7 @@ export default function WhatsApp() {
               </p>
             </div>
           ) : filteredChats.map(chat => (
-            <ChatItem key={chat.phone} chat={chat} selected={selectedChat === chat.phone} onClick={handleSelectChat} unreadCount={unread.get(chat.phone) || 0} pinned={pinnedChats.has(chat.phone)} onPin={togglePin} />
+            <ChatItem key={chat.phone} chat={chat} selected={selectedChat === chat.phone} onClick={handleSelectChat} unreadCount={unread.get(chat.phone) || 0} pinned={pinnedChats.has(chat.phone)} onPin={togglePin} receiving={(incomingByPhone.get(chat.phone) || []).filter(f => f.status !== 'failed').length} />
           ))}
         </div>
       </div>
@@ -1562,6 +1688,7 @@ export default function WhatsApp() {
                   </div>
                 );
               })}
+              {activeIncoming.map(f => <IncomingCard key={f.fileName} file={f} />)}
               <div ref={messagesEndRef} />
             </div>
 
