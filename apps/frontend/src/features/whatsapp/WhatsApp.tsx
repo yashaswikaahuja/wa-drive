@@ -306,7 +306,7 @@ const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId, preview }:
           </span>
         </div>
       )}
-      {preview && !ready && <BlurredPreview src={preview} />}
+      {preview && !ready && (((isImage || isVideo) && !!imgSrc && !imgError) || (isPdf && !!fileId)) && <BlurredPreview src={preview} />}
       {isVideo && showImg && (
         <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <span className="w-8 h-8 rounded-full bg-black/55 flex items-center justify-center text-white shadow-md">
