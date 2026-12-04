@@ -30,7 +30,9 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   - `stop()` (returned by `createApp`) runs in this order:
     1. stop the heartbeat;
     2. `closeAllSockets()` from `session.ts` ends every WhatsApp socket without logging it out.
-       `replacing` makes the close handler skip reconnects and hub notifications;
+       `replacing` makes the close handler skip reconnects and hub notifications. It also sets
+       `shuttingDown`, so `startSession()` creates no socket after this point, including a start
+       request that was still awaiting the auth state;
     3. close the HTTP server;
     4. `drainAuthWrites()` from `@cybercontrol/wa-auth` waits for queued creds and key writes;
     5. `pgPool.end()`.
