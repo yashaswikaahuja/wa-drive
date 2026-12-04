@@ -134,6 +134,14 @@ export function createSessionManager({
     maxAgeMs: config.UPLOAD_OUTBOX_MAX_DAYS * 24 * 60 * 60_000,
     upload: (job, buffer) =>
       uploadToParent(job.workspaceId, buffer, job.fileName, job.phone, job.senderName, job.profilePicUrl),
+    // A queued file given up for good: the chat card showed "waiting", now it must say "failed".
+    onDrop: (job) =>
+      void notifyParent(job.workspaceId, 'file_status', {
+        phone: job.phone,
+        fileName: job.fileName,
+        senderName: job.senderName,
+        status: 'failed',
+      }),
   });
   outbox.start();
 

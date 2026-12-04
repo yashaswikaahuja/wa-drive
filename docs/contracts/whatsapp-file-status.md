@@ -23,7 +23,8 @@ Header `x-worker-secret`. Body:
 - `waiting`: the Hub did not take the upload, for example while it restarts or before Drive is
   linked. The outbox keeps retrying.
 - `failed`: the download failed after its retries, the outbox dropped the file, or the upload
-  threw. The customer has to send the file again.
+  threw. The customer has to send the file again. It is also sent later for a `waiting` file
+  that the outbox gives up on (too old, queue full, or the Hub refused it on a retry).
 
 `fileName` is the same name the upload uses, so it identifies the message. The worker does not
 wait for the answer. The Hub answers 400 when `phone`, `fileName` or `status` is missing or
