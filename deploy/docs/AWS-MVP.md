@@ -134,6 +134,9 @@ were gone, and *Service connectivity (private DNS)* had failed for `cybercontrol
 The compose file now appends `?ephemeral=false` to the secret for all three sidecars. A node that
 was already deleted needs new state: run *AWS MVP Tailscale (compose)* (it wipes the sidecars' state
 volumes and joins again). Check with `tailscale status` in a sidecar, or the Tailscale admin page.
+Before 2026-12-04 that workflow's reset never worked: its `docker compose rm` also named the old
+`tailscale` service, compose rejected the whole command, and the in-use state volumes were not
+removed (errors were hidden by `|| true`).
 
 ### Resolver QR page
 
