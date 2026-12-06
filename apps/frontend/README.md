@@ -22,7 +22,7 @@ Only parts documented so far:
   operators saved (`POST /api/address/resolve`), as ticked rows confirmed before saving. Values that
   differ from the profile are ticked and shown as replacing it; only learned values still in doubt
   start unticked. Test: `e2e/village-field.spec.ts`. Contract: `docs/contracts/address-api.md`.
-- **Form Directory upload specs** (`src/features/forms/FormDirectory.tsx`): a form whose `signature_specs` carries `photoCapture: "live"` and has no `photo_specs` (SSC: the photo is captured live in its application) shows a "Photo: taken live in the form" card (`data-live-photo`) and no "Prepare Photo" action. "Prepare Photo" appears only when the form has a photo spec. The specs come from the `forms` table (`apps/backend/migrations/028_forms_ssc_live_photo.sql`).
+- **Form Directory upload specs** (`src/features/forms/FormDirectory.tsx`): a form with `photo_capture: 'live'` (from `forms.photo_capture`; SSC captures the photo with the camera inside its own application) shows a "Photo: taken live in the form" card (`data-live-photo`) instead of a photo spec, and no "Prepare Photo" action. Otherwise "Prepare Photo" appears only when the form has a photo spec. Data: `apps/backend/migrations/028_forms_ssc_live_photo.sql`. Test: `e2e/form-directory-live-photo.spec.ts`.
 - **Address level labels** (`src/shared/profileSchema.ts`): `sub_district` is shown as
   "Circle (Anchal) / Tehsil" and `sub_division` as "Sub-Division (Anumandal)", because they are
   different levels (Neemchak Bathani sub-division holds Muhra circle). The keys are unchanged.

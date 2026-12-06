@@ -13,4 +13,6 @@
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+The form catalog API: `GET /api/forms/search`, `GET /api/forms/:id`, `GET /api/forms/confidence` and `GET /api/forms/readiness/:phone` over the `forms` table (catalog rows edited in the owner panel).
+
+- Search and readiness return `photo_specs`, `signature_specs` and `photo_capture`. `photo_capture` is `'live'` when the portal takes the photo with the camera in its own form (SSC), so there is no photo to upload; otherwise null. It is its own column so editing a spec cannot drop it (`apps/backend/migrations/028_forms_ssc_live_photo.sql`).

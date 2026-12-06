@@ -6,11 +6,13 @@ import {
 import api from '../../shared/api';
 import { REVEAL_EASE as EASE, useReveal } from '../../shared/useReveal';
 
-interface FormSpec { width: number; height: number; minKB: number; maxKB: number; format: string; bg: string; photoCapture?: 'live'; }
+interface FormSpec { width: number; height: number; minKB: number; maxKB: number; format: string; bg: string; }
 interface Form {
   id: string; name: string; short_name: string; portal: string; url: string;
   required_documents: string[]; fee: Record<string, number>;
   photo_specs: FormSpec | null; signature_specs: FormSpec | null; fill_count: number; confidence?: number | null;
+  /** 'live': the portal takes the photo with the camera in its own form (SSC). */
+  photo_capture?: 'live' | null;
 }
 
 const PORTAL_TINT: Record<string, string> = {
@@ -191,10 +193,10 @@ function FormRow({ f, isOpen, onToggle, style }: { f: Form; isOpen: boolean; onT
             </div>
           </div>
 
-          {(f.photo_specs || f.signature_specs) && (
+          {(f.photo_specs || f.signature_specs || f.photo_capture === 'live') && (
             <div className="grid grid-cols-2 gap-2">
-              <SpecChip icon={Camera} label="Photo" spec={f.photo_specs} />
-              {!f.photo_specs && f.signature_specs?.photoCapture === 'live' && (
+              {f.photo_capture !== 'live' && <SpecChip icon={Camera} label="Photo" spec={f.photo_specs} />}
+              {f.photo_capture === 'live' && (
                 <div
                   data-live-photo
                   className="rounded-xl px-3 py-2.5"
@@ -237,7 +239,7 @@ function FormRow({ f, isOpen, onToggle, style }: { f: Form; isOpen: boolean; onT
                 <ArrowSquareOut size={14} weight="bold" />
               </span>
             </a>
-            {f.photo_specs && (
+            {f.photo_specs && f.photo_capture !== 'live' && (
               <a
                 href={`/app/photos/portal?form=${encodeURIComponent(f.short_name)}`}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full font-medium text-sm transition-all shrink-0"

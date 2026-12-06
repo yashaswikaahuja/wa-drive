@@ -8,7 +8,7 @@ const PATCH_ALLOWLIST = [
   'lifecycle', 'opens_at', 'closes_at', 'source_updated_at',
   'url', 'name', 'short_name', 'portal',
   'required_documents', 'fee', 'photo_specs', 'signature_specs',
-  'official_notice_url', 'notice_summary', 'status',
+  'official_notice_url', 'notice_summary', 'status', 'photo_capture',
 ];
 
 function lifecycleToStatus(lifecycle: string): string {
@@ -30,7 +30,7 @@ async function getFormColumns(pool: any): Promise<Set<string>> {
 async function safeSelectList(pool: any): Promise<string> {
   const cols = await getFormColumns(pool);
   const base = ['id', 'name', 'short_name', 'portal', 'url', 'status', 'required_documents', 'fee', 'photo_specs', 'signature_specs'];
-  const optional = ['lifecycle', 'opens_at', 'closes_at', 'source_updated_at', 'official_notice_url', 'notice_summary'];
+  const optional = ['lifecycle', 'opens_at', 'closes_at', 'source_updated_at', 'official_notice_url', 'notice_summary', 'photo_capture'];
   const selected = [...base];
   for (const c of optional) {
     if (cols.has(c)) selected.push(c);
@@ -92,6 +92,9 @@ router.patch('/:id', async (req: any, res) => {
 
   if (body.lifecycle && !VALID_LIFECYCLE.includes(body.lifecycle)) {
     return res.status(400).json({ error: `Invalid lifecycle. Must be one of: ${VALID_LIFECYCLE.join(', ')}` });
+  }
+  if ('photo_capture' in body && body.photo_capture !== null && body.photo_capture !== 'live') {
+    return res.status(400).json({ error: 'photo_capture must be "live" or null' });
   }
 
   const cols = await getFormColumns(req.pool);

@@ -41,10 +41,10 @@ router.get('/search', authMiddleware, async (req: any, res) => {
     const q = (req.query.q || '').toString().trim().toLowerCase();
     const stats = await getHostnameStats();
     const baseSql = q
-      ? `SELECT id, name, short_name, portal, url, required_documents, fee, photo_specs, signature_specs FROM forms
+      ? `SELECT id, name, short_name, portal, url, required_documents, fee, photo_specs, signature_specs, photo_capture FROM forms
          WHERE status = 'active' AND (LOWER(name) LIKE $1 OR LOWER(short_name) LIKE $1 OR LOWER(portal) LIKE $1
            OR EXISTS (SELECT 1 FROM unnest(search_keywords) k WHERE k LIKE $1)) LIMIT 20`
-      : `SELECT id, name, short_name, portal, url, required_documents, fee, photo_specs, signature_specs FROM forms
+      : `SELECT id, name, short_name, portal, url, required_documents, fee, photo_specs, signature_specs, photo_capture FROM forms
          WHERE status = 'active' LIMIT 20`;
     const { rows } = await pool.query(baseSql, q ? [`%${q}%`] : []);
     const result = rows.map((f: any) => {
@@ -95,7 +95,7 @@ router.get('/readiness/:phone', authMiddleware, async (req: any, res) => {
       }
     }
     const forms = await pool.query(
-      `SELECT id, short_name, portal, url, required_fields, required_documents, photo_specs, signature_specs, fill_count
+      `SELECT id, short_name, portal, url, required_fields, required_documents, photo_specs, signature_specs, photo_capture, fill_count
        FROM forms WHERE status = 'active' AND array_length(required_fields, 1) > 0`
     );
     const result = forms.rows.map((f: any) => {
@@ -105,7 +105,7 @@ router.get('/readiness/:phone', authMiddleware, async (req: any, res) => {
       return {
         id: f.id, short_name: f.short_name, portal: f.portal, url: f.url,
         fill_count: f.fill_count, percent, missing,
-        photo_specs: f.photo_specs, signature_specs: f.signature_specs,
+        photo_specs: f.photo_specs, signature_specs: f.signature_specs, photo_capture: f.photo_capture || null,
       };
     }).sort((a: any, b: any) => b.percent - a.percent);
     res.json(result);
