@@ -22,13 +22,13 @@
 
   var NUM = '(\\d+(?:\\.\\d+)?)';
   var UNIT = '(kb|mb)';
-  var MAX_WORDS = '(?:max(?:imum)?|up ?to|less than|not (?:to )?exceed(?:ing)?|should not exceed|below|under|within|<=?|≤|अधिकतम)';
-  var MIN_WORDS = '(?:min(?:imum)?|at ?least|more than|above|>=?|≥|न्यूनतम)';
+  var MAX_WORDS = '(?:max(?:imum)?\\.?|up ?to|less than|not (?:to )?exceed(?:ing)?|should not exceed|below|under|within|<=?|≤|अधिकतम)';
+  var MIN_WORDS = '(?:min(?:imum)?\\.?|at ?least|more than|above|>=?|≥|न्यूनतम)';
   var FILLER = '(?:\\s*(?:file\\s*)?(?:size\\s*)?(?:of\\s*)?(?:is\\s*)?(?:should be\\s*)?[:\\-]?\\s*)';
 
   var RANGE_RE = new RegExp(NUM + '\\s*' + UNIT + '?\\s*(?:-|to|and|से)\\s*' + NUM + '\\s*' + UNIT + '(?![a-z])');
   var MAX_RE = new RegExp(MAX_WORDS + FILLER + NUM + '\\s*' + UNIT + '(?![a-z])');
-  var MAX_AFTER_RE = new RegExp(NUM + '\\s*' + UNIT + '\\s*(?:max(?:imum)?|or less)(?![a-z])');
+  var MAX_AFTER_RE = new RegExp(NUM + '\\s*' + UNIT + '\\s*(?:max(?:imum)?\\.?|or less)(?![a-z])');
   var MIN_RE = new RegExp(MIN_WORDS + FILLER + NUM + '\\s*' + UNIT + '(?![a-z])');
   var ANY_SIZE_RE = new RegExp(NUM + '\\s*' + UNIT + '(?![a-z])', 'g');
   var PX_RE = /(\d{2,4})\s*(?:px|pixels?)?\s*x\s*(\d{2,4})\s*(?:px|pixels?)/;

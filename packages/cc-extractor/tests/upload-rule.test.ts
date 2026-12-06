@@ -33,6 +33,8 @@ const cases: Array<[string, string, any]> = [
   ['not exceed', 'Size should not exceed 300 kb', { maxKb: 300 }],
   ['after word', 'Signature 30 KB maximum', { maxKb: 30 }],
   ['min and max', 'minimum 10 KB, maximum 40 KB', { minKb: 10, maxKb: 40 }],
+  ['abbreviated min and max', 'Min. Size 20 KB, Max. Size 50 KB', { minKb: 20, maxKb: 50 }],
+  ['abbreviated with format', 'JPG only. Min. 10 KB / Max. 100 KB', { formats: ['jpg'], minKb: 10, maxKb: 100 }],
   ['lone size is max', 'Upload Aadhaar (PDF, 500 KB)', { formats: ['pdf'], maxKb: 500 }],
   ['cm pair', 'Photo 3.5 cm x 4.5 cm', { widthCm: 3.5, heightCm: 4.5 }],
   ['mm pair', 'Passport photo 35 mm × 45 mm, JPG', { formats: ['jpg'], widthCm: 3.5, heightCm: 4.5 }],

@@ -486,7 +486,7 @@
       if (!rules.maxLength) rules.maxLength = 12;
     }
     if (type === 'file') {
-      var uploadApi = root && root.CcUploadRule;
+      var uploadApi = typeof globalThis !== 'undefined' ? (globalThis as any).CcUploadRule : null;
       var upload = uploadApi && typeof uploadApi.read === 'function' ? uploadApi.read(el, label) : null;
       if (upload) rules.upload = upload;
     }

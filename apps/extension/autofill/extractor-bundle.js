@@ -9,12 +9,12 @@
   "use strict";
   var NUM = "(\\d+(?:\\.\\d+)?)";
   var UNIT = "(kb|mb)";
-  var MAX_WORDS = "(?:max(?:imum)?|up ?to|less than|not (?:to )?exceed(?:ing)?|should not exceed|below|under|within|<=?|\u2264|\u0905\u0927\u093F\u0915\u0924\u092E)";
-  var MIN_WORDS = "(?:min(?:imum)?|at ?least|more than|above|>=?|\u2265|\u0928\u094D\u092F\u0942\u0928\u0924\u092E)";
+  var MAX_WORDS = "(?:max(?:imum)?\\.?|up ?to|less than|not (?:to )?exceed(?:ing)?|should not exceed|below|under|within|<=?|\u2264|\u0905\u0927\u093F\u0915\u0924\u092E)";
+  var MIN_WORDS = "(?:min(?:imum)?\\.?|at ?least|more than|above|>=?|\u2265|\u0928\u094D\u092F\u0942\u0928\u0924\u092E)";
   var FILLER = "(?:\\s*(?:file\\s*)?(?:size\\s*)?(?:of\\s*)?(?:is\\s*)?(?:should be\\s*)?[:\\-]?\\s*)";
   var RANGE_RE = new RegExp(NUM + "\\s*" + UNIT + "?\\s*(?:-|to|and|\u0938\u0947)\\s*" + NUM + "\\s*" + UNIT + "(?![a-z])");
   var MAX_RE = new RegExp(MAX_WORDS + FILLER + NUM + "\\s*" + UNIT + "(?![a-z])");
-  var MAX_AFTER_RE = new RegExp(NUM + "\\s*" + UNIT + "\\s*(?:max(?:imum)?|or less)(?![a-z])");
+  var MAX_AFTER_RE = new RegExp(NUM + "\\s*" + UNIT + "\\s*(?:max(?:imum)?\\.?|or less)(?![a-z])");
   var MIN_RE = new RegExp(MIN_WORDS + FILLER + NUM + "\\s*" + UNIT + "(?![a-z])");
   var ANY_SIZE_RE = new RegExp(NUM + "\\s*" + UNIT + "(?![a-z])", "g");
   var PX_RE = /(\d{2,4})\s*(?:px|pixels?)?\s*x\s*(\d{2,4})\s*(?:px|pixels?)/;
@@ -753,7 +753,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (!rules.maxLength) rules.maxLength = 12;
     }
     if (type === "file") {
-      var uploadApi = root2 && root2.CcUploadRule;
+      var uploadApi = typeof globalThis !== "undefined" ? globalThis.CcUploadRule : null;
       var upload = uploadApi && typeof uploadApi.read === "function" ? uploadApi.read(el, label) : null;
       if (upload) rules.upload = upload;
     }
@@ -1022,8 +1022,6 @@ if (typeof module !== "undefined" && module.exports) {
       if (SKIP_META_HARD_RE.test(meta)) return;
       if (isCarouselChrome(el, getLabel(el) || attrOf(el, "aria-label") || "")) return;
       if (SKIP_META_SOFT_RE.test(meta) && !pageSearch && !HUMAN_GATE_RE.test(meta) && !isJourneyMeta(meta, getLabel(el) || el.placeholder || "")) return;
-      if (t === "radio" && el.closest && el.closest("mat-radio-button")) return;
-      if (t === "checkbox" && el.closest && el.closest("mat-checkbox")) return;
       if (t === "radio" && el.name) {
         if (!radioGroups[el.name]) {
           radioGroups[el.name] = {
@@ -1135,33 +1133,6 @@ if (typeof module !== "undefined" && module.exports) {
           options: null,
           _el: el
         }, el, doc));
-        idx++;
-        return;
-      }
-      var vueSelect = !pageSearch && el.closest ? el.closest(".v-select, .v-autocomplete, .v-combobox") : null;
-      if (vueSelect) {
-        var vueId = vueSelect.id || attrOf(vueSelect, "data-cc-id");
-        if (!vueId) {
-          vueId = "vuetify-select-" + idx;
-          if (vueSelect.setAttribute) vueSelect.setAttribute("data-cc-id", vueId);
-        }
-        var vueSelector = vueSelect.id ? String(vueSelect.id).match(/^\d/) ? '[id="' + vueSelect.id + '"]' : "#" + vueSelect.id : '[data-cc-id="' + vueId + '"]';
-        var vueLabel = getLabel(vueSelect) || label || nearbyText(vueSelect) || "";
-        if (!isGoodLabel(vueLabel)) vueLabel = label || "Select";
-        if (vueLabel) labelList.push(vueLabel.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 15));
-        formFields.push(decorateField({
-          selector: vueSelector,
-          id: vueId,
-          name: el.name || "",
-          value: el.value || "",
-          placeholder: el.placeholder || "",
-          label: vueLabel,
-          type: "ng-dropdown",
-          index: idx,
-          options: [],
-          optionsDynamic: true,
-          _el: vueSelect
-        }, vueSelect, doc));
         idx++;
         return;
       }
@@ -1389,15 +1360,14 @@ if (typeof module !== "undefined") module.exports = root.CcScanMatWidgets;
 /* ==== scan-ng-dropdowns.ts ==== */
 (function(root2) {
   "use strict";
-  var NG_TRIGGER_SEL = ".value-area, .select-type, .ng-value-container, .ng-select-container, .v-field__input, .v-select__selection, .v-field, .ui-selectmenu-button";
-  var NG_CONTAINER_SEL = 'ng-select, ng-dropdown, .ng-select, .ng-dropdown, .v-select, .v-autocomplete, .v-combobox, .ui-selectmenu-button, [class*="custom-dropdown"], [class*="select-control"], [class*="-container"][class*="css-"]';
-  function isAlreadyCaptured(el, existingFields, allowCapturedDescendant) {
+  var NG_TRIGGER_SEL = ".value-area, .select-type, .ng-value-container, .ng-select-container";
+  var NG_CONTAINER_SEL = 'ng-select, ng-dropdown, .ng-select, .ng-dropdown, [class*="custom-dropdown"], [class*="select-control"], [class*="-container"][class*="css-"]';
+  function isAlreadyCaptured(el, existingFields) {
     return existingFields.some(function(f) {
       try {
-        if (f._el === el) return true;
         if (el.matches && el.matches(f.selector)) return true;
+        if (el.querySelector && el.querySelector(f.selector)) return true;
         if (el.closest && el.closest(f.selector)) return true;
-        if (allowCapturedDescendant !== false && el.querySelector && el.querySelector(f.selector)) return true;
         return false;
       } catch (e) {
         return false;
@@ -1407,14 +1377,16 @@ if (typeof module !== "undefined") module.exports = root.CcScanMatWidgets;
   function resolveLabel(el, getLabel) {
     var label = (getLabel(el) || el.getAttribute("aria-label") || "").trim();
     if (!label) {
-      var childLabel = el.querySelector && el.querySelector(':scope > .label, :scope > label, :scope > .field-label, :scope > [class*="label"]');
+      var childLabel = el.querySelector && el.querySelector(
+        ':scope > .label, :scope > label, :scope > .field-label, :scope > [class*="label"]'
+      );
       if (childLabel) label = childLabel.textContent.trim();
     }
     if (!label) {
       var all = el.querySelectorAll && el.querySelectorAll('.label, .field-label, [class*="label"]');
       if (all) {
         var dl = Array.from(all).find(function(n) {
-          return !(n.closest && n.closest(".value-area, .options-list, .ng-dropdown-panel, .dropdown-options, .v-overlay__content, .ui-selectmenu-menu"));
+          return !(n.closest && n.closest(".value-area, .options-list, .ng-dropdown-panel, .dropdown-options"));
         });
         if (dl) label = dl.textContent.trim();
       }
@@ -1435,26 +1407,26 @@ if (typeof module !== "undefined") module.exports = root.CcScanMatWidgets;
     var labelList = [];
     var JOURNEY_RE = /\b(from|to|source|destination|origin|depart|arriv|journey|travel|station|boarding|city|date)\b/i;
     doc.querySelectorAll('[role="combobox"],[role="listbox"]').forEach(function(el) {
-      if (el.tagName === "INPUT" || el.tagName === "SELECT" || blocked(el)) return;
-      if (isAlreadyCaptured(el, existingFields.concat(formFields))) return;
+      if (el.tagName === "INPUT" || el.tagName === "SELECT") return;
+      if (blocked(el)) return;
       var meta = ((el.id || "") + " " + (el.className || "")).toLowerCase();
       var label = getLabel(el) || el.getAttribute("aria-label") || "";
       if (/search|query|filter/i.test(meta) && !JOURNEY_RE.test(meta + " " + label)) return;
       if (!isGoodLabel(label) && !JOURNEY_RE.test(meta + " " + label)) return;
-      if (!isGoodLabel(label) && JOURNEY_RE.test(meta)) label = label || meta.replace(/[_-]+/g, " ").trim().slice(0, 40);
+      if (!isGoodLabel(label) && JOURNEY_RE.test(meta)) {
+        label = label || meta.replace(/[_-]+/g, " ").trim().slice(0, 40);
+      }
       if (!isGoodLabel(label)) return;
-      var tagLower = String(el.tagName || "").toLowerCase();
+      var tagLower = el.tagName.toLowerCase();
       var isNg = tagLower === "ng-select" || el.classList && (el.classList.contains("ng-select") || el.classList.contains("ng-dropdown"));
-      var isVue = !!(el.closest && el.closest(".v-select, .v-autocomplete, .v-combobox")) || /v-select|v-autocomplete|v-combobox/.test(meta);
-      var isJqueryUi = !!(el.closest && el.closest(".ui-selectmenu-button, .ui-selectmenu-menu")) || /ui-selectmenu/.test(meta);
-      var type = isNg || isVue || isJqueryUi ? "ng-dropdown" : "mat-select";
-      var id = el.id || (isVue ? "vuetify-combobox-" : isJqueryUi ? "jqueryui-selectmenu-" : "combobox-") + idx;
+      var type = isNg ? "ng-dropdown" : "mat-select";
+      var id = el.id || "combobox-" + idx;
       if (!el.id) el.setAttribute("data-cc-id", id);
       labelList.push(label.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 15));
       formFields.push({
         selector: el.id ? el.id.match(/^\d/) ? '[id="' + el.id + '"]' : "#" + el.id : '[data-cc-id="' + id + '"]',
         id,
-        name: el.getAttribute("formcontrolname") || el.getAttribute("name") || "",
+        name: el.getAttribute("formcontrolname") || "",
         value: "",
         placeholder: "",
         label,
@@ -1465,19 +1437,20 @@ if (typeof module !== "undefined") module.exports = root.CcScanMatWidgets;
         optionsDynamic: true
       });
     });
-    var candidates = /* @__PURE__ */ new Set();
+    var ngCandidates = /* @__PURE__ */ new Set();
     doc.querySelectorAll(NG_CONTAINER_SEL).forEach(function(el) {
-      candidates.add(el);
+      ngCandidates.add(el);
     });
     doc.querySelectorAll(NG_TRIGGER_SEL).forEach(function(trigger) {
-      var container = trigger.closest && trigger.closest('mat-form-field, .form-field, .form-group, [class*="dropdown"], [class*="select"]');
+      var container = trigger.closest && trigger.closest(
+        'mat-form-field, .form-field, .form-group, [class*="dropdown"], [class*="select"]'
+      );
       if (!container) container = trigger.parentElement;
-      if (container && container !== doc.body) candidates.add(container);
+      if (container && container !== doc.body) ngCandidates.add(container);
     });
-    candidates.forEach(function(el) {
+    ngCandidates.forEach(function(el) {
       if (blocked(el)) return;
-      var isVuetify = !!(el.matches && el.matches(".v-select, .v-autocomplete, .v-combobox"));
-      if (isAlreadyCaptured(el, existingFields.concat(formFields), isVuetify ? false : true)) return;
+      if (isAlreadyCaptured(el, existingFields.concat(formFields))) return;
       var label = resolveLabel(el, getLabel);
       if (!isGoodLabel(label)) return;
       var ddId = "ng-dd-" + idx;
