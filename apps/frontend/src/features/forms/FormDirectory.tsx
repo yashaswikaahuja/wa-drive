@@ -6,7 +6,7 @@ import {
 import api from '../../shared/api';
 import { REVEAL_EASE as EASE, useReveal } from '../../shared/useReveal';
 
-interface FormSpec { width: number; height: number; minKB: number; maxKB: number; format: string; bg: string; }
+interface FormSpec { width: number; height: number; minKB: number; maxKB: number; format: string; bg: string; photoCapture?: 'live'; }
 interface Form {
   id: string; name: string; short_name: string; portal: string; url: string;
   required_documents: string[]; fee: Record<string, number>;
@@ -194,7 +194,7 @@ function FormRow({ f, isOpen, onToggle, style }: { f: Form; isOpen: boolean; onT
           {(f.photo_specs || f.signature_specs) && (
             <div className="grid grid-cols-2 gap-2">
               <SpecChip icon={Camera} label="Photo" spec={f.photo_specs} />
-              {!f.photo_specs && f.signature_specs && (
+              {!f.photo_specs && f.signature_specs?.photoCapture === 'live' && (
                 <div
                   data-live-photo
                   className="rounded-xl px-3 py-2.5"

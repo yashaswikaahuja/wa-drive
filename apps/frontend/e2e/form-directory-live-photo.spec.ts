@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 
 /**
- * Form Directory (#437): a form whose photo is captured live (SSC: no photo spec, a
- * signature spec) shows "Taken live in the form" and no Prepare Photo action. A form
- * with a photo spec keeps Prepare Photo.
+ * Form Directory (#437): a form whose photo is captured live (SSC: no photo spec, and
+ * the signature spec carries photoCapture: 'live') shows "Taken live in the form" and no
+ * Prepare Photo action. A form with only a signature spec and no marker shows neither.
+ * A form with a photo spec keeps Prepare Photo.
  */
 
 const AUTH = {
@@ -21,7 +22,13 @@ const FORMS = [
     id: 'f-ssc', name: 'SSC Combined Higher Secondary Level', short_name: 'SSC CHSL', portal: 'SSC', url: 'https://ssc.gov.in',
     required_documents: ['Aadhaar', 'Signature'], fee: { general: 100 }, fill_count: 0,
     photo_specs: null,
-    signature_specs: { width: 600, height: 200, minKB: 10, maxKB: 20, format: 'jpg', bg: 'white' },
+    signature_specs: { width: 600, height: 200, minKB: 10, maxKB: 20, format: 'jpg', bg: 'white', photoCapture: 'live' },
+  },
+  {
+    id: 'f-sig', name: 'Signature only form', short_name: 'SIG ONLY', portal: 'Other', url: 'https://example.gov.in',
+    required_documents: ['Signature'], fee: { general: 0 }, fill_count: 0,
+    photo_specs: null,
+    signature_specs: { width: 300, height: 100, minKB: 10, maxKB: 30, format: 'jpg', bg: 'white' },
   },
   {
     id: 'f-ibps', name: 'IBPS Probationary Officer', short_name: 'IBPS PO', portal: 'IBPS', url: 'https://www.ibps.in',
@@ -43,13 +50,14 @@ async function setup(page: Page) {
   });
 }
 
-test('live-photo form has no Prepare Photo action; photo-spec form keeps it', async ({ page }) => {
+test('only marked live-photo forms say so; Prepare Photo needs a photo spec', async ({ page }) => {
   await setup(page);
   await page.goto('/app/forms', { waitUntil: 'domcontentloaded' });
-  const ssc = page.getByText('SSC CHSL', { exact: false }).first();
-  await expect(ssc).toBeVisible({ timeout: 30000 });
-  await expect(page.locator('[data-live-photo]')).toHaveCount(1);
-  await expect(page.locator('[data-live-photo]')).toContainText('Taken live in the form');
+  await expect(page.getByText('SSC CHSL', { exact: false }).first()).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText('SIG ONLY', { exact: false }).first()).toBeVisible();
+  const live = page.locator('[data-live-photo]');
+  await expect(live).toHaveCount(1);
+  await expect(live).toContainText('Taken live in the form');
   const prepare = page.getByRole('link', { name: /Prepare Photo/ });
   await expect(prepare).toHaveCount(1);
   await expect(prepare).toHaveAttribute('href', /form=IBPS%20PO/);
