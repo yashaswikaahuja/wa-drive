@@ -54,6 +54,8 @@ let _filesLoadGen = 0;
 let _filesMember = null;
 /** Profile whose Files pane `_filesMember` belongs to; a new profile picks its default again. */
 let _filesMemberFor = null;
+/** The operator tapped a chip; until then each render (cached, then fresh) picks the default again. */
+let _filesMemberPicked = false;
 const FILES_UNSORTED = '__unsorted__';
 /** Rows kept per phone (images and PDFs), and tiles drawn for one chip. */
 const FILES_KEEP_MAX = 1000;
@@ -1483,6 +1485,9 @@ function renderFilesList(files, profile?) {
   const openId = profile?.id ? String(profile.id) : null;
   if (_filesMemberFor !== openId) {
     _filesMemberFor = openId;
+    _filesMemberPicked = false;
+  }
+  if (!_filesMemberPicked) {
     // Opened from a person: start on that person's folder when it has files.
     const own = chips.find((c) => c.id === openId);
     _filesMember = showChips && own && own.count > 0 ? openId : null;
@@ -1532,6 +1537,7 @@ function renderFilesList(files, profile?) {
   filesBodyEl.querySelectorAll('.member-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       _filesMember = chip.getAttribute('data-member') || null;
+      _filesMemberPicked = true;
       renderFilesList(files, profile);
     });
   });
