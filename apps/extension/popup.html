@@ -563,6 +563,39 @@
       grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
       gap: 8px;
     }
+    .member-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 2px 0 10px;
+    }
+    .member-chip {
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid hsl(var(--pt-border));
+      border-radius: 999px;
+      background: hsl(var(--pt-card));
+      color: hsl(var(--pt-ink));
+      font-size: 11px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .member-chip:hover { background: hsl(var(--pt-secondary)); }
+    .member-chip.on {
+      border-color: hsl(var(--pt-marigold));
+      background: hsl(var(--pt-marigold) / 0.14);
+      color: hsl(var(--pt-marigold-deep));
+    }
+    .member-chip-count {
+      color: hsl(var(--pt-muted));
+      font-variant-numeric: tabular-nums;
+      margin-left: 2px;
+    }
     .file-tile {
       display: flex;
       flex-direction: column;

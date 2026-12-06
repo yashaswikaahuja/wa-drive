@@ -50,6 +50,14 @@ const _profileCache = new Map();
 const _filesCache = new Map();
 const _thumbUrls = new Map();
 let _filesLoadGen = 0;
+/** Person chip of the Files pane: null = All, FILES_UNSORTED, or a profile id of the phone. */
+let _filesMember = null;
+/** Profile whose Files pane `_filesMember` belongs to; a new profile picks its default again. */
+let _filesMemberFor = null;
+const FILES_UNSORTED = '__unsorted__';
+/** Rows kept per phone (images and PDFs), and tiles drawn for one chip. */
+const FILES_KEEP_MAX = 1000;
+const FILES_RENDER_MAX = 200;
 let _armedFileId = null;
 let _thumbObserver = null;
 const _thumbQueued = new Set();
@@ -1421,6 +1429,7 @@ function groupDriveFiles(files) {
 
 function closeProfileFiles() {
   _filesOpenId = null;
+  _filesMemberFor = null;
   _armedFileId = null;
   document.body.classList.remove('showing-files');
   try { chrome.runtime.sendMessage({ type: 'cc_file_drag_end' }, () => void chrome.runtime.lastError); } catch { /* sw gone */ }
@@ -1432,14 +1441,76 @@ function paintFilesHeader(profile, count) {
   paintPaneHeader(profile, String(count), count > 0 ? 'ok' : 'warn');
 }
 
-function renderFilesList(files) {
+/** People (profiles) sharing the opened profile's phone, sorted by name. Same list as Hub's folders. */
+function filesPeopleOf(profile) {
+  const phone = getPhone(profile || {});
+  const out = [];
+  const seen = new Set();
+  const add = (p) => {
+    if (!p?.id || seen.has(String(p.id))) return;
+    seen.add(String(p.id));
+    out.push({ id: String(p.id), name: String(p.displayLabel || p.name || 'Unnamed') });
+  };
+  if (phone) for (const p of allProfiles) if (getPhone(p) === phone) add(p);
+  add(profile);
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
+
+/** Chips All / each person / Unsorted, with counts. A file whose person is not on this phone is Unsorted. */
+function filesMemberChips(files, people) {
+  const ids = new Set(people.map((p) => p.id));
+  const counts = new Map();
+  let unsorted = 0;
+  for (const f of files) {
+    if (f.personId && ids.has(f.personId)) counts.set(f.personId, (counts.get(f.personId) || 0) + 1);
+    else unsorted += 1;
+  }
+  const chips = people.map((p) => ({ id: p.id, name: p.name, count: counts.get(p.id) || 0 }));
+  if (unsorted > 0) chips.push({ id: FILES_UNSORTED, name: 'Unsorted', count: unsorted });
+  return { chips, ids };
+}
+
+function renderFilesList(files, profile?) {
   if (!filesBodyEl) return;
   if (!files.length) {
     filesBodyEl.innerHTML = `<div class="detail-empty">No images or PDFs for this customer.</div>`;
     return;
   }
-  const groups = groupDriveFiles(files);
-  filesBodyEl.innerHTML = groups.map((group) =>
+  const people = filesPeopleOf(profile);
+  const { chips, ids } = filesMemberChips(files, people);
+  // One person and nothing unsorted: the chips would only repeat "All".
+  const showChips = people.length > 1 || chips.some((c) => c.id === FILES_UNSORTED);
+  const openId = profile?.id ? String(profile.id) : null;
+  if (_filesMemberFor !== openId) {
+    _filesMemberFor = openId;
+    // Opened from a person: start on that person's folder when it has files.
+    const own = chips.find((c) => c.id === openId);
+    _filesMember = showChips && own && own.count > 0 ? openId : null;
+  }
+  if (!showChips || (_filesMember && !chips.some((c) => c.id === _filesMember))) _filesMember = null;
+  const shown = files.filter((f) => {
+    if (_filesMember == null) return true;
+    const pid = f.personId && ids.has(f.personId) ? f.personId : null;
+    return _filesMember === FILES_UNSORTED ? pid == null : pid === _filesMember;
+  });
+  const visible = shown.slice(0, FILES_RENDER_MAX);
+  const chipHtml = !showChips ? '' :
+    `<div class="member-chips" role="group" aria-label="Filter files by person">` +
+    [{ id: '', name: 'All', count: files.length }, ...chips].map((c) => {
+      const on = (_filesMember || '') === c.id;
+      return `<button type="button" class="member-chip${on ? ' on' : ''}" data-member="${escapeHtml(c.id)}" aria-pressed="${on}">` +
+        `${escapeHtml(c.name)} <span class="member-chip-count">${c.count}</span></button>`;
+    }).join('') +
+    `</div>`;
+  const current = chips.find((c) => c.id === _filesMember);
+  const emptyHtml = !visible.length
+    ? `<div class="detail-empty">No images or PDFs ${current && current.id !== FILES_UNSORTED ? 'filed under ' + escapeHtml(current.name) : 'here'} yet. Tap All to see every file of this number.</div>`
+    : '';
+  const moreHtml = shown.length > visible.length
+    ? `<div class="detail-empty">Showing ${visible.length} of ${shown.length}. Open in Hub for the rest.</div>`
+    : '';
+  const groups = groupDriveFiles(visible);
+  filesBodyEl.innerHTML = chipHtml + emptyHtml + groups.map((group) =>
     `<div class="detail-section">` +
     `<div class="detail-section-title">${escapeHtml(group.title)}</div>` +
     `<div class="file-grid">` +
@@ -1457,9 +1528,15 @@ function renderFilesList(files) {
         `</button>`;
     }).join('') +
     `</div></div>`
-  ).join('');
-  bindFileTiles(files);
-  observeFileThumbs(files);
+  ).join('') + moreHtml;
+  filesBodyEl.querySelectorAll('.member-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      _filesMember = chip.getAttribute('data-member') || null;
+      renderFilesList(files, profile);
+    });
+  });
+  bindFileTiles(visible);
+  observeFileThumbs(visible);
 }
 
 function bindFileTiles(files) {
@@ -1633,7 +1710,7 @@ async function loadAndRenderFiles(profile) {
     return;
   }
   const cached = _filesCache.get(id);
-  if (cached) renderFilesList(cached);
+  if (cached) renderFilesList(cached, profile);
   else filesBodyEl.innerHTML = `<div class="detail-empty">Loading files…</div>`;
   const gen = ++_filesLoadGen;
   try {
@@ -1660,13 +1737,14 @@ async function loadAndRenderFiles(profile) {
         tag: row.tag ? String(row.tag).slice(0, 40) : '',
         kind: typed.kind,
         mimeType: typed.mimeType,
+        personId: row.personId ? String(row.personId).slice(0, 80) : null,
       });
-      if (files.length >= 200) break;
+      if (files.length >= FILES_KEEP_MAX) break;
     }
     _filesCache.set(id, files);
     if (gen !== _filesLoadGen || _filesOpenId !== id) return;
     paintFilesHeader(profile, files.length);
-    renderFilesList(files);
+    renderFilesList(files, profile);
   } catch {
     if (gen !== _filesLoadGen || _filesOpenId !== id) return;
     if (!cached) filesBodyEl.innerHTML = `<div class="detail-empty">Could not load this folder.</div>`;
