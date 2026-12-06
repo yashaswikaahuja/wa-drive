@@ -2245,21 +2245,46 @@ scrollRoot.CcScrollPage = { scrollPage };
     });
     if (!res.ok) return { ok: false, error: "files_fetch_" + res.status };
     var rows = await res.json();
+    return pickListedFiles(Array.isArray(rows) ? rows : [], spec && spec.profileId, !!(spec && spec.includeUnsorted));
+  }
+  function pickListedFiles(list, profileId, includeUnsorted) {
+    var personId = profileId ? String(profileId) : "";
     var files = [];
-    var list = Array.isArray(rows) ? rows : [];
-    for (var i = 0; i < list.length && files.length < 80; i++) {
+    var unsortedCount = 0;
+    var otherPeopleCount = 0;
+    for (var i = 0; i < list.length; i++) {
       var row = list[i];
       if (!row || !row.id) continue;
       var typed = fileKindOf(row.mimeType, row.fileName);
       if (!typed) continue;
-      files.push({
+      var unsorted = false;
+      if (personId) {
+        var rowPerson = row.personId ? String(row.personId) : "";
+        if (!rowPerson) {
+          unsortedCount++;
+          if (!includeUnsorted) continue;
+          unsorted = true;
+        } else if (rowPerson !== personId) {
+          otherPeopleCount++;
+          continue;
+        }
+      }
+      if (files.length >= 80) continue;
+      var item = {
         id: String(row.id).slice(0, 80),
         tag: row.tag ? String(row.tag).slice(0, 40) : "",
         kind: typed.kind,
         mimeType: typed.mimeType
-      });
+      };
+      if (unsorted) item.unsorted = true;
+      files.push(item);
     }
-    return { ok: true, files, fileCount: files.length };
+    var out = { ok: true, files, fileCount: files.length };
+    if (personId) {
+      out.unsortedCount = unsortedCount;
+      out.otherPeopleCount = otherPeopleCount;
+    }
+    return out;
   }
   async function runUploadFile(spec) {
     var tab = await pickWebTab(spec && spec.tabId);

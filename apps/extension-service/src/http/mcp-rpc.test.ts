@@ -285,7 +285,16 @@ const listedFiles = await respondToMcp({
 }, 'ws-9', run);
 assert.equal(calls[calls.length - 1].body.task, 'list_files');
 assert.equal(calls[calls.length - 1].body.profileId, 'p1');
+assert.equal(calls[calls.length - 1].body.includeUnsorted, false);
 assert.equal(JSON.parse(listedFiles.body.result.content[0].text).ok, true);
+
+await respondToMcp({
+  jsonrpc: '2.0',
+  id: '18b',
+  method: 'tools/call',
+  params: { name: 'list_files', arguments: { profileId: 'p1', includeUnsorted: true } },
+}, 'ws-9', run);
+assert.equal(calls[calls.length - 1].body.includeUnsorted, true);
 
 const uploaded = await respondToMcp({
   jsonrpc: '2.0',

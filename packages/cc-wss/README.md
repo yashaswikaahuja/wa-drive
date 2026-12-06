@@ -13,4 +13,8 @@ CyberControl service-worker WSS client - reconnect, session, ws-client
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Service-worker side of the extension's socket to extension-service: connect and reconnect, session state, and the `browser_task` handlers the MCP tools run (`wss-session.ts`).
+
+- `list_files` is per person. With a `profileId`, `pickListedFiles` returns only files whose `personId` is that profile. Files filed under another person on the phone are dropped and counted in `otherPeopleCount`; files with no person are counted in `unsortedCount` and listed (with `unsorted: true`) only when the task carries `includeUnsorted`. A shared family phone must never hand the agent a sibling's document. Contract: `docs/mcp-browser.md`.
+- `upload_file` only accepts a Hub file id, an http(s) URL or capped base64, never a computer path, and never submits the form.
+- No business planning here. The server decides what to fill; this package carries tasks and replies.

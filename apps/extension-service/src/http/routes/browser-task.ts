@@ -315,6 +315,7 @@ export async function executeBrowserTask(workspaceId: string, body: any) {
       type: 'browser_task',
       task: 'list_files',
       profileId: body && body.profileId ? String(body.profileId).slice(0, 80) : '',
+      includeUnsorted: !!(body && body.includeUnsorted === true),
       taskId,
     };
     timeoutMs = 20000;

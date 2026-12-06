@@ -35,6 +35,8 @@ Repo map: `docs/REPO-MAP.md`.
 | `DELETE /api/adapters/:hostname/:componentClass` | Remove an adapter | Bearer JWT | `data/adapters.json` |
 | `GET  /health` | Health check | none | — |
 
+MCP browser tools (`src/http/mcp-rpc.ts`, run over the socket by `src/http/routes/browser-task.ts`) are documented in `docs/mcp-browser.md`. `list_files` with a `profileId` lists only that person's files; `includeUnsorted` (boolean) is passed through so the agent can list unsorted files after asking the operator.
+
 Mapping backfill (`src/http/routes/label-mapper.ts`) and the knowledge seed
 (`scripts/seed-knowledge.ts`) follow the extension's address levels: Anchal, Tehsil and Sub District
 labels map to `sub_district`, Anumandal and Sub-Division to `sub_division`, a label naming the block
