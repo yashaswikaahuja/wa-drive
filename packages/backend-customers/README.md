@@ -26,6 +26,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **Folder routes** (`src/personFolders.ts`, tested in `src/personFolders.test.ts`; contract in
   `docs/contracts/person-folders.md`): move files to a person or Unsorted
   (`PATCH /files/person`), rename (`POST /persons/:id/rename`) and merge
-  (`POST /persons/:id/merge`). Each holds the same per-phone advisory lock as automatic filing.
+  (`POST /persons/:id/merge`). Each holds the same per-phone advisory lock as automatic filing and
+  re-reads the people inside it.
   Rename and merge re-key `extraction_cache.person_key`, so a profile keeps its extracted fields.
   `POST /upload` with a `personId` of the same phone files the upload under that person.

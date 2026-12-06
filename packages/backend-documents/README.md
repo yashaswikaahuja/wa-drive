@@ -49,7 +49,8 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   profile of the same phone. Files stay in Drive. `person_source` records how:
   - `name`: the document's extracted name matched or created the person (`upsertProfileFromExtraction`,
     whole-name fuzzy match within the phone, now returning the profile id and serialised per phone
-    with an advisory lock so one new person gets one profile).
+    with an advisory lock so one new person gets one profile; the file is linked inside that same
+    lock, so a merge or rename of the phone cannot land between match and link).
   - `nearby`: no name (photo, signature, Aadhaar back, "Needs type"): the only person whose named
     document arrived within 30 min (`NEARBY_WINDOW_MS`). Two or more people in the window (a ration
     or Ayushman card family burst) leaves it unsorted for the operator.

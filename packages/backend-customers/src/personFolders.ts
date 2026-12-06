@@ -116,17 +116,20 @@ export function registerPersonFolderRoutes(router: Router): void {
       const person = await activePerson(ws, req.params.id);
       if (!person) return res.status(404).json({ error: 'Person not found' });
       const phone = String(person.phone || '');
-      const oldKey = personKeyOf(person.display_label || person.name);
       const newKey = personKeyOf(name);
       const result = await withPhoneLock(ws, phone, async (q) => {
+        // Re-read under the lock: a merge or another rename may have run since.
+        const { rows: people } = await q(
+          `SELECT id, name, display_label FROM profiles
+           WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL`,
+          [ws, phone],
+        );
+        const me = people.find((p: any) => p.id === person.id);
+        if (!me) return { gone: true, conflict: null };
+        const oldKey = personKeyOf(me.display_label || me.name);
         if (newKey !== oldKey) {
-          const { rows: clash } = await q(
-            `SELECT id, name, display_label FROM profiles
-             WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL AND id <> $3`,
-            [ws, phone, person.id],
-          );
-          const other = clash.find((p: any) => personKeyOf(p.display_label || p.name) === newKey);
-          if (other) return { conflict: other.id as string };
+          const other = people.find((p: any) => p.id !== person.id && personKeyOf(p.display_label || p.name) === newKey);
+          if (other) return { gone: false, conflict: other.id as string };
           await q(
             'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
             [newKey, ws, phone, oldKey],
@@ -136,8 +139,9 @@ export function registerPersonFolderRoutes(router: Router): void {
           'UPDATE profiles SET display_label = $1, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
           [name, req.user.userId, person.id, ws],
         );
-        return { conflict: null };
+        return { gone: false, conflict: null };
       });
+      if (result.gone) return res.status(404).json({ error: 'Person not found' });
       if (result.conflict) {
         return res.status(409).json({ error: 'Another person on this phone already has that name. Merge them instead.', personId: result.conflict });
       }
@@ -160,14 +164,19 @@ export function registerPersonFolderRoutes(router: Router): void {
       if (!from || !into) return res.status(404).json({ error: 'Person not found' });
       const phone = String(from.phone || '');
       if (String(into.phone || '') !== phone) return res.status(400).json({ error: 'Both people must be on the same customer phone' });
-      const fromKey = personKeyOf(from.display_label || from.name);
-      const intoKey = personKeyOf(into.display_label || into.name);
       const moved = await withPhoneLock(ws, phone, async (q) => {
+        // Re-read under the lock: a rename or merge may have run since (keys and saved values).
         const { rows: still } = await q(
-          'SELECT id FROM profiles WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL',
+          `SELECT id, name, display_label, data FROM profiles
+           WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL`,
           [[from.id, into.id], ws],
         );
-        if (still.length !== 2) return null;
+        const cur = new Map(still.map((p: any) => [p.id, p]));
+        const f = cur.get(from.id) as any;
+        const t = cur.get(into.id) as any;
+        if (!f || !t) return null;
+        const fromKey = personKeyOf(f.display_label || f.name);
+        const intoKey = personKeyOf(t.display_label || t.name);
         // Moved files are an operator decision now, so the pin refresh below keeps them here.
         // Name links stay 'name' (re-pinning never touches those either).
         const r = await q(
@@ -187,7 +196,7 @@ export function registerPersonFolderRoutes(router: Router): void {
           `UPDATE profiles SET data = COALESCE($1::jsonb, '{}'::jsonb) || COALESCE(data, '{}'::jsonb),
                   updated_by = $2, updated_at = now()
            WHERE id = $3 AND workspace_id = $4`,
-          [JSON.stringify(from.data || {}), req.user.userId, into.id, ws],
+          [JSON.stringify(f.data || {}), req.user.userId, into.id, ws],
         );
         await q('UPDATE profiles SET deleted_at = now() WHERE id = $1 AND workspace_id = $2', [from.id, ws]);
         return r.rowCount as number;
@@ -210,13 +219,13 @@ export function registerPersonFolderRoutes(router: Router): void {
 export async function linkUploadToPerson(workspaceId: string, phone: string, fileId: string, personId: unknown): Promise<void> {
   if (typeof personId !== 'string' || !UUID.test(personId)) return;
   try {
-    await pool.query(
+    await withPhoneLock(workspaceId, phone, (q) => q(
       `UPDATE drive_files SET person_id = $1, person_source = 'operator'
        WHERE id = $2 AND workspace_id = $3 AND EXISTS (
          SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $3 AND p.deleted_at IS NULL
            AND p.primary_contact_phone = drive_files.customer_id)`,
       [personId, fileId, workspaceId],
-    );
+    ));
   } catch (e: any) {
     console.warn(`[PersonFolders] upload link ${maskPhone(phone)}: ${e.message}`);
   }

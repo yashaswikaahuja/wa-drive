@@ -801,6 +801,13 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
         `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
         [personKey, phone, fileId, workspaceId]
       );
+      // File it under the person inside the same lock, so a merge or rename of this phone
+      // cannot slip in between the match and the link (not over an operator move).
+      await client.query(
+        `UPDATE drive_files SET person_id = $1, person_source = 'name'
+         WHERE id = $2 AND workspace_id = $3 AND person_source IS DISTINCT FROM 'operator'`,
+        [personId, fileId, workspaceId]
+      );
     }
     await client.query('COMMIT');
     return personId || null;
