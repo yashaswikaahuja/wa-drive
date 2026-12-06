@@ -16,7 +16,11 @@
 
 ALTER TABLE forms ADD COLUMN IF NOT EXISTS photo_capture TEXT;
 
-UPDATE forms SET photo_capture = 'live' WHERE short_name IN ('SSC CHSL', 'SSC CGL', 'SSC MTS');
+-- The seed listed 'Photo' under required documents for these forms; there is no photo file to bring.
+UPDATE forms
+SET photo_capture = 'live',
+    required_documents = array_remove(required_documents, 'Photo')
+WHERE short_name IN ('SSC CHSL', 'SSC CGL', 'SSC MTS');
 
 UPDATE forms
 SET photo_specs = NULL,
