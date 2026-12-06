@@ -5,7 +5,8 @@
 --   name         the document's extracted name matched (or created) that person
 --   nearby       no name on the file; the only person whose named document arrived within 30 min
 --   only_person  no name on the file; the phone has exactly one person
---   operator     moved by hand; never changed automatically
+--   operator     moved by hand, or held Unsorted (person_id NULL) after its person was deleted;
+--                never changed automatically
 -- NULL person_id = "Unsorted". person_checked_at marks files the filing step has looked at (the
 -- slow backfill picks rows where it is NULL).
 ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS person_id UUID REFERENCES profiles(id) ON DELETE SET NULL;

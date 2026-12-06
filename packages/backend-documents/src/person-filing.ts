@@ -112,8 +112,12 @@ export async function householdChanged(workspaceId: string, phone: string, delet
   if (!/^\d{7,13}$/.test(String(phone || ''))) return;
   try {
     if (deletedPersonIds.length) {
+      // Their own (named or hand-moved) documents stay Unsorted: marked as an operator decision so
+      // the pins never hand them to another person. Files only pinned by time can be re-pinned.
       await pool.query(
-        `UPDATE drive_files SET person_id = NULL, person_source = NULL
+        `UPDATE drive_files
+         SET person_id = NULL,
+             person_source = CASE WHEN person_source IN ('name', 'operator') THEN 'operator' ELSE NULL END
          WHERE workspace_id = $1 AND person_id = ANY($2::uuid[])`,
         [workspaceId, deletedPersonIds],
       );

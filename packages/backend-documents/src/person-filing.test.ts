@@ -52,6 +52,11 @@ test('an operator-moved file is an anchor for nearby photos', () => {
   assert.deepEqual(planPins(files, ['ramesh', 'sunita']), [{ id: 'photo', personId: 'sunita', source: 'nearby' }]);
 });
 
+test('a deleted person\'s documents (operator-held Unsorted) never go to the remaining person', () => {
+  const files = [f('their-aadhaar', 0, null, 'operator'), f('photo', 1)];
+  assert.deepEqual(planPins(files, ['ramesh']), [{ id: 'photo', personId: 'ramesh', source: 'only_person' }]);
+});
+
 test('personNameOf: names come only from typed documents', () => {
   assert.equal(personNameOf({ document_type: { value: 'aadhaar' }, name: { value: 'Ramesh Kumar' } }), 'Ramesh Kumar');
   assert.equal(personNameOf({ document_type: { value: 'photo' }, name: { value: 'X Y' } }), '');

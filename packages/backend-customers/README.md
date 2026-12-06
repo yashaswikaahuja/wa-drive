@@ -19,6 +19,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   customer names, raw phones or document field values.
 - **Per-person folders:** every route that adds or deletes a person of a phone (`POST /persons`,
   `PATCH /persons/:id` when it creates one, `DELETE /persons/:id`, `DELETE /households/:phone`,
-  `POST /import-shared`) calls `householdChanged` from backend-documents after answering. It
-  unlinks a deleted person's files and re-runs the pins, so files pinned to "the only person" go
-  back to Unsorted when a second person appears.
+  `POST /import-shared`) calls `householdChanged` from backend-documents after answering. A deleted
+  person's own documents stay in Unsorted (held as an operator decision, never handed to another
+  person); files only pinned to them by time are re-pinned. Pins are re-run, so files pinned to
+  "the only person" go back to Unsorted when a second person appears.
