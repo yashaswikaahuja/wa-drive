@@ -163,10 +163,16 @@ Lists Hub image and PDF files this workspace can put on a form. Each row is `id`
 {}
 ```
 
-Pass `profileId` from `list_profiles` to list that customer’s files:
+Pass `profileId` from `list_profiles` to list that person’s files:
 
 ```json
 { "profileId": "the id from list_profiles" }
+```
+
+A phone is shared by a family, so the list is per person, not per phone. Files filed under another family member on the same phone are never returned; the result reports how many as `otherPeopleCount`. Files not sorted to anyone yet are counted in `unsortedCount` but not listed. Ask the operator before using one, then call again with `includeUnsorted: true` to list them with `unsorted: true` on each row:
+
+```json
+{ "profileId": "the id from list_profiles", "includeUnsorted": true }
 ```
 
 Use an `id` as `fileId` on `upload_file`. If this tool returns `unknown task`, the operator needs to reload the unpacked extension.
