@@ -168,8 +168,12 @@ export function registerPersonFolderRoutes(router: Router): void {
           [[from.id, into.id], ws],
         );
         if (still.length !== 2) return null;
+        // Moved files are an operator decision now, so the pin refresh below keeps them here.
+        // Name links stay 'name' (re-pinning never touches those either).
         const r = await q(
-          'UPDATE drive_files SET person_id = $1 WHERE workspace_id = $2 AND person_id = $3',
+          `UPDATE drive_files SET person_id = $1,
+                  person_source = CASE WHEN person_source = 'name' THEN 'name' ELSE 'operator' END
+           WHERE workspace_id = $2 AND person_id = $3`,
           [into.id, ws, from.id],
         );
         if (fromKey !== intoKey) {

@@ -30,8 +30,9 @@ that name (merge them instead); `404` unknown person.
 
 ## Merge two people: `POST /api/customers/persons/:id/merge`
 
-Body `{ "intoId": "<uuid>" }`, both on the same phone. Moves `:id`'s files and extractions to
-`intoId`, adds saved values only `:id` had (`intoId`'s win), then soft-deletes `:id`.
+Body `{ "intoId": "<uuid>" }`, both on the same phone. Moves `:id`'s files (time-pinned ones
+become `operator`, so re-pinning keeps them) and extractions to `intoId`, adds saved values only
+`:id` had (`intoId`'s win), then soft-deletes `:id`.
 `200 { ok, id, movedFiles }`; `400` same id or different phones; `404` unknown person.
 
 ## Upload into a person's folder
