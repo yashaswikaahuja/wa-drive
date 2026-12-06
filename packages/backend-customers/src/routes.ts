@@ -4,10 +4,12 @@ import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
 import { autoExtractInBackground, deriveProfile, householdChanged } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
+import { linkUploadToPerson, registerPersonFolderRoutes } from './personFolders.js';
 import { learnFromProfile } from '@cybercontrol/backend-address';
 
 const router: ExpressRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+registerPersonFolderRoutes(router);
 
 // GET /api/customers/households
 router.get('/households', authMiddleware, async (req: any, res) => {
@@ -390,6 +392,8 @@ router.post('/upload', authMiddleware, upload.single('file') as any, async (req:
        VALUES($1,$2,$3,$4,$5,$6,now(),$7,$8,$9,$10) ON CONFLICT(id) DO NOTHING`,
       [fileId, wsId, fileName, phone, personName || '', `https://drive.google.com/thumbnail?id=${fileId}&sz=w200`, source, sourceMetadata ? JSON.stringify(sourceMetadata) : null, mimetype, fileId]
     );
+    // Uploaded inside a person's folder (File Manager): file it there.
+    await linkUploadToPerson(wsId, String(phone), fileId, req.body.personId);
 
     // Auto-extract in background
     autoExtractInBackground(req.file.buffer, fileId, wsId, mimetype, phone);

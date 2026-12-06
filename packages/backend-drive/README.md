@@ -25,6 +25,9 @@ Linking Drive:
    window (`APP_ORIGIN` only) that Drive is connected.
 3. `GET /api/drive/auth` (the old entry point that took any workspace id) answers 410.
 
+File list: `GET /api/drive/files/ws` returns each file's `personId` (its per-person folder, or
+null for Unsorted; see `docs/contracts/person-folders.md`).
+
 Error pages never echo error text from Google or the request.
 
 Every file route checks that the file belongs to the caller's workspace. Deleting a file also

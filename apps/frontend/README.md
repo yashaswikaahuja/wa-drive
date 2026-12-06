@@ -42,3 +42,11 @@ Only parts documented so far:
   when `new_whatsapp_file` or the inbox list brings that file, turns into "Could not receive"
   after 4 minutes, and is dropped after 15. Contract:
   [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).
+- **Per-person folders** (`src/features/files/FileManager.tsx`, dialogs in
+  `PersonFolderDialogs.tsx`): a customer phone with people (from `/customers/households`) opens on
+  one folder per person plus "Unsorted" (files with no person); a phone without people shows its
+  files as before. Up/Back go one level up. Inside a person: Rename and Merge into…; files move
+  with right-click or the selection bar's "Move to…", and an upload inside a person folder is
+  filed there. Keyboard shortcuts stay off at the person-folder level, where no file is on screen.
+  Test: `e2e/file-manager-person-folders.spec.ts`. Contract:
+  [`docs/contracts/person-folders.md`](../../docs/contracts/person-folders.md).
