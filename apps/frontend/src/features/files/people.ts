@@ -29,7 +29,16 @@ export async function loadPeopleByPhone(): Promise<PeopleByPhone> {
   }
 }
 
-/** Move files (all of one phone) to a person of that phone, or to Unsorted (null). */
+/** The move route takes at most this many files per request. */
+export const MOVE_BATCH = 500;
+
+/** Move files (all of one phone) to a person of that phone, or to Unsorted (null), 500 at a time. */
 export async function moveFilesToPerson(fileIds: string[], personId: string | null): Promise<void> {
-  await api.patch('/customers/files/person', { fileIds, personId }, { skipErrorToast: true } as any);
+  for (let i = 0; i < fileIds.length; i += MOVE_BATCH) {
+    await api.patch(
+      '/customers/files/person',
+      { fileIds: fileIds.slice(i, i + MOVE_BATCH), personId },
+      { skipErrorToast: true } as any,
+    );
+  }
 }
