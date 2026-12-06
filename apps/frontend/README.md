@@ -50,3 +50,8 @@ Only parts documented so far:
   filed there. Keyboard shortcuts stay off at the person-folder level, where no file is on screen.
   Test: `e2e/file-manager-person-folders.spec.ts`. Contract:
   [`docs/contracts/person-folders.md`](../../docs/contracts/person-folders.md).
+- **Member chips** (`WhatsApp.tsx`): a chat whose phone has people shows chips under the header:
+  All, one per person and Unsorted, each with its file count. A chip filters the chat to that
+  person's files. Selected files move to a person with the selection bar's **Move** (same dialog
+  as the File Manager; `src/features/files/people.ts` loads people and calls the move route). A
+  chat without people looks as before. Test: `e2e/whatsapp-member-chips.spec.ts`.
