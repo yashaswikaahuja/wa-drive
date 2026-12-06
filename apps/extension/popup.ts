@@ -50,14 +50,11 @@ const _profileCache = new Map();
 const _filesCache = new Map();
 const _thumbUrls = new Map();
 let _filesLoadGen = 0;
-/** Person chip of the Files pane: null = All, FILES_UNSORTED, or a profile id of the phone. */
-let _filesMember = null;
-/** Profile whose Files pane `_filesMember` belongs to; a new profile picks its default again. */
+/** Files pane shows only the opened person's files; Unsorted ones sit in a section that opens on tap. */
+let _filesUnsortedOpen = false;
+/** Profile `_filesUnsortedOpen` belongs to; a new profile starts closed again. */
 let _filesMemberFor = null;
-/** The operator tapped a chip; until then each render (cached, then fresh) picks the default again. */
-let _filesMemberPicked = false;
-const FILES_UNSORTED = '__unsorted__';
-/** Rows kept per phone (images and PDFs), and tiles drawn for one chip. */
+/** Rows kept per phone (images and PDFs), and tiles drawn per section. */
 const FILES_KEEP_MAX = 1000;
 const FILES_RENDER_MAX = 200;
 let _armedFileId = null;
@@ -1458,64 +1455,13 @@ function filesPeopleOf(profile) {
   return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
-/** Chips All / each person / Unsorted, with counts. A file whose person is not on this phone is Unsorted. */
-function filesMemberChips(files, people) {
-  const ids = new Set(people.map((p) => p.id));
-  const counts = new Map();
-  let unsorted = 0;
-  for (const f of files) {
-    if (f.personId && ids.has(f.personId)) counts.set(f.personId, (counts.get(f.personId) || 0) + 1);
-    else unsorted += 1;
-  }
-  const chips = people.map((p) => ({ id: p.id, name: p.name, count: counts.get(p.id) || 0 }));
-  if (unsorted > 0) chips.push({ id: FILES_UNSORTED, name: 'Unsorted', count: unsorted });
-  return { chips, ids };
-}
-
-function renderFilesList(files, profile?) {
-  if (!filesBodyEl) return;
-  if (!files.length) {
-    filesBodyEl.innerHTML = `<div class="detail-empty">No images or PDFs for this customer.</div>`;
-    return;
-  }
-  const people = filesPeopleOf(profile);
-  const { chips, ids } = filesMemberChips(files, people);
-  // One person and nothing unsorted: the chips would only repeat "All".
-  const showChips = people.length > 1 || chips.some((c) => c.id === FILES_UNSORTED);
-  const openId = profile?.id ? String(profile.id) : null;
-  if (_filesMemberFor !== openId) {
-    _filesMemberFor = openId;
-    _filesMemberPicked = false;
-  }
-  if (!_filesMemberPicked) {
-    // Opened from a person: start on that person's folder when it has files.
-    const own = chips.find((c) => c.id === openId);
-    _filesMember = showChips && own && own.count > 0 ? openId : null;
-  }
-  if (!showChips || (_filesMember && !chips.some((c) => c.id === _filesMember))) _filesMember = null;
-  const shown = files.filter((f) => {
-    if (_filesMember == null) return true;
-    const pid = f.personId && ids.has(f.personId) ? f.personId : null;
-    return _filesMember === FILES_UNSORTED ? pid == null : pid === _filesMember;
-  });
-  const visible = shown.slice(0, FILES_RENDER_MAX);
-  const chipHtml = !showChips ? '' :
-    `<div class="member-chips" role="group" aria-label="Filter files by person">` +
-    [{ id: '', name: 'All', count: files.length }, ...chips].map((c) => {
-      const on = (_filesMember || '') === c.id;
-      return `<button type="button" class="member-chip${on ? ' on' : ''}" data-member="${escapeHtml(c.id)}" aria-pressed="${on}">` +
-        `${escapeHtml(c.name)} <span class="member-chip-count">${c.count}</span></button>`;
-    }).join('') +
-    `</div>`;
-  const current = chips.find((c) => c.id === _filesMember);
-  const emptyHtml = !visible.length
-    ? `<div class="detail-empty">No images or PDFs ${current && current.id !== FILES_UNSORTED ? 'filed under ' + escapeHtml(current.name) : 'here'} yet. Tap All to see every file of this number.</div>`
+/** Tag groups (Aadhaar, PAN, ...) of `files` as tiles, at most FILES_RENDER_MAX. */
+function fileGroupsHtml(files) {
+  const visible = files.slice(0, FILES_RENDER_MAX);
+  const more = files.length > visible.length
+    ? `<div class="detail-empty">Showing ${visible.length} of ${files.length}. Open in Hub for the rest.</div>`
     : '';
-  const moreHtml = shown.length > visible.length
-    ? `<div class="detail-empty">Showing ${visible.length} of ${shown.length}. Open in Hub for the rest.</div>`
-    : '';
-  const groups = groupDriveFiles(visible);
-  filesBodyEl.innerHTML = chipHtml + emptyHtml + groups.map((group) =>
+  const html = groupDriveFiles(visible).map((group) =>
     `<div class="detail-section">` +
     `<div class="detail-section-title">${escapeHtml(group.title)}</div>` +
     `<div class="file-grid">` +
@@ -1533,16 +1479,52 @@ function renderFilesList(files, profile?) {
         `</button>`;
     }).join('') +
     `</div></div>`
-  ).join('') + moreHtml;
-  filesBodyEl.querySelectorAll('.member-chip').forEach((chip) => {
-    chip.addEventListener('click', () => {
-      _filesMember = chip.getAttribute('data-member') || null;
-      _filesMemberPicked = true;
-      renderFilesList(files, profile);
-    });
+  ).join('') + more;
+  return { html, visible };
+}
+
+/**
+ * Files of the opened person only. Other people of the same phone are hidden. Files not filed
+ * under anyone yet (or under a person not on this phone) sit in "Not sorted yet", closed until tapped.
+ */
+function renderFilesList(files, profile?) {
+  if (!filesBodyEl) return;
+  if (!files.length) {
+    filesBodyEl.innerHTML = `<div class="detail-empty">No images or PDFs for this customer.</div>`;
+    return;
+  }
+  const openId = profile?.id ? String(profile.id) : null;
+  if (_filesMemberFor !== openId) {
+    _filesMemberFor = openId;
+    _filesUnsortedOpen = false;
+  }
+  const people = filesPeopleOf(profile);
+  const ids = new Set(people.map((p) => p.id));
+  const own = openId ? files.filter((f) => f.personId === openId) : files;
+  const unsorted = openId ? files.filter((f) => !f.personId || !ids.has(f.personId)) : [];
+  const name = escapeHtml(String(profile?.displayLabel || profile?.name || 'this person'));
+  if (profile) paintFilesHeader(profile, own.length);
+
+  const ownPart = fileGroupsHtml(own);
+  let html = own.length ? ownPart.html : `<div class="detail-empty">No files filed under ${name} yet.</div>`;
+  let shown = ownPart.visible;
+  if (unsorted.length) {
+    html += `<button type="button" class="unsorted-toggle" aria-expanded="${_filesUnsortedOpen}">` +
+      `${_filesUnsortedOpen ? 'Hide' : 'Show'} files not sorted yet <span class="member-chip-count">${unsorted.length}</span></button>`;
+    if (_filesUnsortedOpen) {
+      const part = fileGroupsHtml(unsorted);
+      html += `<div class="unsorted-files">${part.html}</div>`;
+      shown = shown.concat(part.visible);
+    }
+  }
+  filesBodyEl.innerHTML = html;
+  const toggle = filesBodyEl.querySelector('.unsorted-toggle');
+  if (toggle) toggle.addEventListener('click', () => {
+    _filesUnsortedOpen = !_filesUnsortedOpen;
+    renderFilesList(files, profile);
   });
-  bindFileTiles(visible);
-  observeFileThumbs(visible);
+  bindFileTiles(shown);
+  observeFileThumbs(shown);
 }
 
 function bindFileTiles(files) {
@@ -1709,7 +1691,7 @@ async function loadAndRenderFiles(profile) {
   const id = profile?.id;
   if (!id || !filesBodyEl) return;
   const phone = getPhone(profile);
-  paintFilesHeader(profile, (_filesCache.get(id) || []).length);
+  paintFilesHeader(profile, 0);
   if (!phone) {
     filesBodyEl.innerHTML = `<div class="detail-empty">No phone on file — files are stored by phone number.</div>`;
     paintPaneHeader(profile, '0', 'warn');
@@ -1749,7 +1731,6 @@ async function loadAndRenderFiles(profile) {
     }
     _filesCache.set(id, files);
     if (gen !== _filesLoadGen || _filesOpenId !== id) return;
-    paintFilesHeader(profile, files.length);
     renderFilesList(files, profile);
   } catch {
     if (gen !== _filesLoadGen || _filesOpenId !== id) return;

@@ -2,9 +2,10 @@
 
 Owners: `packages/backend-customers` (backend) serves the routes; `packages/backend-drive` adds
 `personId` to the file list. `apps/frontend` shows them: folders in `features/files/FileManager.tsx`, member chips in `features/whatsapp/WhatsApp.tsx`.
-The Chrome extension (`apps/extension/popup.ts`, Files pane) shows the same chips read-only. It
-takes people from its own customer list (`profiles_list` over WSS, `GET /profiles` fallback),
-grouped by phone, instead of calling `/customers/households`.
+The Chrome extension (`apps/extension/popup.ts`, Files pane) shows only the opened person's files,
+with unsorted ones behind a button; read-only. It takes people from its own customer list
+(`profiles_list` over WSS, `GET /profiles` fallback), grouped by phone, instead of calling
+`/customers/households`.
 Background: `docs/decisions/per-person-folders.md`.
 
 Files stay in Google Drive. A file's folder is `drive_files.person_id`, a person (`profiles` row)
