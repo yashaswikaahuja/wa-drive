@@ -5,17 +5,20 @@
 --   https://www.pw.live/ssc/exams/ssc-chsl-photo-and-signature-size
 --   https://www.pw.live/ssc/exams/ssc-cgl-photo-and-signature-size-2026
 --   https://testbook.com/ssc-mts/signature-resize
--- Only rows still carrying the old seeded values change, so specs an owner already edited
--- in the owner panel are kept.
+-- A row changes only while both specs are still exactly the seeded values, so a photo or
+-- signature spec an owner edited in the owner panel (FormsPanel edits them separately) is
+-- kept untouched.
 
 UPDATE forms
 SET photo_specs = NULL,
     signature_specs = '{"width":600,"height":200,"minKB":10,"maxKB":20,"format":"jpg","bg":"white","source":"https://www.pw.live/ssc/exams/ssc-chsl-photo-and-signature-size","checked":"2026-12-06"}'::jsonb
 WHERE short_name IN ('SSC CHSL', 'SSC MTS')
-  AND photo_specs->>'width' = '100' AND photo_specs->>'maxKB' = '12';
+  AND photo_specs = '{"width":100,"height":120,"minKB":4,"maxKB":12,"format":"jpg","bg":"white"}'::jsonb
+  AND signature_specs = '{"width":140,"height":60,"minKB":1,"maxKB":6,"format":"jpg","bg":"white"}'::jsonb;
 
 UPDATE forms
 SET photo_specs = NULL,
     signature_specs = '{"width":400,"height":200,"minKB":10,"maxKB":20,"format":"jpg","bg":"white","source":"https://www.pw.live/ssc/exams/ssc-cgl-photo-and-signature-size-2026","checked":"2026-12-06"}'::jsonb
 WHERE short_name = 'SSC CGL'
-  AND photo_specs->>'width' = '100' AND photo_specs->>'maxKB' = '12';
+  AND photo_specs = '{"width":100,"height":120,"minKB":4,"maxKB":12,"format":"jpg","bg":"white"}'::jsonb
+  AND signature_specs = '{"width":140,"height":60,"minKB":1,"maxKB":6,"format":"jpg","bg":"white"}'::jsonb;
