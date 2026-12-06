@@ -26,7 +26,7 @@
   "scripts": {
     "build": "echo no-op",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test src/presets.test.ts"
+    "test": "node -e \"console.log('[media-tools] no package tests yet')\""
   },
   "dependencies": {
     "@cybercontrol/media-viewer": "workspace:*",

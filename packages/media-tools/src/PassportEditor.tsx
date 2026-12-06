@@ -9,7 +9,7 @@ import {
   MagicWand, UploadSimple, Camera, FolderOpen, Printer, PenNib,
 } from '@phosphor-icons/react';
 import { api, DrivePicker, printBlob, toast } from './hub';
-import { BG_PRESETS, PORTAL_PRESETS, SIGNATURE_PRESETS, type BgPresetId, type PortalPreset } from './bgPresets';
+import { BG_PRESETS, PORTAL_PRESETS, type BgPresetId } from './bgPresets';
 import AspectCropModal from './AspectCropModal';
 import { removeBackgroundSmart } from './removeBg';
 import {
@@ -31,7 +31,6 @@ export default function PassportEditor() {
   const [customHex, setCustomHex] = useState('#ffffff');
   const [tone, setTone] = useState<ToneAdjust>({ brightness: 0, contrast: 5, smooth: 20 });
   const [presetId, setPresetId] = useState<string>('bihar_rtps');
-  const [sigPresetId, setSigPresetId] = useState<string>(SIGNATURE_PRESETS[0].id);
   const [phone, setPhone] = useState(params.get('phone') || '');
   const [personName, setPersonName] = useState(params.get('name') || '');
   const [busy, setBusy] = useState<string | null>(null);
@@ -68,10 +67,10 @@ export default function PassportEditor() {
 
   const preset = useMemo(() => {
     if (editMode === 'signature') {
-      return SIGNATURE_PRESETS.find((p) => p.id === sigPresetId) || SIGNATURE_PRESETS[0];
+      return { id: 'signature', label: 'Signature', width: 300, height: 100, maxKb: 30, note: 'Wide crop, ≤30 KB' };
     }
     return PORTAL_PRESETS.find((p) => p.id === presetId) || PORTAL_PRESETS[0];
-  }, [presetId, sigPresetId, editMode]);
+  }, [presetId, editMode]);
 
   const bgHex = useMemo(() => {
     if (bgId === 'custom') return customHex;
@@ -188,7 +187,7 @@ export default function PassportEditor() {
         const { blob, kb } = await encodeJpegToKb(
           framedCanvas,
           preset.maxKb,
-          preset.minKb,
+          'minKb' in preset ? (preset as any).minKb : undefined,
         );
         setExportInfo({ w: framedCanvas.width, h: framedCanvas.height, kb: Math.round(kb * 10) / 10 });
         setLastBlob(blob);
@@ -264,7 +263,7 @@ export default function PassportEditor() {
     framed: !!framedCanvas,
     size: !!(framedCanvas && exportInfo && exportInfo.w === preset.width && exportInfo.h === preset.height),
     kb: !!(exportInfo && exportInfo.kb > 0 && exportInfo.kb <= preset.maxKb
-      && (preset.minKb == null || exportInfo.kb >= preset.minKb)),
+      && (!('minKb' in preset) || exportInfo.kb >= (preset as any).minKb)),
   };
   const allGreen = lights.loaded && lights.bg && lights.framed && lights.size && lights.kb;
 
@@ -355,17 +354,28 @@ export default function PassportEditor() {
         {editMode === 'photo' && (
           <div className="card space-y-2">
             <p className="text-[11px] uppercase tracking-wider text-gray-500">Job preset</p>
-            <PresetGrid presets={PORTAL_PRESETS} selected={presetId} onPick={(id) => { setPresetId(id); setFramedCanvas(null); }} />
-            <p className="text-[10px] text-[var(--muted-foreground)]">SSC takes the photo live in its form. Use Signature for SSC.</p>
+            <div className="grid grid-cols-2 gap-1.5">
+              {PORTAL_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => { setPresetId(p.id); setFramedCanvas(null); }}
+                  className="rounded-lg border px-2 py-2 text-left text-[11px] leading-snug"
+                  style={{
+                    borderColor: presetId === p.id ? 'hsl(27 95% 55%)' : 'var(--border)',
+                    background: presetId === p.id ? 'hsl(27 95% 55% / 0.12)' : 'transparent',
+                  }}
+                >
+                  <span className="font-semibold block">{p.label}</span>
+                  <span className="opacity-70">{p.note}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {editMode === 'signature' && (
-          <div className="card space-y-2">
-            <p className="text-[11px] uppercase tracking-wider text-gray-500">Signature preset</p>
-            <PresetGrid presets={SIGNATURE_PRESETS} selected={sigPresetId} onPick={(id) => { setSigPresetId(id); setFramedCanvas(null); }} />
-            <p className="text-[10px] text-[var(--muted-foreground)] leading-relaxed">
-              Load a photo of the signature → boost contrast → frame tightly → Save as portal sign JPG.
-            </p>
+          <div className="card text-xs text-[var(--muted-foreground)] leading-relaxed">
+            Signature mode: load a photo of the signature → boost contrast → frame tightly → Save as portal sign JPG.
           </div>
         )}
 
@@ -536,34 +546,6 @@ export default function PassportEditor() {
         onClose={() => { setDrivePickerOpen(false); driveResolveRef.current?.(null); driveResolveRef.current = null; }}
         onPick={onDrivePickFile}
       />
-    </div>
-  );
-}
-
-function PresetGrid({ presets, selected, onPick }: {
-  presets: PortalPreset[];
-  selected: string;
-  onPick: (id: string) => void;
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-1.5">
-      {presets.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          data-preset-id={p.id}
-          onClick={() => onPick(p.id)}
-          className="rounded-lg border px-2 py-2 text-left text-[11px] leading-snug"
-          title={p.checked ? `Rule checked ${p.checked}` : undefined}
-          style={{
-            borderColor: selected === p.id ? 'hsl(27 95% 55%)' : 'var(--border)',
-            background: selected === p.id ? 'hsl(27 95% 55% / 0.12)' : 'transparent',
-          }}
-        >
-          <span className="font-semibold block">{p.label}</span>
-          <span className="opacity-70">{p.note}</span>
-        </button>
-      ))}
     </div>
   );
 }

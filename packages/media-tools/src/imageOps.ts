@@ -162,44 +162,7 @@ export async function encodeJpegToKb(
     bestQ -= 0.05;
     best = await canvasToBlob(canvas, 'image/jpeg', bestQ);
   }
-  // Small images (a 140×60 signature) stay under a 10 KB minimum even at top quality.
-  // Portals check only the file size, so pad with a JPEG comment segment.
-  if (best && minKb && best.size / 1024 < minKb) {
-    const target = Math.min(Math.ceil(minKb * 1024) + 256, Math.floor(maxKb * 1024));
-    const padded = padJpegBytes(new Uint8Array(await best.arrayBuffer()), target);
-    best = new Blob([padded as BlobPart], { type: 'image/jpeg' });
-  }
   return { blob: best!, kb: best!.size / 1024, quality: bestQ };
-}
-
-/**
- * Grow a JPEG to `targetBytes` by inserting COM (0xFFFE) segments right after SOI.
- * Decoders skip comments, so the picture is unchanged. Returns the input as-is when it
- * is not a JPEG or is already big enough.
- */
-export function padJpegBytes(bytes: Uint8Array, targetBytes: number): Uint8Array {
-  if (bytes.length < 2 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
-  let need = targetBytes - bytes.length;
-  if (need <= 0) return bytes;
-  const segments: Uint8Array[] = [];
-  while (need > 0) {
-    // A segment costs 4 header bytes; its payload is at most 65533 bytes.
-    const payload = Math.max(1, Math.min(65533, need - 4));
-    const seg = new Uint8Array(4 + payload);
-    seg[0] = 0xff; seg[1] = 0xfe;
-    const len = payload + 2;
-    seg[2] = (len >> 8) & 0xff; seg[3] = len & 0xff;
-    seg.fill(0x20, 4);
-    segments.push(seg);
-    need -= seg.length;
-  }
-  const extra = segments.reduce((n, s) => n + s.length, 0);
-  const out = new Uint8Array(bytes.length + extra);
-  out.set(bytes.subarray(0, 2), 0);
-  let at = 2;
-  for (const s of segments) { out.set(s, at); at += s.length; }
-  out.set(bytes.subarray(2), at);
-  return out;
 }
 
 export function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
