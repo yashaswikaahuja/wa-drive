@@ -90,13 +90,20 @@ export function registerPersonFolderRoutes(router: Router): void {
         }
       }
       const moved = await withPhoneLock(ws, phone, async (q) => {
+        // The target must still be an active person of this phone (a merge may have run since).
         const r = await q(
           `UPDATE drive_files SET person_id = $1, person_source = 'operator', person_checked_at = COALESCE(person_checked_at, now())
-           WHERE workspace_id = $2 AND id = ANY($3::text[])`,
-          [parsed.personId, ws, parsed.fileIds],
+           WHERE workspace_id = $2 AND id = ANY($3::text[])
+             AND ($1::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2 AND p.deleted_at IS NULL
+                 AND p.primary_contact_phone = $4))`,
+          [parsed.personId, ws, parsed.fileIds, phone],
         );
         return r.rowCount as number;
       });
+      if (parsed.personId && moved === 0) {
+        return res.status(409).json({ error: 'That person was merged or removed. Reload and try again.' });
+      }
       res.json({ ok: true, moved });
       // Hand-moved files are anchors: re-run the time pins for this phone.
       void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
@@ -198,7 +205,7 @@ export function registerPersonFolderRoutes(router: Router): void {
            WHERE id = $3 AND workspace_id = $4`,
           [JSON.stringify(f.data || {}), req.user.userId, into.id, ws],
         );
-        await q('UPDATE profiles SET deleted_at = now() WHERE id = $1 AND workspace_id = $2', [from.id, ws]);
+        await q('UPDATE profiles SET deleted_at = now(), merged_into = $3 WHERE id = $1 AND workspace_id = $2', [from.id, ws, into.id]);
         return r.rowCount as number;
       });
       if (moved === null) return res.status(404).json({ error: 'Person not found' });

@@ -62,6 +62,31 @@ export function planPins(files: PhoneFile[], activePersonIds: string[], windowMs
   return out;
 }
 
+export interface MergedPerson { id: string; label: string; mergedInto: string | null }
+
+/**
+ * Pure: a name that matches a person merged away (File Manager merge) resolves to the active
+ * person it was merged into, following chains (A into B into C). Null when nothing matches or
+ * the chain does not end at an active person.
+ */
+export function resolveMergedPerson(
+  name: string,
+  merged: MergedPerson[],
+  activeIds: Set<string>,
+  matches: (a: string, b: string) => boolean,
+): string | null {
+  const byId = new Map(merged.map((m) => [m.id, m]));
+  for (const m of merged) {
+    if (!m.mergedInto || !matches(m.label, name)) continue;
+    let next: string | null = m.mergedInto;
+    for (let hop = 0; next && hop < 10; hop++) {
+      if (activeIds.has(next)) return next;
+      next = byId.get(next)?.mergedInto ?? null;
+    }
+  }
+  return null;
+}
+
 /** Pure: the extracted holder name of a document that may name a person, else ''. */
 export function personNameOf(suggested: any): string {
   if (!suggested || suggested.needs_type) return '';

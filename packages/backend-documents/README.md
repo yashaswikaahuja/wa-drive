@@ -50,7 +50,9 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   - `name`: the document's extracted name matched or created the person (`upsertProfileFromExtraction`,
     whole-name fuzzy match within the phone, now returning the profile id and serialised per phone
     with an advisory lock so one new person gets one profile; the file is linked inside that same
-    lock, so a merge or rename of the phone cannot land between match and link).
+    lock, so a merge or rename of the phone cannot land between match and link). A name that
+    matches a person merged away in the File Manager (`profiles.merged_into`, migration 027)
+    resolves to the person it was merged into (`resolveMergedPerson`).
   - `nearby`: no name (photo, signature, Aadhaar back, "Needs type"): the only person whose named
     document arrived within 30 min (`NEARBY_WINDOW_MS`). Two or more people in the window (a ration
     or Ayushman card family burst) leaves it unsorted for the operator.
