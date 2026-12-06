@@ -29,7 +29,7 @@ The body is the fitted copy. The stored file in Drive is never changed. Headers:
   - `changed`: the bytes differ from the stored file. A file that already meets the rule is
     returned as is with `changed: false`.
   - `ok`: every rule in the request is met.
-  - `notes`: what was done (`resized`, `resized_padded`, `downscaled`, `padded`, `wrapped_pdf`, `converted_webp`, `converted_gif`) or
+  - `notes`: what was done (`resized`, `resized_padded`, `downscaled`, `padded`, `wrapped_pdf`, `converted_png`, `converted_webp`, `converted_gif`) or
     why `ok` is false (`over_max`, `under_min`, `pdf_over_max`, `pdf_under_min`,
     `pdf_not_accepted`, `not_an_image_or_pdf`, `fit_failed`).
 
@@ -42,8 +42,9 @@ The body is the fitted copy. The stored file in Drive is never changed. Headers:
   one-page PDF around a JPEG.
 - With an exact size, a picture whose aspect is within 3% fills the box (a sliver is cropped).
   Otherwise it is fitted inside and padded with white, so nothing on a document is cut off.
-- JPEG quality is searched (30–95) for the largest quality under `maxKb`. Without an exact size, a
-  picture far over the limit is scaled down first.
+- JPEG and WebP quality is searched (30–95) for the largest quality under `maxKb`; PNG and GIF are
+  encoded once. Without an exact size, a picture over the limit is scaled down, whatever the output
+  format, until it fits.
 - Under `minKb` (small signatures), JPEG comment segments are added after SOI. Decoders skip
   them, so the picture is unchanged.
 - PDFs pass through untouched. They are only checked against the size and format limits; PDF

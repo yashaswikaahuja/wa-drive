@@ -105,6 +105,14 @@ test('a JPEG is converted for a WebP-only box', async () => {
   assert.ok(r.info.kb <= 40, `kb ${r.info.kb}`);
 });
 
+test('a large image is shrunk for a PNG-only box with just a size limit', async () => {
+  const src = await photo(1600, 1200);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 150, formats: ['png'] });
+  assert.equal(r.mime, 'image/png');
+  assert.ok(r.info.notes.includes('downscaled'));
+  assert.ok(r.info.kb <= 150, `kb ${r.info.kb}`);
+});
+
 test('padJpeg leaves non-JPEG input alone', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   assert.equal(padJpeg(png, 5000), png);

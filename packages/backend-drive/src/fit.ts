@@ -119,9 +119,15 @@ async function encodeGif(base: sharp.Sharp): Promise<Buffer> {
   return base.clone().gif().toBuffer();
 }
 
+/** PNG is lossless here (palette + max compression); only the picture size changes its bytes. */
+async function encodePng(base: sharp.Sharp): Promise<Buffer> {
+  return base.clone().png({ compressionLevel: 9, palette: true }).toBuffer();
+}
+
 /** Largest quality (30..95) whose encoding stays under maxKb, by binary search. */
 async function underLimit(base: sharp.Sharp, maxKb: number | undefined, encode: (b: sharp.Sharp, q: number) => Promise<Buffer>): Promise<{ buf: Buffer; q: number }> {
-  if (!maxKb) return { buf: await encode(base, 90), q: 90 };
+  // PNG and GIF encoders take no quality: one encode is the answer.
+  if (!maxKb || encode.length < 2) return { buf: await encode(base, 90), q: 90 };
   let lo = 30, hi = 95, best: Buffer | null = null, bestQ = 30;
   while (lo <= hi) {
     const q = Math.floor((lo + hi) / 2);
@@ -191,16 +197,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     notes.push(fit === 'cover' ? 'resized' : 'resized_padded');
   }
 
-  if (kind === 'png') {
-    const buf = await base.clone().png({ compressionLevel: 9, palette: true }).toBuffer();
-    const kb = kbOf(buf);
-    const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
-    if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
-    return { buffer: buf, mime: 'image/png', ext: 'png', info: { changed: true, ok, kb, width: w, height: h, format: 'png', notes } };
-  }
-
-  if (kind === 'webp' || kind === 'gif') notes.push('converted_' + kind);
-  const encode = kind === 'webp' ? encodeWebp : kind === 'gif' ? encodeGif : encodeJpeg;
+  if (kind === 'webp' || kind === 'gif' || kind === 'png') notes.push('converted_' + kind);
+  const encode = kind === 'webp' ? encodeWebp : kind === 'gif' ? encodeGif : kind === 'png' ? encodePng : encodeJpeg;
 
   // JPEG, WebP or GIF (JPEG also inside a wrapped PDF). PDF overhead is about 1 KB.
   const budget = kind === 'pdf' && spec.maxKb ? Math.max(1, spec.maxKb - 2) : spec.maxKb;
