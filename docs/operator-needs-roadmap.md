@@ -95,7 +95,7 @@ changes, and contract changes go in `docs/contracts/`.
 | # | Work | Packages | Done when |
 |---|---|---|---|
 | 0.1 | MCP `list_files` returns only the chosen person's files (by `personId`), not every file on the phone. | `cc-wss`, `extension-service` (tool text), `apps/extension` | Two people on one phone: the agent sees only the selected person's documents. |
-| 0.2 | Current photo and signature presets (SSC live photo with 10-20 KB signature, IBPS, NTA, UPSSSC), each with its source and date. | `media-tools`, a `forms` migration in `apps/backend` | The outdated SSC preset is gone and the tools offer current sizes. |
+| 0.2 | Current SSC upload specs in the `forms` table (photo is captured live, 10-20 KB signature), with source and check date. The Photo Editor itself is not touched: it is being redesigned from scratch. | a `forms` migration in `apps/backend` | Form Directory and readiness show the current SSC rule. |
 
 ### Phase 1: Uploads that pass first time
 
@@ -103,7 +103,7 @@ changes, and contract changes go in `docs/contracts/`.
 |---|---|---|
 | 1.1 | Read each file input's rule from the page (accept, nearby text such as "JPG, 20-50 KB, 3.5 x 4.5 cm") or from the form's specs, and return it with `read_form`. | `cc-extractor`, `extension-service` |
 | 1.2 | Fit at upload: the server resizes or compresses the image or PDF to the rule and the extension places that copy. | `backend-drive` (new fit option), `cc-wss`, `docs/contracts` |
-| 1.3 | Name and date strip on photos; signature clean-up; thumb and declaration presets. | `media-tools` |
+| 1.3 | Name and date strip, signature clean-up, thumb and declaration presets. Moved into the Photo Editor redesign (owner), not built here. | `media-tools` (redesign) |
 
 ### Phase 2: Safer filling
 
@@ -154,7 +154,10 @@ changes, and contract changes go in `docs/contracts/`.
 
 Encrypt Drive tokens, WhatsApp keys and identity numbers; turn off AI provider training;
 fix the AGPL `@imgly/background-removal` licence issue and add a repo licence; keep logs
-in India; privacy notice and operator data processing agreement.
+in India; privacy notice and operator data processing agreement; enforce the MCP
+`snapshot` privacy gate (today screenshot pixels reach the MCP client without operator
+approval or redaction; ADR-0006 requires approval, redaction, and refusal when redaction
+can't be guaranteed).
 
 ## Dependencies
 

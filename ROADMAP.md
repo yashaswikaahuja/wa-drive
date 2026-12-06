@@ -7,12 +7,12 @@ Phases 0, 1 and 2 are the current priority. Each item is one pull request.
 
 ## Phase 0: Quick safety fixes (now)
 - 0.1 Agent `list_files` returns only the chosen person's files.
-- 0.2 Current photo and signature presets (SSC, IBPS, NTA, UPSSSC) with source and date.
+- 0.2 Current SSC upload specs in the `forms` table (photo is live, 10-20 KB signature).
 
 ## Phase 1: Uploads that pass first time
 - 1.1 Read each upload box's size and type rule from the page or the form's specs.
 - 1.2 Resize or compress the file to that rule at upload time.
-- 1.3 Name and date strip on photos; signature, thumb and declaration presets.
+- 1.3 Photo Editor presets and tools: part of the owner's Photo Editor redesign.
 
 ## Phase 2: Safer filling
 - 2.1 Warn when a person's documents disagree on name, father's name or DOB.
@@ -46,7 +46,9 @@ Phases 0, 1 and 2 are the current priority. Each item is one pull request.
 
 ## Before launch
 Encryption of tokens, WhatsApp keys and identity numbers; AI provider training off;
-AGPL licence fix and repo licence; logs in India; privacy notice and operator agreement.
+AGPL licence fix and repo licence; logs in India; privacy notice and operator agreement;
+MCP `snapshot` privacy gate (operator approval and redaction before screenshot pixels
+leave the browser, refused when redaction can't be guaranteed, per ADR-0006).
 
 ## Dependency Graph
 ```mermaid
