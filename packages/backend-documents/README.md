@@ -56,5 +56,6 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   - `only_person`: no name and the phone has exactly one person; undone when a second person appears.
   - `operator`: a manual move; never changed automatically. A name beats `nearby`/`only_person`.
   `planPins` holds these rules as a pure function. `backfillPersonLinks` files older rows from the
-  cached extractions, 25 a minute, no AI calls (`person_checked_at` marks done rows);
+  cached extractions, 25 a minute, no AI calls (`person_checked_at` marks done rows; a file whose
+  phone is still an unresolved LID, or whose name lookup failed, stays unchecked and is retried);
   `PERSON_BACKFILL=0` turns it off.

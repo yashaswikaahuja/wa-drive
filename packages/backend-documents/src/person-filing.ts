@@ -126,15 +126,17 @@ export async function fileDocument(opts: {
 }): Promise<void> {
   const { workspaceId, fileId } = opts;
   const phone = String(opts.phone || '');
+  // An unresolved phone (WhatsApp LID) stays unchecked: once /link-lid sets the real number, the
+  // backfill files it. A failed name lookup stays unchecked too, so the next pass retries it.
+  if (!/^\d{7,13}$/.test(phone)) return;
   try {
-    if (/^\d{7,13}$/.test(phone)) {
-      const name = personNameOf(opts.suggested);
-      if (name) {
-        const personId = await opts.findOrCreatePerson(name);
-        if (personId) await linkByName(workspaceId, fileId, personId);
-      }
-      if (!opts.skipPins) await refreshPins(workspaceId, phone);
+    const name = personNameOf(opts.suggested);
+    if (name) {
+      const personId = await opts.findOrCreatePerson(name);
+      if (!personId) return;
+      await linkByName(workspaceId, fileId, personId);
     }
+    if (!opts.skipPins) await refreshPins(workspaceId, phone);
     await pool.query(
       'UPDATE drive_files SET person_checked_at = now() WHERE id = $1 AND workspace_id = $2',
       [fileId, workspaceId],
@@ -158,6 +160,7 @@ export async function backfillPersonLinks(
        FROM drive_files d
        LEFT JOIN extraction_cache e ON e.file_id = d.id AND e.workspace_id = d.workspace_id
        WHERE d.person_checked_at IS NULL AND d.workspace_id IS NOT NULL
+         AND d.customer_id ~ '^[0-9]{7,13}$'
        ORDER BY d.uploaded_at DESC NULLS LAST
        LIMIT $1`,
       [BACKFILL_BATCH],
