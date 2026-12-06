@@ -40,7 +40,7 @@
       else if (p === "application/pdf" || p === ".pdf") out.push("pdf");
       else if (p === "image/gif" || p === ".gif") out.push("gif");
       else if (p === "image/webp" || p === ".webp") out.push("webp");
-      else if (p === "image/*") out.push("jpg", "png");
+      else if (p === "image/*") out.push("image");
     });
     return out;
   }

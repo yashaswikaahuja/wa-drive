@@ -49,6 +49,8 @@ for (const [name, text, want] of cases) {
 assert.equal(parse('Upload your photograph'), null, 'no rule');
 assert.deepEqual(parse('Choose file', '.jpg,.jpeg,application/pdf').formats, ['jpg', 'pdf'], 'accept only');
 assert.equal(parse('Choose file', '.jpg').hint, '', 'no hint without numbers');
+assert.deepEqual(parse('Choose file', 'image/*').formats, ['image'], 'image wildcard is kept, not narrowed');
+assert.deepEqual(parse('Photo or PDF', 'image/*,.pdf').formats, ['pdf', 'image'], 'wildcard plus pdf');
 assert.match(parse('Photo (Max 50 KB)').hint, /Max 50 KB/);
 
 // read(): climb from the input until a rule is found, never past a block with two file boxes.

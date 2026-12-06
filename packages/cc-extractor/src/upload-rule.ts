@@ -11,7 +11,8 @@
  *   read(el, label?)     => rule | null   gathers text around one <input type=file>
  *
  * rule: { formats?, minKb?, maxKb?, widthPx?, heightPx?, widthCm?, heightCm?, hint }
- *   formats: lower-case extensions (jpg, png, pdf, ...); jpeg is reported as jpg.
+ *   formats: lower-case extensions (jpg, png, pdf, ...); jpeg is reported as jpg. `image`
+ *            means accept="image/*": any image type, not only the ones listed.
  *   hint: the text the rule came from (≤ 160 chars) so the operator can check it.
  *
  * The reader stops climbing at a container that holds a second file input, so a
@@ -68,7 +69,7 @@
       else if (p === 'application/pdf' || p === '.pdf') out.push('pdf');
       else if (p === 'image/gif' || p === '.gif') out.push('gif');
       else if (p === 'image/webp' || p === '.webp') out.push('webp');
-      else if (p === 'image/*') out.push('jpg', 'png');
+      else if (p === 'image/*') out.push('image');
     });
     return out;
   }
