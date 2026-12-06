@@ -13,6 +13,8 @@ owner API that runs on a cybercontrol-app VM, bound to its **tailscale IP** — 
 - **Cybercafes:** per-cafe operators, WhatsApp connected?, files processed, last active, plan, status.
 - **Learning (moved from Hub /admin):** Form Mappings, Fill Sessions, Corrections, plus extract-maps/AI under AI.
   Cafe Hub keeps Operators only so owners can invite employees without the learning clutter.
+- **Forms editor** (`src/components/FormsPanel.tsx`): "Photo is taken live in the portal's own form"
+  sets `photo_capture` (`'live'` or null). Form Directory then shows that instead of a photo spec.
 
 ## Run
 ```bash

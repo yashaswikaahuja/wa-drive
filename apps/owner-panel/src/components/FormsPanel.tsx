@@ -239,6 +239,7 @@ function FormEditor({ form, cfg, onClose, onSaved }: {
   const [fee, setFee] = useState<Record<string, number>>(form.fee || {});
   const [photoSpecs, setPhotoSpecs] = useState<FormSpec | null>(form.photo_specs as FormSpec | null);
   const [sigSpecs, setSigSpecs] = useState<FormSpec | null>(form.signature_specs as FormSpec | null);
+  const [livePhoto, setLivePhoto] = useState(form.photo_capture === 'live');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -254,6 +255,7 @@ function FormEditor({ form, cfg, onClose, onSaved }: {
         opens_at: opensAt || null, closes_at: closesAt || null,
         official_notice_url: noticeUrl || null, notice_summary: noticeSummary || null,
         required_documents: docArr, fee, photo_specs: photoSpecs, signature_specs: sigSpecs,
+        photo_capture: livePhoto ? 'live' : null,
       } as any);
       onSaved(updated);
     } catch (e: any) { setError(e.message || 'Save failed'); }
@@ -309,6 +311,10 @@ function FormEditor({ form, cfg, onClose, onSaved }: {
           </Section>
 
           <Section icon={Image} title="Photo & Signature Specs">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, marginBottom: 8 }}>
+              <input type="checkbox" checked={livePhoto} onChange={(e) => setLivePhoto(e.target.checked)} data-photo-capture-live />
+              Photo is taken live in the portal's own form (nothing to upload)
+            </label>
             <SpecSection icon={Camera} label="Photo Specs" spec={photoSpecs} onChange={setPhotoSpecs} onClear={() => setPhotoSpecs(null)} />
             <SpecSection icon={Signature} label="Signature Specs" spec={sigSpecs} onChange={setSigSpecs} onClear={() => setSigSpecs(null)} />
           </Section>
