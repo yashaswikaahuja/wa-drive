@@ -26,6 +26,7 @@ import PdfThumb from './PdfThumb';
 import {
   MergePersonDialog, MoveToPersonDialog, RenamePersonDialog, UNSORTED, type PersonFolder,
 } from './PersonFolderDialogs';
+import { loadPeopleByPhone, moveFilesToPerson as apiMoveFilesToPerson } from './people';
 
 type DriveFile = {
   id: string;
@@ -234,19 +235,12 @@ export default function FileManager() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [r, h] = await Promise.all([
+      const [r, people] = await Promise.all([
         api.get('/drive/files/ws'),
         // People are optional: without them every phone folder shows its files directly.
-        api.get('/customers/households', { skipErrorToast: true } as any).catch(() => ({ data: [] })),
+        loadPeopleByPhone(),
       ]);
       setFiles(Array.isArray(r.data) ? r.data : []);
-      const people = new Map<string, PersonFolder[]>();
-      for (const hh of Array.isArray(h.data) ? h.data : []) {
-        const list = (Array.isArray(hh?.persons) ? hh.persons : [])
-          .filter((p: any) => p?.id)
-          .map((p: any) => ({ id: String(p.id), name: String(p.displayLabel || p.name || 'Unnamed') }));
-        if (hh?.phone && list.length) people.set(String(hh.phone), list);
-      }
       setPeopleByPhone(people);
     } catch (e: any) {
       toast.error(e.response?.data?.error || e.message || 'Failed to load files');
@@ -817,7 +811,7 @@ export default function FileManager() {
 
   /** Move files (all of one phone) to a person of that phone, or to Unsorted. */
   const moveFilesToPerson = async (ids: string[], personId: string | null) => {
-    await api.patch('/customers/files/person', { fileIds: ids, personId }, { skipErrorToast: true } as any);
+    await apiMoveFilesToPerson(ids, personId);
     const idSet = new Set(ids);
     setFiles((prev) => prev.map((f) => (idSet.has(f.id) ? { ...f, personId } : f)));
     clearSelection();

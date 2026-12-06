@@ -1,7 +1,7 @@
 # Per-person folders (Hub API to frontend)
 
 Owners: `packages/backend-customers` (backend) serves the routes; `packages/backend-drive` adds
-`personId` to the file list. `apps/frontend` (`features/files/FileManager.tsx`) shows the folders.
+`personId` to the file list. `apps/frontend` shows them: folders in `features/files/FileManager.tsx`, member chips in `features/whatsapp/WhatsApp.tsx`.
 Background: `docs/decisions/per-person-folders.md`.
 
 Files stay in Google Drive. A file's folder is `drive_files.person_id`, a person (`profiles` row)

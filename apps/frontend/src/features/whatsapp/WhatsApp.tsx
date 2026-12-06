@@ -20,6 +20,8 @@ import {
 } from '@cybercontrol/media-viewer';
 import { useAuthStore } from '../auth/store';
 import PdfThumb from '../files/PdfThumb';
+import { MoveToPersonDialog, UNSORTED } from '../files/PersonFolderDialogs';
+import { loadPeopleByPhone, moveFilesToPerson, type PeopleByPhone } from '../files/people';
 import {
   Printer, Camera, WhatsappLogo, Eye, Tag, DownloadSimple, Trash, UserCircle,
   PaperPlaneTilt, AddressBook, CheckSquare, ArrowClockwise, FilePdf, Image as ImageIcon,
@@ -78,6 +80,8 @@ interface Message {
   id: string; phone: string; name: string; fileName?: string; text?: string;
   fileUrl?: string; timestamp: string; type?: string; mimeType?: string; driveFileId?: string; dpUrl?: string; tag?: string;
   needsType?: boolean;
+  /** Person of this phone the file is filed under (per-person folders); null = Unsorted. */
+  personId?: string | null;
 }
 
 /** True when the operator has set a real document type (not a filename guess). */
@@ -727,6 +731,10 @@ export default function WhatsApp() {
     try { return new Set(JSON.parse(localStorage.getItem('cc-pinned-chats') || '[]')); } catch { return new Set(); }
   });
   const [msgSearch, setMsgSearch] = useState('');
+  /** Member chips: null = All, UNSORTED, or a person id of the open chat's phone. */
+  const [memberFilter, setMemberFilter] = useState<string | null>(null);
+  const [peopleByPhone, setPeopleByPhone] = useState<PeopleByPhone>(new Map());
+  const [moveOpen, setMoveOpen] = useState(false);
   const [dpPreview, setDpPreview] = useState<string | null>(null);
   const [typePickerFile, setTypePickerFile] = useState<Message | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -772,7 +780,7 @@ export default function WhatsApp() {
       const msgs: Message[] = r.data.map((f: any) => ({
         id: f.id, phone: f.customerId || 'unknown', name: f.customerName || f.customerId || 'Unknown',
         fileName: f.fileName, fileUrl: f.fileUrl, timestamp: f.timestamp, dpUrl: f.dpUrl, tag: f.tag,
-        mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId,
+        mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId, personId: f.personId ?? null,
       }));
       localStorage.setItem(`cc-drive-files:${useAuthStore.getState().user?.workspaceId || ''}`, JSON.stringify(msgs));
       groupMessages(msgs);
@@ -1004,7 +1012,7 @@ export default function WhatsApp() {
         const msgs: Message[] = fr.data.map((f: any) => ({
           id: f.id, phone: f.customerId || 'unknown', name: f.customerName || f.customerId || 'Unknown',
           fileName: f.fileName, fileUrl: f.fileUrl, timestamp: f.timestamp, dpUrl: f.dpUrl, tag: f.tag,
-          mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId,
+          mimeType: f.mimeType || f.mimetype, driveFileId: f.driveFileId, personId: f.personId ?? null,
         }));
         if (msgs.length > 0) {
           localStorage.setItem(`cc-drive-files:${useAuthStore.getState().user?.workspaceId || ''}`, JSON.stringify(msgs));
@@ -1023,6 +1031,7 @@ export default function WhatsApp() {
     setUnread(prev => { const m = new Map(prev); m.delete(phone); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); localStorage.setItem('cc-wa-unread', String(total)); return m; });
     userScrolledUpRef.current = false;
     setMsgSearch('');
+    setMemberFilter(null);
     setTimeout(() => messagesEndRef.current?.scrollIntoView(), 100);
   }, []);
 
@@ -1486,15 +1495,73 @@ export default function WhatsApp() {
       prefetchDriveFile(nid, () => fetchDriveBlob(nid));
     }
   }, [viewerFile, viewerMessages]);
+  // ── Member chips: the open chat's people (per-person folders) ──
+  const chatPeople = useMemo(
+    () => (activeChat ? peopleByPhone.get(activeChat.phone) || [] : []),
+    [activeChat, peopleByPhone],
+  );
+  const chatPersonIds = useMemo(() => new Set(chatPeople.map((p) => p.id)), [chatPeople]);
+  const memberOf = useCallback(
+    (m: Message) => (m.personId && chatPersonIds.has(m.personId) ? m.personId : null),
+    [chatPersonIds],
+  );
+  const memberChips = useMemo(() => {
+    if (!activeChat || chatPeople.length === 0) return [];
+    const counts = new Map<string, number>();
+    let unsorted = 0;
+    for (const m of activeChat.messages) {
+      const pid = memberOf(m);
+      if (pid) counts.set(pid, (counts.get(pid) || 0) + 1);
+      else unsorted += 1;
+    }
+    const chips = chatPeople
+      .map((p) => ({ id: p.id, name: p.name, count: counts.get(p.id) || 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    if (unsorted > 0) chips.push({ id: UNSORTED, name: 'Unsorted', count: unsorted });
+    return chips;
+  }, [activeChat, chatPeople, memberOf]);
+  // A filter for a person no longer on this phone (merged, or Unsorted emptied) goes back to All.
+  useEffect(() => {
+    if (memberFilter && !memberChips.some((c) => c.id === memberFilter)) setMemberFilter(null);
+  }, [memberFilter, memberChips]);
+  // People change rarely; refresh them when a chat opens (new people come from extraction).
+  useEffect(() => {
+    if (!selectedChat) return;
+    let alive = true;
+    void loadPeopleByPhone().then((p) => { if (alive) setPeopleByPhone(p); });
+    return () => { alive = false; };
+  }, [selectedChat]);
+
+  const moveSelectedToPerson = async (personId: string | null) => {
+    const ids = Array.from(selectedDocs.keys());
+    await moveFilesToPerson(ids, personId);
+    const idSet = new Set(ids);
+    setChats((prev) => {
+      const next = new Map(prev);
+      for (const [phone, chat] of next) {
+        if (chat.messages.some((m) => idSet.has(m.id))) {
+          next.set(phone, { ...chat, messages: chat.messages.map((m) => (idSet.has(m.id) ? { ...m, personId } : m)) });
+        }
+      }
+      return next;
+    });
+    setSelectedDocs(new Map());
+    const label = personId ? chatPeople.find((p) => p.id === personId)?.name || 'person' : 'Unsorted';
+    toast.success(`Moved ${ids.length} file${ids.length === 1 ? '' : 's'} to ${label}`);
+  };
+
   const reversedMessages = useMemo(() => {
     if (!activeChat) return [];
     let msgs = [...activeChat.messages].reverse();
+    if (memberFilter) {
+      msgs = msgs.filter((m) => (memberFilter === UNSORTED ? memberOf(m) === null : memberOf(m) === memberFilter));
+    }
     if (msgSearch.trim()) {
       const q = msgSearch.toLowerCase();
       msgs = msgs.filter(m => m.fileName?.toLowerCase().includes(q) || m.text?.toLowerCase().includes(q));
     }
     return msgs;
-  }, [activeChat, msgSearch]);
+  }, [activeChat, msgSearch, memberFilter, memberOf]);
 
   // Auto-scroll on new messages if user hasn't scrolled up
   useEffect(() => {
@@ -1701,6 +1768,38 @@ export default function WhatsApp() {
                 </span>
               </div>
             </div>
+            {memberChips.length > 0 && (
+              <div
+                className="shrink-0 flex items-center gap-1.5 px-3 py-2 overflow-x-auto border-b"
+                style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))', WebkitOverflowScrolling: 'touch' } as any}
+                role="group"
+                aria-label="Show files of"
+              >
+                {[{ id: null as string | null, name: 'All', count: activeChat.messages.length }, ...memberChips].map((c) => {
+                  const active = memberFilter === c.id;
+                  const unsorted = c.id === UNSORTED;
+                  return (
+                    <button
+                      key={c.id ?? 'all'}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => { setMemberFilter(c.id); userScrolledUpRef.current = false; }}
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold px-3 py-1.5 transition-colors max-w-[12rem]"
+                      style={{
+                        background: active ? 'hsl(var(--whatsapp) / 0.16)' : 'hsl(var(--pt-secondary))',
+                        color: active ? 'hsl(var(--wa-avatar-fg))' : unsorted ? 'hsl(var(--pt-muted))' : 'hsl(var(--ink-soft))',
+                        border: active ? '1px solid hsl(var(--whatsapp) / 0.45)' : unsorted ? '1px dashed hsl(var(--pt-border))' : '1px solid transparent',
+                      }}
+                    >
+                      <span className="truncate">{c.name}</span>
+                      <span className="tabular-nums text-[10px] rounded-full px-1.5 min-w-[1.25rem] text-center" style={{ background: 'hsl(var(--pt-card))', color: 'hsl(var(--pt-muted))' }}>
+                        {c.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div
               ref={msgContainerRef}
               onScroll={() => { const el = msgContainerRef.current; if (el) userScrolledUpRef.current = el.scrollHeight - el.scrollTop - el.clientHeight > 100; }}
@@ -1775,7 +1874,7 @@ export default function WhatsApp() {
                           : `Tag ${untaggedSelected.length} docs, then Build Profile`,
                       );
                     }}
-                    className="px-3 py-1.5 bg-white rounded-full text-xs font-bold hover:bg-white/95 inline-flex items-center gap-1"
+                    className="px-3 py-1.5 bg-white rounded-full text-xs font-bold hover:bg-white/95 inline-flex items-center gap-1 whitespace-nowrap"
                     style={{ color: 'hsl(22 85% 32%)' }}
                   >
                     <Tag size={13} weight="bold" /> Tag first
@@ -1788,6 +1887,18 @@ export default function WhatsApp() {
                     style={{ color: 'hsl(var(--ink))' }}
                   >
                     Build Profile
+                  </button>
+                )}
+                {chatPeople.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setMoveOpen(true)}
+                    className="px-3 py-1.5 bg-white/90 rounded-full text-xs font-bold hover:bg-white whitespace-nowrap"
+                    style={{ color: 'hsl(var(--ink))' }}
+                    title="Move to a person"
+                    aria-label="Move to a person"
+                  >
+                    Move
                   </button>
                 )}
                 <button
@@ -1803,6 +1914,21 @@ export default function WhatsApp() {
           </>
         )}
       </div>
+
+      {/* Move selected files to a member of this phone (per-person folders) */}
+      {moveOpen && selectedDocs.size > 0 && (() => {
+        const sel = Array.from(selectedDocs.values()).map((m) => memberOf(m));
+        const current = sel.every((x) => x === sel[0]) ? sel[0] ?? null : '__mixed__';
+        return (
+          <MoveToPersonDialog
+            people={chatPeople}
+            currentId={current}
+            count={selectedDocs.size}
+            onMove={moveSelectedToPerson}
+            onClose={() => setMoveOpen(false)}
+          />
+        );
+      })()}
 
       {/* Customer Picker Modal */}
       {showPicker && (
