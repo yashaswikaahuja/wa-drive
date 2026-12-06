@@ -32,7 +32,8 @@ that name (merge them instead); `404` unknown person.
 
 Body `{ "intoId": "<uuid>" }`, both on the same phone. Moves `:id`'s files (time-pinned ones
 become `operator`, so re-pinning keeps them) and extractions to `intoId`, adds saved values only
-`:id` had (`intoId`'s win), then soft-deletes `:id`.
+`:id` had (`intoId`'s win), then soft-deletes `:id` with `merged_into = intoId` (migration 027).
+Later documents with `:id`'s name are filed under `intoId`, so a merge does not split again.
 `200 { ok, id, movedFiles }`; `400` same id or different phones; `404` unknown person.
 
 ## Upload into a person's folder
