@@ -64,6 +64,12 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **Baileys version:** pinned to exactly `6.7.24` (same in `wa-auth` and `apps/whatsapp-service`).
   `^6.7.x` also matches 6.17.16, a deprecated release affected by GHSA-qvv5-jq5g-4cgg (message
   spoofing). Upgrade all three together.
+- **WhatsApp Web version** (`src/wa-version.ts`, tested in `src/wa-version.test.ts`): WhatsApp
+  closes every connect from a client version it considers too old with status 405. The version
+  comes from `web.whatsapp.com/sw.js` first, then the Baileys repo, then the last one that worked;
+  a result with `isLatest: false` is never used (Baileys returns its stale bundled version that
+  way, without throwing). One fetch is shared by all sessions for an hour; a 405 forces a new one
+  (at most once a minute). `WA_WEB_VERSION=2.3000.<n>` overrides it in an emergency.
 - **No WebSocket endpoint.** QR codes and connection status reach the hub only through
   `notifyParent` (HTTP with the worker secret). The old `/ws?workspaceId=` endpoint had no auth and
   streamed a cafe's live QR and phone to anyone who could reach port 3100; nothing connected to it.
