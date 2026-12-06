@@ -12,6 +12,8 @@
 ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS person_id UUID REFERENCES profiles(id) ON DELETE SET NULL;
 ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS person_source TEXT;
 ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS person_checked_at TIMESTAMPTZ;
+-- Backfill tries per file: failing rows sink behind the rest and stop after 5 (no starvation).
+ALTER TABLE drive_files ADD COLUMN IF NOT EXISTS person_filing_attempts SMALLINT NOT NULL DEFAULT 0;
 
 DO $$
 BEGIN
@@ -22,5 +24,5 @@ BEGIN
 END $$;
 
 CREATE INDEX IF NOT EXISTS idx_drive_files_person ON drive_files (workspace_id, person_id);
-CREATE INDEX IF NOT EXISTS idx_drive_files_person_unchecked ON drive_files (uploaded_at DESC)
+CREATE INDEX IF NOT EXISTS idx_drive_files_person_unchecked ON drive_files (person_filing_attempts, uploaded_at DESC)
   WHERE person_checked_at IS NULL;

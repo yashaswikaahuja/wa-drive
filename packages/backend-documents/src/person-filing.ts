@@ -19,6 +19,8 @@ export type PersonSource = 'name' | 'nearby' | 'only_person' | 'operator';
 export const NEARBY_WINDOW_MS = 30 * 60_000;
 /** Backfill: files looked at per minute (database only, no AI calls). */
 export const BACKFILL_BATCH = 25;
+/** Backfill: a file is tried this many times, then left Unsorted for the operator. */
+export const BACKFILL_MAX_ATTEMPTS = 5;
 
 export interface PhoneFile {
   id: string;
@@ -180,17 +182,30 @@ export async function backfillPersonLinks(
 ): Promise<number> {
   let rows: any[] = [];
   try {
+    // Each pick counts as a try; rows that keep failing sink behind the rest and stop at the limit.
     ({ rows } = await pool.query(
-      `SELECT d.id, d.workspace_id, d.customer_id, e.suggested
-       FROM drive_files d
-       LEFT JOIN extraction_cache e ON e.file_id = d.id AND e.workspace_id = d.workspace_id
-       WHERE d.person_checked_at IS NULL AND d.workspace_id IS NOT NULL
-         AND d.customer_id ~ '^[0-9]{7,13}$'
-       ORDER BY d.uploaded_at DESC NULLS LAST
-       LIMIT $1`,
-      [BACKFILL_BATCH],
+      `UPDATE drive_files d SET person_filing_attempts = d.person_filing_attempts + 1
+       FROM (
+         SELECT id FROM drive_files
+         WHERE person_checked_at IS NULL AND workspace_id IS NOT NULL
+           AND customer_id ~ '^[0-9]{7,13}$' AND person_filing_attempts < $2
+         ORDER BY person_filing_attempts, uploaded_at DESC NULLS LAST
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       ) pick
+       LEFT JOIN extraction_cache e ON e.file_id = pick.id
+       WHERE d.id = pick.id
+       RETURNING d.id, d.workspace_id, d.customer_id,
+         CASE WHEN e.workspace_id = d.workspace_id THEN e.suggested END AS suggested`,
+      [BACKFILL_BATCH, BACKFILL_MAX_ATTEMPTS],
     ));
-  } catch { return 0; /* migration 026 not applied yet */ }
+  } catch (e: any) {
+    // Before migration 026 the columns are missing; anything else is worth a log line.
+    if (!/person_(checked_at|filing_attempts)/.test(String(e?.message))) {
+      console.warn(`[PersonFiling] backfill query failed: ${e.message}`);
+    }
+    return 0;
+  }
   const phones = new Map<string, { workspaceId: string; phone: string }>();
   for (const r of rows) {
     await fileDocument({

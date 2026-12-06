@@ -58,5 +58,6 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
     (`person_id` NULL); never changed automatically. A name beats `nearby`/`only_person`.
   `planPins` holds these rules as a pure function. `backfillPersonLinks` files older rows from the
   cached extractions, 25 a minute, no AI calls (`person_checked_at` marks done rows; a file whose
-  phone is still an unresolved LID, or whose name lookup failed, stays unchecked and is retried);
+  phone is still an unresolved LID, or whose name lookup failed, stays unchecked and is retried,
+  at most 5 times via `person_filing_attempts`, failing rows sorted last so they cannot stall it);
   `PERSON_BACKFILL=0` turns it off.
