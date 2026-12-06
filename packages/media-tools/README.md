@@ -22,3 +22,10 @@ This package owns the Photos desk screens: Photo Editor, Print Doc, the PDF tool
 - The page count is that of the PDF Print sends: the customer's PDF itself while the viewer shows it, otherwise the built sheets (at most 20 pages, see `src/pdfPaper.ts`).
 - Inactive tools tint under the mouse (on devices with hover). The active tool has a tint, an outline, a bar under it and `aria-pressed`.
 - Test hooks: `data-doc-print-subtitle` with `data-doc-print-pages`; `data-doc-print-summary` (`bar`, `strip` or `sheet`) with `data-pages`, `data-copies`, `data-per-sheet` and `data-sheets`; `data-doc-print-tool-on` inside the active tool. Spec: `apps/frontend/e2e/doc-print-summary.spec.ts`.
+
+### Photo Editor presets
+
+- `src/bgPresets.ts` holds the upload sizes: `PORTAL_PRESETS` (photo) and `SIGNATURE_PRESETS`. The editor shows the photo list in Photo mode and the signature list in Signature mode (`PresetGrid`, test hook `data-preset-id`).
+- Each exam preset records `source` (the page the rule was read from) and `checked` (YYYY-MM-DD). Portals change rules each cycle: re-check against the official notice before a season and update both. Generic print sizes (Passport Seva, PAN, 35×45 mm) have no source.
+- SSC captures the photo live inside its application, so SSC has signature presets only (6×2 cm for CHSL, MTS, JE, CPO; 4×2 cm for GD and CGL; 10–20 KB). The `forms` table rows match (`apps/backend/migrations/028_forms_ssc_live_photo.sql`).
+- `encodeJpegToKb` searches JPEG quality for the KB range. When a small image (a 140×60 signature) stays under the minimum even at top quality, `padJpegBytes` adds JPEG comment segments after SOI until it reaches the minimum. Decoders skip comments, so the picture is unchanged. Tests: `src/presets.test.ts` (`pnpm --filter @cybercontrol/media-tools test`).
