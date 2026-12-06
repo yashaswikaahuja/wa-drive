@@ -44,3 +44,17 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   primary key) and tags only that workspace's `drive_files` row.
 - **No customer data in logs.** Log file ids and `maskPhone(phone)` from backend-core; never names,
   phones or field values read from a document.
+- **Per-person folders** (`src/person-filing.ts`, tested in `src/person-filing.test.ts`). Every
+  extraction outcome calls `fileDocument`, which sets `drive_files.person_id` (migration 026) to a
+  profile of the same phone. Files stay in Drive. `person_source` records how:
+  - `name`: the document's extracted name matched or created the person (`upsertProfileFromExtraction`,
+    whole-name fuzzy match within the phone, now returning the profile id and serialised per phone
+    with an advisory lock so one new person gets one profile).
+  - `nearby`: no name (photo, signature, Aadhaar back, "Needs type"): the only person whose named
+    document arrived within 30 min (`NEARBY_WINDOW_MS`). Two or more people in the window (a ration
+    or Ayushman card family burst) leaves it unsorted for the operator.
+  - `only_person`: no name and the phone has exactly one person; undone when a second person appears.
+  - `operator`: a manual move; never changed automatically. A name beats `nearby`/`only_person`.
+  `planPins` holds these rules as a pure function. `backfillPersonLinks` files older rows from the
+  cached extractions, 25 a minute, no AI calls (`person_checked_at` marks done rows);
+  `PERSON_BACKFILL=0` turns it off.

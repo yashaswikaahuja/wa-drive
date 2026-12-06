@@ -20,7 +20,7 @@ const waVersion = createVersionResolver({
 import { Boom } from '@hapi/boom';
 import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
-import { downloadMedia, getExtFromMsg, getThumbFromMsg, isIgnoredChat } from './media.js';
+import { downloadMedia, getExtFromMsg, getThumbFromMsg, isIgnoredChat, isImageOrPdfDocument } from './media.js';
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
 import { maskJid, maskPhone } from './log-safe.js';
 import { createOutbox } from './outbox.js';
@@ -592,7 +592,8 @@ export function createSessionManager({
           continue;
         }
         const innerMsg = unwrapMessage(msg.message);
-        const hasMedia = innerMsg.imageMessage || innerMsg.documentMessage;
+        // Images and PDFs only (form documents); Word, zip, apk and the like are not kept.
+        const hasMedia = innerMsg.imageMessage || isImageOrPdfDocument(innerMsg.documentMessage);
         if (!hasMedia) continue;
 
         const rawJid = msg.key.remoteJid || '';

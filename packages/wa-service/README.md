@@ -95,3 +95,6 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   (`@newsletter`) and status updates (`@broadcast`) are dropped before anything else. They are not
   customers, a linked device cannot download their media ("Cannot derive from empty media key"),
   and each one used to cost a resolver lookup. Groups (`@g.us`) are still handled.
+- **Images and PDFs only** (`isImageOrPdfDocument` in `src/media.ts`): photos, and documents whose
+  mimetype is PDF or an image (or, with no or a generic mimetype, a `.pdf`/`.jpg`/`.png`/`.webp`/
+  `.heic` name). Word, Excel, zip, apk and other files are not downloaded.
