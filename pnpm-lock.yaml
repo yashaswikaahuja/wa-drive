@@ -864,6 +864,12 @@ importers:
       googleapis:
         specifier: ^171.4.0
         version: 171.4.0
+      pdf-lib:
+        specifier: 1.17.1
+        version: 1.17.1
+      sharp:
+        specifier: ^0.34.5
+        version: 0.34.5
     devDependencies:
       '@types/express':
         specifier: ^5.0.6
@@ -6385,9 +6391,9 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
-  libsignal@https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/bcea72df9ec34d9d9140ab30619cf479c7c144c7:
-    resolution: {tarball: https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/bcea72df9ec34d9d9140ab30619cf479c7c144c7}
-    version: 6.0.0
+  libsignal@https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/64345d0e30ca6adba46d76a90f9546270002fe7d:
+    resolution: {tarball: https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/64345d0e30ca6adba46d76a90f9546270002fe7d}
+    version: 6.0.1
 
   lightningcss-android-arm64@1.32.0:
     resolution: {integrity: sha512-YK7/ClTt4kAK0vo6w3X+Pnm0D2cf2vPHbhOXdoNti1Ga0al1P4TBZhwjATvjNwLEBCnKvjJc2jQgHXH0NEwlAg==}
@@ -12097,7 +12103,7 @@ snapshots:
       '@hapi/boom': 9.1.4
       async-mutex: 0.5.0
       axios: 1.19.0
-      libsignal: https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/bcea72df9ec34d9d9140ab30619cf479c7c144c7
+      libsignal: https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/64345d0e30ca6adba46d76a90f9546270002fe7d
       music-metadata: 11.16.1
       pino: 9.14.0
       protobufjs: 7.6.5
@@ -14036,7 +14042,7 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
-  libsignal@https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/bcea72df9ec34d9d9140ab30619cf479c7c144c7:
+  libsignal@https://codeload.github.com/whiskeysockets/libsignal-node/tar.gz/64345d0e30ca6adba46d76a90f9546270002fe7d:
     dependencies:
       curve25519-js: 0.0.4
       protobufjs: 7.6.5

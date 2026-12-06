@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { PDFDocument } from 'pdf-lib';
+import { fitFile, parseFitQuery, padJpeg } from './fit.js';
+
+/** A noisy photo-like image so JPEG sizes behave like real camera photos. */
+async function photo(w: number, h: number): Promise<Buffer> {
+  const raw = Buffer.alloc(w * h * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+  return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+}
+
+test('parseFitQuery reads the rule and ignores bad values', () => {
+  assert.equal(parseFitQuery({}), null);
+  assert.deepEqual(parseFitQuery({ fit: '1', minKb: '20', maxKb: '50', w: '200', h: '230', formats: 'jpg,PDF,exe' }),
+    { minKb: 20, maxKb: 50, widthPx: 200, heightPx: 230, widthCm: undefined, heightCm: undefined, formats: ['jpg', 'pdf'] });
+  const lopsided = parseFitQuery({ fit: '1', minKb: '60', maxKb: '50', w: '200' })!;
+  assert.equal(lopsided.minKb, undefined, 'min above max is dropped');
+  assert.equal(lopsided.widthPx, undefined, 'width without height is dropped');
+});
+
+test('a large photo is resized and compressed into the IBPS rule', async () => {
+  const src = await photo(1200, 1600);
+  const r = await fitFile(src, 'image/jpeg', { minKb: 20, maxKb: 50, widthPx: 200, heightPx: 230, formats: ['jpg'] });
+  const meta = await sharp(r.buffer).metadata();
+  assert.equal(r.mime, 'image/jpeg');
+  assert.equal(meta.width, 200);
+  assert.equal(meta.height, 230);
+  assert.ok(r.info.kb >= 20 && r.info.kb <= 50, `kb ${r.info.kb}`);
+  assert.equal(r.info.ok, true);
+  assert.equal(r.info.changed, true);
+});
+
+test('a tiny signature is padded up to the minimum and still decodes', async () => {
+  const src = await sharp({ create: { width: 140, height: 60, channels: 3, background: '#ffffff' } }).png().toBuffer();
+  const r = await fitFile(src, 'image/png', { minKb: 10, maxKb: 20, widthPx: 140, heightPx: 60, formats: ['jpg'] });
+  assert.ok(r.info.kb >= 10 && r.info.kb <= 20, `kb ${r.info.kb}`);
+  assert.ok(r.info.notes.includes('padded'));
+  const meta = await sharp(r.buffer).metadata();
+  assert.equal(meta.format, 'jpeg');
+  assert.equal(meta.width, 140);
+});
+
+test('max only, no size: the picture shrinks until it fits', async () => {
+  const src = await photo(2400, 1800);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 100 });
+  assert.ok(r.info.kb <= 100, `kb ${r.info.kb}`);
+  assert.equal(r.info.ok, true);
+});
+
+test('a file that already meets the rule is returned unchanged', async () => {
+  const src = await sharp({ create: { width: 200, height: 230, channels: 3, background: '#dddddd' } }).jpeg({ quality: 80 }).toBuffer();
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 50, widthPx: 200, heightPx: 230, formats: ['jpg'] });
+  assert.equal(r.info.changed, false);
+  assert.equal(r.buffer, src);
+});
+
+test('a different aspect is padded with white, not cropped', async () => {
+  const src = await sharp({ create: { width: 1000, height: 300, channels: 3, background: '#000000' } }).jpeg().toBuffer();
+  const r = await fitFile(src, 'image/jpeg', { widthPx: 300, heightPx: 300, maxKb: 100 });
+  assert.ok(r.info.notes.includes('resized_padded'));
+  const { data } = await sharp(r.buffer).raw().toBuffer({ resolveWithObject: true });
+  assert.ok(data[0] > 240 && data[1] > 240 && data[2] > 240, 'top-left corner is white padding');
+});
+
+test('an image is wrapped as a PDF when the box takes only PDF', async () => {
+  const src = await photo(800, 1100);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 200, formats: ['pdf'] });
+  assert.equal(r.mime, 'application/pdf');
+  assert.ok(r.info.kb <= 200, `kb ${r.info.kb}`);
+  const doc = await PDFDocument.load(r.buffer);
+  assert.equal(doc.getPageCount(), 1);
+});
+
+test('PDFs pass through and are only checked', async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([200, 200]);
+  const pdf = Buffer.from(await doc.save());
+  const ok = await fitFile(pdf, 'application/pdf', { maxKb: 100, formats: ['pdf'] });
+  assert.equal(ok.info.ok, true);
+  assert.equal(ok.buffer, pdf);
+  const refused = await fitFile(pdf, 'application/pdf', { formats: ['jpg'] });
+  assert.deepEqual(refused.info.notes, ['pdf_not_accepted']);
+  const big = await fitFile(pdf, 'application/pdf', { maxKb: 0.1 });
+  assert.ok(big.info.notes.includes('pdf_over_max'));
+});
+
+test('padJpeg leaves non-JPEG input alone', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  assert.equal(padJpeg(png, 5000), png);
+});

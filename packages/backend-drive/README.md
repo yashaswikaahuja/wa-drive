@@ -28,6 +28,8 @@ Linking Drive:
 File list: `GET /api/drive/files/ws` returns each file's `personId` (its per-person folder, or
 null for Unsorted; see `docs/contracts/person-folders.md`).
 
+Download with fit: `GET /api/drive/download/:fileId?fit=1&minKb=&maxKb=&w=&h=&formats=` returns a copy fitted to a portal's upload rule (`src/fit.ts`, `sharp` and `pdf-lib`). Images are resized, compressed, padded to a minimum size, or wrapped as a PDF; PDFs pass through and are only checked. The stored file is never changed. The `X-CC-Fit` header reports `{ changed, ok, kb, width, height, format, notes }`. Without `fit=1` the route returns the stored file as before. Contract: `docs/contracts/drive-download-fit.md`. Tests: `src/fit.test.ts`.
+
 Error pages never echo error text from Google or the request.
 
 Every file route checks that the file belongs to the caller's workspace. Deleting a file also

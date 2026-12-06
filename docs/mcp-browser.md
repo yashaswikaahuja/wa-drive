@@ -181,6 +181,8 @@ Use an `id` as `fileId` on `upload_file`. If this tool returns `unknown task`, t
 
 Puts one jpeg, png, webp, gif, or PDF onto a file input from the latest `read_form`. `selector` is required. Pass exactly one source: `fileId` from `list_files`, an `http`/`https` `url`, or `data` as base64 with `mimeType` and `filename`. It does not accept a path on the operator’s computer. It does not submit the form.
 
+A Hub `fileId` is fitted to the box's printed rule (`rules.upload`). The server resizes, compresses or pads a copy, and the stored file is unchanged. The result carries `uploadRule` and `fit` `{ changed, ok, kb, width, height, format, notes }`. When `fit.ok` is false, tell the operator what `notes` says (for example `pdf_over_max`: the PDF is bigger than the box allows). Pass `"fit": false` to place the stored file as it is. URL and base64 sources are not fitted. Contract: `docs/contracts/drive-download-fit.md`.
+
 Hub file:
 
 ```json

@@ -351,6 +351,7 @@ export async function executeBrowserTask(workspaceId: string, body: any) {
       data: data || undefined,
       mimeType: mimeType || undefined,
       filename: filename || undefined,
+      fit: body && body.fit === false ? false : undefined,
       taskId,
     };
     timeoutMs = 30000;

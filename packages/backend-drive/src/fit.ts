@@ -1,0 +1,235 @@
+/**
+ * Fit a stored file to a portal's upload rule before the extension places it (roadmap 1.2).
+ *
+ * The rule comes from the page (`rules.upload` from the extension's CcUploadRule) and reaches
+ * `GET /drive/download/:fileId?fit=1&...` as query parameters. Images are re-encoded to the
+ * rule; PDFs are passed through and only checked. Nothing is stored: the fitted copy is
+ * returned to the caller and the original in Drive is untouched.
+ */
+import sharp from 'sharp';
+import { PDFDocument } from 'pdf-lib';
+
+export interface FitSpec {
+  minKb?: number;
+  maxKb?: number;
+  widthPx?: number;
+  heightPx?: number;
+  widthCm?: number;
+  heightCm?: number;
+  /** Lower-case extensions (jpg, png, pdf, ...). `image` means any image type. */
+  formats?: string[];
+}
+
+export interface FitInfo {
+  /** The returned bytes differ from the stored file. */
+  changed: boolean;
+  /** Every rule in the spec is met. */
+  ok: boolean;
+  kb: number;
+  width?: number;
+  height?: number;
+  format: string;
+  /** Why `ok` is false, or what was done (`resized`, `padded`, `wrapped_pdf`, ...). */
+  notes: string[];
+}
+
+export interface FitResult { buffer: Buffer; mime: string; ext: string; info: FitInfo }
+
+/** 300 dpi, the print density portals assume when they give a size in cm. */
+const PX_PER_CM = 300 / 2.54;
+const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
+const KNOWN_FORMATS = new Set(['jpg', 'png', 'pdf', 'gif', 'webp', 'image']);
+
+function num(v: unknown, min: number, max: number): number | undefined {
+  if (v == null || v === '') return undefined;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= min && n <= max ? n : undefined;
+}
+
+/** Read the fit rule from a request query. Returns null unless `fit=1`. */
+export function parseFitQuery(q: Record<string, unknown>): FitSpec | null {
+  if (String(q.fit || '') !== '1') return null;
+  const spec: FitSpec = {
+    minKb: num(q.minKb, 0.5, 20480),
+    maxKb: num(q.maxKb, 1, 20480),
+    widthPx: num(q.w, 20, 5000),
+    heightPx: num(q.h, 20, 5000),
+    widthCm: num(q.wcm, 0.5, 60),
+    heightCm: num(q.hcm, 0.5, 60),
+  };
+  const formats = String(q.formats || '').toLowerCase().split(',').map((s) => s.trim()).filter((s) => KNOWN_FORMATS.has(s));
+  if (formats.length) spec.formats = Array.from(new Set(formats));
+  if (spec.minKb != null && spec.maxKb != null && spec.minKb >= spec.maxKb) delete spec.minKb;
+  if ((spec.widthPx == null) !== (spec.heightPx == null)) { delete spec.widthPx; delete spec.heightPx; }
+  if ((spec.widthCm == null) !== (spec.heightCm == null)) { delete spec.widthCm; delete spec.heightCm; }
+  return spec;
+}
+
+/**
+ * Grow a JPEG to `targetBytes` with COM (0xFFFE) segments after SOI. Decoders skip comments,
+ * so the picture is unchanged; portals check only the file size.
+ */
+export function padJpeg(bytes: Buffer, targetBytes: number): Buffer {
+  if (bytes.length < 2 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+  let need = targetBytes - bytes.length;
+  if (need <= 0) return bytes;
+  const parts: Buffer[] = [bytes.subarray(0, 2)];
+  while (need > 0) {
+    const payload = Math.max(1, Math.min(65533, need - 4));
+    const seg = Buffer.alloc(4 + payload, 0x20);
+    seg[0] = 0xff; seg[1] = 0xfe;
+    seg.writeUInt16BE(payload + 2, 2);
+    parts.push(seg);
+    need -= seg.length;
+  }
+  parts.push(bytes.subarray(2));
+  return Buffer.concat(parts);
+}
+
+const kbOf = (b: Buffer) => Math.round((b.length / 1024) * 10) / 10;
+
+function targetSize(spec: FitSpec): { w: number; h: number } | null {
+  if (spec.widthPx && spec.heightPx) return { w: Math.round(spec.widthPx), h: Math.round(spec.heightPx) };
+  if (spec.widthCm && spec.heightCm) return { w: Math.round(spec.widthCm * PX_PER_CM), h: Math.round(spec.heightCm * PX_PER_CM) };
+  return null;
+}
+
+/** Decide the output: jpg unless the rule only allows png, or only pdf. */
+function outputKind(spec: FitSpec): 'jpg' | 'png' | 'pdf' | 'none' {
+  const f = spec.formats || [];
+  if (!f.length) return 'jpg';
+  if (f.includes('jpg') || f.includes('image')) return 'jpg';
+  if (f.includes('png')) return 'png';
+  if (f.includes('pdf')) return 'pdf';
+  return 'none';
+}
+
+async function encodeJpeg(base: sharp.Sharp, quality: number): Promise<Buffer> {
+  return base.clone().jpeg({ quality, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer();
+}
+
+/** Largest JPEG quality that stays under maxKb, by binary search on 30..95. */
+async function jpegUnder(base: sharp.Sharp, maxKb?: number): Promise<{ buf: Buffer; q: number }> {
+  if (!maxKb) return { buf: await encodeJpeg(base, 90), q: 90 };
+  let lo = 30, hi = 95, best: Buffer | null = null, bestQ = 30;
+  while (lo <= hi) {
+    const q = Math.floor((lo + hi) / 2);
+    const buf = await encodeJpeg(base, q);
+    if (buf.length / 1024 <= maxKb) { best = buf; bestQ = q; lo = q + 1; } else { hi = q - 1; }
+  }
+  if (best) return { buf: best, q: bestQ };
+  return { buf: await encodeJpeg(base, 30), q: 30 };
+}
+
+async function wrapPdf(jpeg: Buffer, w: number, h: number): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const img = await doc.embedJpg(jpeg);
+  // 96 px per inch on screen → 72 pt per inch in PDF.
+  const pw = (w * 72) / 96, ph = (h * 72) / 96;
+  const page = doc.addPage([pw, ph]);
+  page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
+  return Buffer.from(await doc.save({ useObjectStreams: true }));
+}
+
+export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promise<FitResult> {
+  const notes: string[] = [];
+  const formats = spec.formats || [];
+  const isPdf = mime === 'application/pdf';
+
+  if (isPdf) {
+    const kb = kbOf(input);
+    let ok = true;
+    if (formats.length && !formats.includes('pdf')) { ok = false; notes.push('pdf_not_accepted'); }
+    if (spec.maxKb && kb > spec.maxKb) { ok = false; notes.push('pdf_over_max'); }
+    if (spec.minKb && kb < spec.minKb) { ok = false; notes.push('pdf_under_min'); }
+    return { buffer: input, mime, ext: 'pdf', info: { changed: false, ok, kb, format: 'pdf', notes } };
+  }
+
+  if (!IMAGE_MIME.test(mime)) {
+    return { buffer: input, mime, ext: '', info: { changed: false, ok: false, kb: kbOf(input), format: mime, notes: ['not_an_image_or_pdf'] } };
+  }
+
+  const kind = outputKind(spec);
+  if (kind === 'none') {
+    return { buffer: input, mime, ext: '', info: { changed: false, ok: false, kb: kbOf(input), format: mime, notes: ['format_not_accepted'] } };
+  }
+
+  const meta = await sharp(input).metadata();
+  // EXIF orientation 5-8 is a quarter turn: the shown picture swaps width and height.
+  const turned = (meta.orientation || 1) >= 5;
+  const srcW = (turned ? meta.height : meta.width) || 0;
+  const srcH = (turned ? meta.width : meta.height) || 0;
+  const size = targetSize(spec);
+  const srcExt = mime === 'image/jpeg' ? 'jpg' : mime.slice(6);
+  const srcFormatOk = !formats.length || formats.includes('image') || formats.includes(srcExt);
+  const srcKb = kbOf(input);
+  const sizeOk = !size || (srcW === size.w && srcH === size.h);
+  const kbOk = (!spec.maxKb || srcKb <= spec.maxKb) && (!spec.minKb || srcKb >= spec.minKb);
+  if (kind !== 'pdf' && srcFormatOk && sizeOk && kbOk) {
+    return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
+  }
+
+  let w = srcW, h = srcH;
+  let base = sharp(input).rotate().flatten({ background: '#ffffff' });
+  if (size) {
+    const srcRatio = srcW / Math.max(1, srcH);
+    const dstRatio = size.w / size.h;
+    // Close aspect: fill the box (a sliver is cropped). Otherwise pad with white so nothing
+    // on the document is cut off.
+    const fit = Math.abs(srcRatio - dstRatio) / dstRatio <= 0.03 ? 'cover' : 'contain';
+    base = base.resize(size.w, size.h, { fit, background: '#ffffff', position: 'centre' });
+    w = size.w; h = size.h;
+    notes.push(fit === 'cover' ? 'resized' : 'resized_padded');
+  }
+
+  if (kind === 'png') {
+    const buf = await base.clone().png({ compressionLevel: 9, palette: true }).toBuffer();
+    const kb = kbOf(buf);
+    const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
+    if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
+    return { buffer: buf, mime: 'image/png', ext: 'png', info: { changed: true, ok, kb, width: w, height: h, format: 'png', notes } };
+  }
+
+  // JPEG (also the picture inside a wrapped PDF). PDF overhead is about 1 KB.
+  const budget = kind === 'pdf' && spec.maxKb ? Math.max(1, spec.maxKb - 2) : spec.maxKb;
+  if (!size && budget) {
+    // A phone photo can be 10x over the limit: scale it down first from one quick probe,
+    // so the quality search runs on a picture near the right size.
+    const probe = await base.clone().jpeg({ quality: 60 }).toBuffer();
+    if (probe.length / 1024 > budget * 1.5) {
+      const scale = Math.max(0.1, Math.sqrt((budget * 1024) / probe.length));
+      w = Math.max(120, Math.round(w * scale)); h = Math.max(120, Math.round(h * scale));
+      base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
+      notes.push('downscaled');
+    }
+  }
+  let { buf } = await jpegUnder(base, budget);
+  // No fixed size: shrink the picture until it fits under the limit. JPEG size grows with
+  // pixel count, so jump to the estimated scale instead of creeping down.
+  for (let i = 0; !size && budget && buf.length / 1024 > budget && i < 4 && w > 120 && h > 120; i++) {
+    const scale = Math.max(0.2, Math.min(0.9, Math.sqrt((budget * 1024) / buf.length) * 0.92));
+    w = Math.max(120, Math.round(w * scale)); h = Math.max(120, Math.round(h * scale));
+    base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
+    ({ buf } = await jpegUnder(base, budget));
+    if (!notes.includes('downscaled')) notes.push('downscaled');
+  }
+
+  if (kind === 'pdf') {
+    const pdf = await wrapPdf(buf, w, h);
+    const kb = kbOf(pdf);
+    notes.push('wrapped_pdf');
+    const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
+    if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
+    return { buffer: pdf, mime: 'application/pdf', ext: 'pdf', info: { changed: true, ok, kb, width: w, height: h, format: 'pdf', notes } };
+  }
+
+  if (spec.minKb && buf.length / 1024 < spec.minKb) {
+    const target = Math.ceil(spec.minKb * 1024) + 256;
+    buf = padJpeg(buf, spec.maxKb ? Math.min(target, Math.floor(spec.maxKb * 1024)) : target);
+    notes.push('padded');
+  }
+  const kb = kbOf(buf);
+  const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
+  if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
+  return { buffer: buf, mime: 'image/jpeg', ext: 'jpg', info: { changed: true, ok, kb, width: w, height: h, format: 'jpg', notes } };
+}

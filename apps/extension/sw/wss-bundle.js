@@ -1888,11 +1888,86 @@ scrollRoot.CcScrollPage = { scrollPage };
     }
     var buf = await res.arrayBuffer();
     if (buf.byteLength > UPLOAD_MAX_BYTES) throw new Error("file_too_large");
+    var fit = null;
+    try {
+      var fitHeader = res.headers.get("x-cc-fit");
+      if (fitHeader) fit = JSON.parse(fitHeader);
+    } catch (eFit) {
+      fit = null;
+    }
     return {
       bytes: new Uint8Array(buf),
       contentType: String(res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase(),
-      filename: filenameFromDisposition(res.headers.get("content-disposition"))
+      filename: filenameFromDisposition(res.headers.get("content-disposition")),
+      fit
     };
+  }
+  function fitQuery(rule) {
+    if (!rule || typeof rule !== "object") return "";
+    var parts = ["fit=1"];
+    function add(key, value, min, max) {
+      var n = Number(value);
+      if (value == null || value === "" || !isFinite(n) || n < min || n > max) return;
+      parts.push(key + "=" + encodeURIComponent(String(n)));
+    }
+    add("minKb", rule.minKb, 0.5, 20480);
+    add("maxKb", rule.maxKb, 1, 20480);
+    add("w", rule.widthPx, 20, 5e3);
+    add("h", rule.heightPx, 20, 5e3);
+    add("wcm", rule.widthCm, 0.5, 60);
+    add("hcm", rule.heightCm, 0.5, 60);
+    var formats = Array.isArray(rule.formats) ? rule.formats.map(function(f) {
+      return String(f || "").toLowerCase().replace(/[^a-z]/g, "");
+    }).filter(Boolean).slice(0, 8) : [];
+    if (formats.length) parts.push("formats=" + encodeURIComponent(formats.join(",")));
+    return parts.length > 1 ? "?" + parts.join("&") : "";
+  }
+  function readUploadRuleInPage(selector) {
+    var g = globalThis;
+    var reader = g.CcUploadRule && g.CcUploadRule.read;
+    if (typeof reader !== "function") return null;
+    var el = null;
+    try {
+      el = g.CcUploadFile && g.CcUploadFile.findFileInput ? g.CcUploadFile.findFileInput(selector, document) : null;
+    } catch (e0) {
+      el = null;
+    }
+    if (!el) {
+      try {
+        el = document.querySelector(selector);
+      } catch (e1) {
+        el = null;
+      }
+    }
+    if (!el) return null;
+    var label = "";
+    try {
+      if (el.labels && el.labels[0]) label = String(el.labels[0].textContent || "");
+    } catch (e2) {
+    }
+    if (!label && el.getAttribute) label = String(el.getAttribute("aria-label") || "");
+    try {
+      return reader(el, label) || null;
+    } catch (e3) {
+      return null;
+    }
+  }
+  async function readUploadRule(tab, spec, selector) {
+    try {
+      var frameId = Number(spec && spec.frameId);
+      var target = Number.isFinite(frameId) ? { tabId: tab.id, frameIds: [frameId] } : { tabId: tab.id, allFrames: true };
+      var results = await withTimeout(chrome.scripting.executeScript({
+        target,
+        func: readUploadRuleInPage,
+        args: [selector],
+        injectImmediately: true
+      }), 6e3, "upload_rule_timeout");
+      for (var i = 0; results && i < results.length; i++) {
+        if (results[i] && results[i].result) return results[i].result;
+      }
+    } catch (e) {
+    }
+    return null;
   }
   function normalizeUploadMime(declared, sniffed, named) {
     var mime = String(declared || "").toLowerCase();
@@ -1901,7 +1976,7 @@ scrollRoot.CcScrollPage = { scrollPage };
     if (mime === "image/jpg") mime = "image/jpeg";
     return mime;
   }
-  async function loadUploadBytes(spec) {
+  async function loadUploadBytes(spec, fitQs) {
     if (looksLikeFilePath(spec && spec.fileId) || looksLikeFilePath(spec && spec.url) || looksLikeFilePath(spec && spec.filename)) {
       return { ok: false, error: "file_reference_invalid" };
     }
@@ -1933,7 +2008,7 @@ scrollRoot.CcScrollPage = { scrollPage };
       var base = String(stored.backendUrl).replace(/\/$/, "");
       var fetched;
       try {
-        fetched = await fetchUploadBytes(base + "/drive/download/" + encodeURIComponent(spec.fileId), {
+        fetched = await fetchUploadBytes(base + "/drive/download/" + encodeURIComponent(spec.fileId) + (fitQs || ""), {
           Authorization: "Bearer " + stored.accessToken
         });
       } catch (e1) {
@@ -1941,14 +2016,16 @@ scrollRoot.CcScrollPage = { scrollPage };
         if (code === 404) return { ok: false, error: "file_not_found" };
         return { ok: false, error: e1 && e1.message || "file_fetch_failed" };
       }
-      var fileMime = normalizeUploadMime(declared || fetched.contentType, sniffUploadMime(fetched.bytes), mimeFromName(fetched.filename || spec.filename));
+      var fitChanged = !!(fetched.fit && fetched.fit.changed);
+      var fileMime = normalizeUploadMime(fitChanged ? fetched.contentType : declared || fetched.contentType, sniffUploadMime(fetched.bytes), mimeFromName(fetched.filename || spec.filename));
       if (!UPLOAD_MIME[fileMime]) return { ok: false, error: "mime_not_allowed" };
       return {
         ok: true,
         data: bytesToBase64(fetched.bytes),
         mimeType: fileMime,
-        filename: sanitizeUploadName(spec.filename || fetched.filename, fileMime),
-        fileSize: fetched.bytes.length
+        filename: sanitizeUploadName(fitChanged ? fetched.filename : spec.filename || fetched.filename, fileMime),
+        fileSize: fetched.bytes.length,
+        fit: fetched.fit || null
       };
     }
     if (spec && spec.url) {
@@ -2292,10 +2369,6 @@ scrollRoot.CcScrollPage = { scrollPage };
     if (String(tab.url || "").indexOf("http") !== 0) return { ok: false, error: "open_a_form_page", tabId: tab.id };
     var selector = spec && spec.selector ? String(spec.selector) : "";
     if (!selector) return { ok: false, error: "selector_required", tabId: tab.id };
-    var loaded = await loadUploadBytes(spec || {});
-    if (!loaded || loaded.ok === false) {
-      return Object.assign({ tabId: tab.id, selector }, loaded || { ok: false, error: "load_failed" });
-    }
     try {
       await chrome.tabs.update(tab.id, { active: true });
     } catch (e0) {
@@ -2303,6 +2376,14 @@ scrollRoot.CcScrollPage = { scrollPage };
     try {
       await injectKernel(tab.id, true);
     } catch (e1) {
+    }
+    var uploadRule = null;
+    if (spec && spec.fileId && spec.fit !== false) {
+      uploadRule = spec.fit && typeof spec.fit === "object" ? spec.fit : await readUploadRule(tab, spec, selector);
+    }
+    var loaded = await loadUploadBytes(spec || {}, fitQuery(uploadRule));
+    if (!loaded || loaded.ok === false) {
+      return Object.assign({ tabId: tab.id, selector }, loaded || { ok: false, error: "load_failed" });
     }
     try {
       var target = { tabId: tab.id };
@@ -2361,7 +2442,9 @@ scrollRoot.CcScrollPage = { scrollPage };
       }
       return Object.assign({
         tabId: tab.id,
-        url: pageUrl(after && after.url || tab.url || "")
+        url: pageUrl(after && after.url || tab.url || ""),
+        uploadRule: uploadRule || null,
+        fit: loaded.fit || null
       }, page || { ok: false, error: "no_result" });
     } catch (e3) {
       return { ok: false, error: isFrameGone(e3) ? e3 && e3.message : "page_not_readable", tabId: tab.id, selector };

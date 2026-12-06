@@ -1,6 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
 import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail } from './service.js';
+import { parseFitQuery, fitFile, type FitResult } from './fit.js';
 
 const router: ExpressRouter = Router();
 
@@ -138,6 +139,23 @@ router.get('/download/:fileId', (req: any, res, next) => {
     const mime = metaRes.data.mimeType || 'application/octet-stream';
     const driveRes = await drive.files.get({ fileId: googleId, alt: 'media' }, { responseType: 'arraybuffer' });
     const buffer = Buffer.from(driveRes.data as any);
+    const fitSpec = parseFitQuery(req.query || {});
+    if (fitSpec) {
+      let fitted: FitResult;
+      try {
+        fitted = await fitFile(buffer, mime, fitSpec);
+      } catch (fitErr: any) {
+        console.warn('[drive/download] fit failed:', fitErr?.message);
+        fitted = { buffer, mime, ext: '', info: { changed: false, ok: false, kb: Math.round(buffer.length / 102.4) / 10, format: mime, notes: ['fit_failed'] } };
+      }
+      const baseName = String(metaRes.data.name || 'file');
+      const name = fitted.ext ? baseName.replace(/\.[^.]+$/, '') + '.' + fitted.ext : baseName;
+      res.setHeader('Content-Type', fitted.mime);
+      res.setHeader('Content-Disposition', `inline; filename="${name}"`);
+      res.setHeader('X-CC-Fit', JSON.stringify(fitted.info));
+      res.setHeader('Access-Control-Expose-Headers', 'X-CC-Fit, Content-Disposition');
+      return res.send(fitted.buffer);
+    }
     res.setHeader('Content-Type', mime);
     res.setHeader('Content-Disposition', `inline; filename="${metaRes.data.name || 'file'}"`);
     res.send(buffer);

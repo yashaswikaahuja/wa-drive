@@ -305,7 +305,16 @@ const uploaded = await respondToMcp({
 assert.equal(calls[calls.length - 1].body.task, 'upload_file');
 assert.equal(calls[calls.length - 1].body.selector, '#90837');
 assert.equal(calls[calls.length - 1].body.url, 'https://example.com/photo.jpg');
+assert.equal(calls[calls.length - 1].body.fit, undefined, 'fit is on by default (decided in the extension)');
 assert.equal(JSON.parse(uploaded.body.result.content[0].text).ok, true);
+
+await respondToMcp({
+  jsonrpc: '2.0',
+  id: '18b-nofit',
+  method: 'tools/call',
+  params: { name: 'upload_file', arguments: { selector: '#photo', fileId: 'file_12345678', fit: false } },
+}, 'ws-9', run);
+assert.equal(calls[calls.length - 1].body.fit, false);
 
 const missingSelector = await respondToMcp({
   jsonrpc: '2.0',
