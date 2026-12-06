@@ -86,6 +86,25 @@ test('PDFs pass through and are only checked', async () => {
   assert.ok(big.info.notes.includes('pdf_over_max'));
 });
 
+test('an already-compliant GIF or WebP is placed as stored', async () => {
+  const webp = await sharp({ create: { width: 120, height: 120, channels: 3, background: '#cccccc' } }).webp().toBuffer();
+  const w = await fitFile(webp, 'image/webp', { maxKb: 50, formats: ['webp'] });
+  assert.equal(w.info.ok, true);
+  assert.equal(w.info.changed, false);
+  const gif = await sharp({ create: { width: 120, height: 120, channels: 3, background: '#cccccc' } }).gif().toBuffer();
+  const g = await fitFile(gif, 'image/gif', { maxKb: 50, formats: ['gif'] });
+  assert.equal(g.info.ok, true);
+  assert.equal(g.buffer, gif);
+});
+
+test('a JPEG is converted for a WebP-only box', async () => {
+  const src = await photo(600, 800);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 40, formats: ['webp'] });
+  assert.equal(r.mime, 'image/webp');
+  assert.equal((await sharp(r.buffer).metadata()).format, 'webp');
+  assert.ok(r.info.kb <= 40, `kb ${r.info.kb}`);
+});
+
 test('padJpeg leaves non-JPEG input alone', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   assert.equal(padJpeg(png, 5000), png);

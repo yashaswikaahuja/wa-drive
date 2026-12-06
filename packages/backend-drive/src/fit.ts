@@ -94,32 +94,44 @@ function targetSize(spec: FitSpec): { w: number; h: number } | null {
   return null;
 }
 
-/** Decide the output: jpg unless the rule only allows png, or only pdf. */
-function outputKind(spec: FitSpec): 'jpg' | 'png' | 'pdf' | 'none' {
+type OutKind = 'jpg' | 'png' | 'webp' | 'gif' | 'pdf';
+
+/** Decide the output: jpg when allowed, else the first allowed of png, webp, gif, pdf. */
+function outputKind(spec: FitSpec): OutKind {
   const f = spec.formats || [];
-  if (!f.length) return 'jpg';
-  if (f.includes('jpg') || f.includes('image')) return 'jpg';
+  if (!f.length || f.includes('jpg') || f.includes('image')) return 'jpg';
   if (f.includes('png')) return 'png';
-  if (f.includes('pdf')) return 'pdf';
-  return 'none';
+  if (f.includes('webp')) return 'webp';
+  if (f.includes('gif')) return 'gif';
+  return 'pdf';
 }
 
 async function encodeJpeg(base: sharp.Sharp, quality: number): Promise<Buffer> {
   return base.clone().jpeg({ quality, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer();
 }
 
-/** Largest JPEG quality that stays under maxKb, by binary search on 30..95. */
-async function jpegUnder(base: sharp.Sharp, maxKb?: number): Promise<{ buf: Buffer; q: number }> {
-  if (!maxKb) return { buf: await encodeJpeg(base, 90), q: 90 };
+async function encodeWebp(base: sharp.Sharp, quality: number): Promise<Buffer> {
+  return base.clone().webp({ quality }).toBuffer();
+}
+
+/** GIF has no quality setting; the search sees the same size for every step. */
+async function encodeGif(base: sharp.Sharp): Promise<Buffer> {
+  return base.clone().gif().toBuffer();
+}
+
+/** Largest quality (30..95) whose encoding stays under maxKb, by binary search. */
+async function underLimit(base: sharp.Sharp, maxKb: number | undefined, encode: (b: sharp.Sharp, q: number) => Promise<Buffer>): Promise<{ buf: Buffer; q: number }> {
+  if (!maxKb) return { buf: await encode(base, 90), q: 90 };
   let lo = 30, hi = 95, best: Buffer | null = null, bestQ = 30;
   while (lo <= hi) {
     const q = Math.floor((lo + hi) / 2);
-    const buf = await encodeJpeg(base, q);
+    const buf = await encode(base, q);
     if (buf.length / 1024 <= maxKb) { best = buf; bestQ = q; lo = q + 1; } else { hi = q - 1; }
   }
   if (best) return { buf: best, q: bestQ };
-  return { buf: await encodeJpeg(base, 30), q: 30 };
+  return { buf: await encode(base, 30), q: 30 };
 }
+
 
 async function wrapPdf(jpeg: Buffer, w: number, h: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -150,10 +162,6 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   }
 
   const kind = outputKind(spec);
-  if (kind === 'none') {
-    return { buffer: input, mime, ext: '', info: { changed: false, ok: false, kb: kbOf(input), format: mime, notes: ['format_not_accepted'] } };
-  }
-
   const meta = await sharp(input).metadata();
   // EXIF orientation 5-8 is a quarter turn: the shown picture swaps width and height.
   const turned = (meta.orientation || 1) >= 5;
@@ -165,7 +173,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   const srcKb = kbOf(input);
   const sizeOk = !size || (srcW === size.w && srcH === size.h);
   const kbOk = (!spec.maxKb || srcKb <= spec.maxKb) && (!spec.minKb || srcKb >= spec.minKb);
-  if (kind !== 'pdf' && srcFormatOk && sizeOk && kbOk) {
+  // Already meets the rule (any accepted image type, GIF and WebP included): place it as stored.
+  if (srcFormatOk && sizeOk && kbOk) {
     return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
   }
 
@@ -190,7 +199,10 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     return { buffer: buf, mime: 'image/png', ext: 'png', info: { changed: true, ok, kb, width: w, height: h, format: 'png', notes } };
   }
 
-  // JPEG (also the picture inside a wrapped PDF). PDF overhead is about 1 KB.
+  if (kind === 'webp' || kind === 'gif') notes.push('converted_' + kind);
+  const encode = kind === 'webp' ? encodeWebp : kind === 'gif' ? encodeGif : encodeJpeg;
+
+  // JPEG, WebP or GIF (JPEG also inside a wrapped PDF). PDF overhead is about 1 KB.
   const budget = kind === 'pdf' && spec.maxKb ? Math.max(1, spec.maxKb - 2) : spec.maxKb;
   if (!size && budget) {
     // A phone photo can be 10x over the limit: scale it down first from one quick probe,
@@ -203,14 +215,14 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
       notes.push('downscaled');
     }
   }
-  let { buf } = await jpegUnder(base, budget);
+  let { buf } = await underLimit(base, budget, encode);
   // No fixed size: shrink the picture until it fits under the limit. JPEG size grows with
   // pixel count, so jump to the estimated scale instead of creeping down.
   for (let i = 0; !size && budget && buf.length / 1024 > budget && i < 4 && w > 120 && h > 120; i++) {
     const scale = Math.max(0.2, Math.min(0.9, Math.sqrt((budget * 1024) / buf.length) * 0.92));
     w = Math.max(120, Math.round(w * scale)); h = Math.max(120, Math.round(h * scale));
     base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
-    ({ buf } = await jpegUnder(base, budget));
+    ({ buf } = await underLimit(base, budget, encode));
     if (!notes.includes('downscaled')) notes.push('downscaled');
   }
 
@@ -223,7 +235,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     return { buffer: pdf, mime: 'application/pdf', ext: 'pdf', info: { changed: true, ok, kb, width: w, height: h, format: 'pdf', notes } };
   }
 
-  if (spec.minKb && buf.length / 1024 < spec.minKb) {
+  if (kind === 'jpg' && spec.minKb && buf.length / 1024 < spec.minKb) {
     const target = Math.ceil(spec.minKb * 1024) + 256;
     buf = padJpeg(buf, spec.maxKb ? Math.min(target, Math.floor(spec.maxKb * 1024)) : target);
     notes.push('padded');
@@ -231,5 +243,6 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   const kb = kbOf(buf);
   const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
   if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
-  return { buffer: buf, mime: 'image/jpeg', ext: 'jpg', info: { changed: true, ok, kb, width: w, height: h, format: 'jpg', notes } };
+  const outMime = kind === 'jpg' ? 'image/jpeg' : 'image/' + kind;
+  return { buffer: buf, mime: outMime, ext: kind, info: { changed: true, ok, kb, width: w, height: h, format: kind, notes } };
 }
