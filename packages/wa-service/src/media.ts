@@ -98,6 +98,19 @@ export function getExtFromMsg(msg: any) {
   return 'bin';
 }
 
+const KEPT_DOC_EXT = /\.(pdf|jpe?g|png|webp|heic)$/i;
+/**
+ * A WhatsApp document message worth keeping: a PDF or an image sent as a file. Word, Excel, zip,
+ * apk and other types are skipped. The extension decides when the mimetype is missing or generic.
+ */
+export function isImageOrPdfDocument(doc: any): boolean {
+  if (!doc) return false;
+  const mime = String(doc.mimetype || '').toLowerCase().split(';')[0].trim();
+  if (mime === 'application/pdf' || mime.startsWith('image/')) return true;
+  if (mime && mime !== 'application/octet-stream') return false;
+  return KEPT_DOC_EXT.test(String(doc.fileName || ''));
+}
+
 /** Largest WhatsApp preview passed on (bytes). They are usually 1 to 10 KB. */
 export const MAX_THUMB_BYTES = 24 * 1024;
 

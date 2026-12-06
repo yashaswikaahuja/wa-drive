@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeDownloadError, downloadMedia, isIgnoredChat } from './media.ts';
+import { describeDownloadError, downloadMedia, isIgnoredChat, isImageOrPdfDocument } from './media.ts';
 
 const msg = { key: { id: 'ABC' }, message: { imageMessage: {} } };
 
@@ -80,4 +80,14 @@ test('channels and status updates are ignored; people and groups are not', () =>
   assert.equal(isIgnoredChat('1234567890123@lid'), false);
   assert.equal(isIgnoredChat('120363000000000000@g.us'), false);
   assert.equal(isIgnoredChat(undefined), false);
+});
+test('documents: PDFs and images sent as files are kept, other types are skipped', () => {
+  assert.equal(isImageOrPdfDocument({ mimetype: 'application/pdf', fileName: 'x.pdf' }), true);
+  assert.equal(isImageOrPdfDocument({ mimetype: 'image/jpeg', fileName: 'scan' }), true);
+  assert.equal(isImageOrPdfDocument({ mimetype: 'application/octet-stream', fileName: 'Aadhaar.PDF' }), true);
+  assert.equal(isImageOrPdfDocument({ fileName: 'photo.png' }), true);
+  assert.equal(isImageOrPdfDocument({ mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', fileName: 'cv.docx' }), false);
+  assert.equal(isImageOrPdfDocument({ mimetype: 'application/vnd.android.package-archive', fileName: 'app.apk' }), false);
+  assert.equal(isImageOrPdfDocument({ mimetype: 'application/octet-stream', fileName: 'archive.zip' }), false);
+  assert.equal(isImageOrPdfDocument(undefined), false);
 });

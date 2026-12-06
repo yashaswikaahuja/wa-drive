@@ -13,6 +13,7 @@ import {
   saveExtractRule,
 } from './doc-extract-maps.js';
 import { renderPdfPages } from './pdf-render.js';
+import { backfillPersonLinks, fileDocument } from './person-filing.js';
 
 function buildClassifyPrompt(): string {
   return `You are classifying an Indian document image for a cyber-cafe. Choose the SINGLE best matching type.
@@ -758,45 +759,69 @@ function namesMatch(a: string, b: string): boolean {
 }
 
 /**
- * Auto-build/update a profile from extracted data.
+ * Auto-build/update a profile from extracted data; returns the person's profile id.
  * - New name on this phone → create profile.
- * - Existing (fuzzy-matched) name → merge ONLY missing fields (source 'auto').
+ * - Existing (fuzzy-matched) name → that person.
  * - Never overwrites operator-confirmed fields (manual / document_corrected).
- * Skipped if no name (photo/signature docs have no identity).
+ * Skipped (null) if no name (photo/signature docs have no identity) or the phone is unresolved.
+ * Serialised per phone (advisory lock) so two files of one new person create one profile.
  */
-export async function upsertProfileFromExtraction(workspaceId: string, phone: string, suggested: any, fileId?: string): Promise<void> {
+export async function upsertProfileFromExtraction(workspaceId: string, phone: string, suggested: any, fileId?: string): Promise<string | null> {
+  const nameField = suggested?.name;
+  const name = (nameField && typeof nameField === 'object' ? nameField.value : nameField) || '';
+  if (!name || String(name).trim().length < 2) return null; // no identity → skip
+  if (!/^\d{7,13}$/.test(String(phone || ''))) return null; // skip unresolved LID
+  const norm = (x: string) => (x || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
+  const client = await pool.connect();
   try {
-    const nameField = suggested?.name;
-    const name = (nameField && typeof nameField === 'object' ? nameField.value : nameField) || '';
-    if (!name || String(name).trim().length < 2) return; // no identity → skip
-    if (!/^\d{7,13}$/.test(String(phone || ''))) return; // skip unresolved LID
-
-    const norm = (x: string) => (x || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`profile:${workspaceId}:${phone}`]);
     // Find existing profiles for this phone, fuzzy-match the name → person
-    const { rows } = await pool.query(
+    const { rows } = await client.query(
       `SELECT id, name, display_label FROM profiles WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL`,
       [workspaceId, phone]
     );
     const match = rows.find((p: any) => namesMatch(p.display_label || p.name || '', name));
     const personKey = norm(match ? (match.display_label || match.name) : name);
+    let personId: string = match?.id;
 
     if (!match) {
       // New applicant → create an identity row (NO field blob; fields are derived from docs)
-      await pool.query(
+      const ins = await client.query(
         `INSERT INTO profiles (workspace_id, primary_contact_phone, name, display_label, relationship, data)
-         VALUES ($1,$2,$3,$4,'self','{}'::jsonb)`,
+         VALUES ($1,$2,$3,$4,'self','{}'::jsonb) RETURNING id`,
         [workspaceId, phone, name, name]
       );
+      personId = ins.rows[0].id;
       console.log(`[AutoProfile] created a profile for ${maskPhone(phone)}${fileId ? ` from ${fileId}` : ''}`);
     }
     // Assign this extraction to the person (document-centric: derive reads use person_key)
     if (fileId) {
-      await pool.query(
+      await client.query(
         `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
         [personKey, phone, fileId, workspaceId]
       );
     }
-  } catch (e: any) { console.warn('[AutoProfile] failed:', e.message); }
+    await client.query('COMMIT');
+    return personId || null;
+  } catch (e: any) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.warn('[AutoProfile] failed:', e.message);
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
+/** File a document into its person's folder (person-filing.ts) using the name matching above. */
+function fileIntoPersonFolder(workspaceId: string, phone: string | null | undefined, fileId: string, suggested: any) {
+  return fileDocument({
+    workspaceId,
+    phone,
+    fileId,
+    suggested,
+    findOrCreatePerson: (name) => upsertProfileFromExtraction(workspaceId, String(phone || ''), { ...suggested, name: { value: name } }, fileId),
+  });
 }
 
 // Serial queue — process auto-extracts ONE AT A TIME to avoid Groq rate-limit
@@ -835,6 +860,8 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         } catch {}
         await cacheExtraction(fileId, workspaceId, suggested);
         // Do NOT upsert profile until operator confirms type (prevents override fights + token waste).
+        // Still filed by time: it may sit next to a named document of one person.
+        await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);
         console.log(`[AutoExtract] ⏳ ${fileId} → needs type (${docType || '?'}); field extract skipped`);
         markExtractionJobDone(fileId);
         return;
@@ -845,18 +872,20 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       }
       if (Object.keys(suggested).length > 0) {
         await cacheExtraction(fileId, workspaceId, suggested);
-        if (phone && docType !== 'photo' && docType !== 'signature') {
-          await upsertProfileFromExtraction(workspaceId, phone, suggested, fileId);
-        }
+        // Named documents create/match their person; photos, signatures and unnamed pages are
+        // pinned by time (person-filing.ts).
+        await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);
         console.log(`[AutoExtract] ✓ ${fileId} → ${docType || '?'}, ${Object.keys(suggested).length} fields (typed)${ruleLearned ? ' [rule learned]' : ''}`);
         markExtractionJobDone(fileId);
       } else if (docType === 'photo' || docType === 'signature') {
+        await fileIntoPersonFolder(workspaceId, phone, fileId, null);
         console.log(`[AutoExtract] ${fileId} → ${docType} (not an ID doc)`);
         markExtractionJobDone(fileId);
       } else if (attempt < 2) {
         console.warn(`[AutoExtract] ↻ ${fileId} empty, retry ${attempt + 1}`);
         setTimeout(() => run(attempt + 1), 4000);
       } else {
+        await fileIntoPersonFolder(workspaceId, phone, fileId, null);
         console.log(`[AutoExtract] ${fileId} → no-data after retries`);
         markExtractionJobDone(fileId);
       }
@@ -900,8 +929,8 @@ export async function applyConfirmedDocumentType(opts: {
   const label = DOC_TYPE_LABELS[type] || type;
   try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2', [label, opts.fileId]); } catch {}
   await cacheExtraction(opts.fileId, opts.workspaceId, suggested);
-  if (!needsType && opts.phone && type !== 'photo' && type !== 'signature') {
-    await upsertProfileFromExtraction(opts.workspaceId, opts.phone, suggested, opts.fileId);
+  if (opts.phone) {
+    await fileIntoPersonFolder(opts.workspaceId, opts.phone, opts.fileId, needsType ? null : suggested);
   }
   markExtractionJobDone(opts.fileId);
   return { suggested, needsType: !!needsType };
@@ -974,8 +1003,8 @@ export async function recoverStuckExtractions(): Promise<void> {
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
-        if (job.phone) await upsertProfileFromExtraction(job.workspace_id, job.phone, suggested, job.file_id);
       }
+      await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);
       await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
       console.log(`[ExtractRecover] ✓ recovered ${job.file_id}`);
     } catch (e: any) {
@@ -1001,6 +1030,18 @@ export function startExtractionRecovery(intervalMs = 60_000): void {
   _recoveryStarted = true;
   setInterval(() => { recoverStuckExtractions().catch(() => {}); }, intervalMs);
   console.log('[ExtractRecover] recovery sweeper started');
+  // Per-person folders for files received before them: BACKFILL_BATCH files a minute, from
+  // cached extractions only (no AI). PERSON_BACKFILL=0 turns it off.
+  if (process.env.PERSON_BACKFILL !== '0') {
+    let backfillBusy = false;
+    setInterval(() => {
+      if (backfillBusy) return;
+      backfillBusy = true;
+      backfillPersonLinks((ws, phone, name, fileId) => upsertProfileFromExtraction(ws, phone, { name: { value: name } }, fileId))
+        .catch(() => {})
+        .finally(() => { backfillBusy = false; });
+    }, intervalMs);
+  }
   // Optional one-time backfill of documents uploaded BEFORE this ledger existed (or lost earlier):
   // enqueue drive_files that have no extraction_cache row. Env-guarded so it's deliberate; the
   // sweeper drains them slowly (3/min) so it won't spike Groq.
