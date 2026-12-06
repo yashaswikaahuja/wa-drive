@@ -5,7 +5,18 @@ import {
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
 } from 'baileys';
+import { createVersionResolver } from './wa-version.js';
+
+// One resolver for every session: a stale version makes WhatsApp reject all of them with 405.
+const waVersion = createVersionResolver({
+  override: process.env.WA_WEB_VERSION,
+  sources: [
+    { name: 'web.whatsapp.com', fetch: () => fetchLatestWaWebVersion({ timeout: 10_000 }) as any },
+    { name: 'baileys repo', fetch: () => fetchLatestBaileysVersion({ timeout: 10_000 }) as any },
+  ],
+});
 import { Boom } from '@hapi/boom';
 import { pino } from 'pino';
 import { usePostgresAuthState, clearPostgresAuthState } from '@cybercontrol/wa-auth';
@@ -293,7 +304,7 @@ export function createSessionManager({
       fs.mkdirSync(sessionDir, { recursive: true });
       ({ state, saveCreds } = await useMultiFileAuthState(sessionDir));
     }
-    const { version } = await fetchLatestBaileysVersion();
+    const version = await waVersion.get();
     // Catch images that arrived while the socket was dead, without replaying
     // the whole archive (that decrypt storm is what dropped the connection).
     let historyAfterSec = Math.floor(Date.now() / 1000) - 3 * 24 * 60 * 60;
@@ -397,7 +408,7 @@ export function createSessionManager({
     if (shuttingDown) return;
 
     const sock = makeWASocket({
-      version,
+      ...(version ? { version } : {}),
       // @ts-expect-error TS(2322): Type '{ creds: any; keys: { get: (type: string, id... Remove this comment to see the full error message
       auth: state,
       logger: createBaileysLogger(hardTracker),
@@ -488,6 +499,8 @@ export function createSessionManager({
         const wipeAndReauth = shouldWipeAuthKeys({ loggedOut, hardDesync });
 
         session.reconnectAttempts = nextAttempt;
+        // 405: WhatsApp rejected the client version; fetch a fresh one before reconnecting.
+        if (reason === 405) waVersion.markRejected();
         // reason is a numeric Baileys/Boom statusCode (e.g. 408). Always store a
         // string — calling .startsWith on a leftover number crashes the process
         // (uncaught TypeError → Docker restart loop → desync → auth wipe → QR).
