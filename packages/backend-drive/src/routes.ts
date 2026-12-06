@@ -109,7 +109,7 @@ router.get('/files/ws', authMiddleware, async (req: any, res) => {
       `SELECT id, file_name as "fileName", customer_id as "customerId", customer_name as "customerName",
               file_url as "fileUrl", uploaded_at as "timestamp", profile_pic_url as "dpUrl", tag,
               COALESCE(source, 'whatsapp') as source, source_metadata as "sourceMetadata",
-              mime_type as "mimeType", drive_file_id as "driveFileId"
+              mime_type as "mimeType", drive_file_id as "driveFileId", person_id as "personId"
        FROM drive_files WHERE ${where} ORDER BY uploaded_at DESC`,
       params
     );

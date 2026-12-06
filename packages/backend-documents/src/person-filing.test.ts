@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEARBY_WINDOW_MS, personNameOf, planPins, type PhoneFile } from './person-filing.js';
+import { NEARBY_WINDOW_MS, personNameOf, planPins, resolveMergedPerson, type PhoneFile } from './person-filing.js';
 
 const MIN = 60_000;
 const f = (id: string, atMin: number, personId: string | null = null, source: PhoneFile['source'] = null): PhoneFile =>
@@ -64,4 +64,23 @@ test('personNameOf: names come only from typed documents', () => {
   assert.equal(personNameOf({ needs_type: true, name: { value: 'X Y' } }), '');
   assert.equal(personNameOf({ document_type: 'pan', name: 'A' }), '');
   assert.equal(personNameOf(null), '');
+});
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+test('a merged-away name resolves to the person it was merged into', () => {
+  const merged = [{ id: 'old', label: 'Ramesh K', mergedInto: 'ramesh' }];
+  assert.equal(resolveMergedPerson('ramesh k', merged, new Set(['ramesh', 'sunita']), same), 'ramesh');
+  assert.equal(resolveMergedPerson('Sunita', merged, new Set(['ramesh', 'sunita']), same), null);
+});
+
+test('merge chains are followed to the active person; dead ends give null', () => {
+  const merged = [
+    { id: 'a', label: 'R K', mergedInto: 'b' },
+    { id: 'b', label: 'Ramesh K', mergedInto: 'c' },
+  ];
+  assert.equal(resolveMergedPerson('R K', merged, new Set(['c']), same), 'c');
+  assert.equal(resolveMergedPerson('R K', merged, new Set(['x']), same), null);
+  const loop = [{ id: 'a', label: 'X', mergedInto: 'b' }, { id: 'b', label: 'Y', mergedInto: 'a' }];
+  assert.equal(resolveMergedPerson('X', loop, new Set(['z']), same), null);
 });

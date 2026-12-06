@@ -8,7 +8,7 @@ import {
   FolderOpen, Folder, MagnifyingGlass, UploadSimple, ArrowsClockwise,
   File as FileIcon, Image as ImageIcon, FilePdf, CaretRight, CaretLeft, SquaresFour,
   ListBullets, DownloadSimple, Trash, Camera, SpinnerGap, CheckSquare,
-  House, List, X, Clock,
+  House, List, X, Clock, FolderSimpleDashed, PencilSimple, ArrowsMerge, ArrowBendUpRight,
 } from '@phosphor-icons/react';
 import {
   MediaViewer,
@@ -23,6 +23,9 @@ import { formatPhoneDisplay, phonesMatch } from '../../shared/phone';
 import { useReveal } from '../../shared/useReveal';
 import { useAuthStore } from '../auth/store';
 import PdfThumb from './PdfThumb';
+import {
+  MergePersonDialog, MoveToPersonDialog, RenamePersonDialog, UNSORTED, type PersonFolder,
+} from './PersonFolderDialogs';
 
 type DriveFile = {
   id: string;
@@ -35,9 +38,12 @@ type DriveFile = {
   source?: string;
   mimeType?: string;
   driveFileId?: string;
+  /** Person (profile) of this phone the file is filed under; null = Unsorted. */
+  personId?: string | null;
 };
 
 type FolderRow = { phone: string; name: string; count: number };
+type PersonRow = { id: string; name: string; count: number };
 type TypeFilter = 'all' | 'photos' | 'pdfs';
 type SortMode = 'newest' | 'name';
 
@@ -170,6 +176,13 @@ export default function FileManager() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [folderPhone, setFolderPhone] = useState<string | null>(null);
+  /** Inside a phone folder with people: null = the person folders; a person id or UNSORTED = its files. */
+  const [folderPerson, setFolderPerson] = useState<string | null>(null);
+  /** People of each phone (profiles), from /customers/households. */
+  const [peopleByPhone, setPeopleByPhone] = useState<Map<string, PersonFolder[]>>(new Map());
+  const [moveIds, setMoveIds] = useState<string[] | null>(null);
+  const [renaming, setRenaming] = useState<PersonFolder | null>(null);
+  const [merging, setMerging] = useState<PersonFolder | null>(null);
   /** Virtual “Recent” view (not a customer folder). */
   const [recentMode, setRecentMode] = useState(false);
   const [openedIds, setOpenedIds] = useState<string[]>(() => readOpenedIds(useAuthStore.getState().user?.workspaceId));
@@ -221,8 +234,20 @@ export default function FileManager() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await api.get('/drive/files/ws');
+      const [r, h] = await Promise.all([
+        api.get('/drive/files/ws'),
+        // People are optional: without them every phone folder shows its files directly.
+        api.get('/customers/households', { skipErrorToast: true } as any).catch(() => ({ data: [] })),
+      ]);
       setFiles(Array.isArray(r.data) ? r.data : []);
+      const people = new Map<string, PersonFolder[]>();
+      for (const hh of Array.isArray(h.data) ? h.data : []) {
+        const list = (Array.isArray(hh?.persons) ? hh.persons : [])
+          .filter((p: any) => p?.id)
+          .map((p: any) => ({ id: String(p.id), name: String(p.displayLabel || p.name || 'Unnamed') }));
+        if (hh?.phone && list.length) people.set(String(hh.phone), list);
+      }
+      setPeopleByPhone(people);
     } catch (e: any) {
       toast.error(e.response?.data?.error || e.message || 'Failed to load files');
       setFiles([]);
@@ -314,6 +339,50 @@ export default function FileManager() {
     return true;
   }, []);
 
+  // ── Per-person folders inside a phone folder ──
+  const phonePeople = useMemo(
+    () => (folderPhone && folderPhone !== '__unassigned__' ? peopleByPhone.get(folderPhone) || [] : []),
+    [folderPhone, peopleByPhone],
+  );
+  const hasPeople = phonePeople.length > 0;
+  const personIdSet = useMemo(() => new Set(phonePeople.map((p) => p.id)), [phonePeople]);
+  /** A file's person folder on the open phone: a known person id, or null (Unsorted). */
+  const personOf = useCallback(
+    (f: DriveFile) => (f.personId && personIdSet.has(f.personId) ? f.personId : null),
+    [personIdSet],
+  );
+  const inPersonScope = useCallback((f: DriveFile) => {
+    if (!hasPeople || folderPerson === null) return true;
+    const pid = personOf(f);
+    return folderPerson === UNSORTED ? pid === null : pid === folderPerson;
+  }, [hasPeople, folderPerson, personOf]);
+  const activePerson = folderPerson && folderPerson !== UNSORTED
+    ? phonePeople.find((p) => p.id === folderPerson) || null
+    : null;
+  /** Person folders of the open phone, with file counts; Unsorted last (only when it has files). */
+  const personRows: PersonRow[] = useMemo(() => {
+    if (!hasPeople || !folderPhone) return [];
+    const counts = new Map<string, number>();
+    let unsorted = 0;
+    for (const f of files) {
+      if (((f.customerId || '').trim() || '__unassigned__') !== folderPhone) continue;
+      const pid = personOf(f);
+      if (pid) counts.set(pid, (counts.get(pid) || 0) + 1);
+      else unsorted += 1;
+    }
+    const rows = phonePeople
+      .map((p) => ({ id: p.id, name: p.name, count: counts.get(p.id) || 0 }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    if (unsorted > 0) rows.push({ id: UNSORTED, name: 'Unsorted', count: unsorted });
+    return rows;
+  }, [files, folderPhone, hasPeople, phonePeople, personOf]);
+
+  // A new phone opens at its person folders; a folder that no longer exists (merged) closes.
+  useEffect(() => { setFolderPerson(null); }, [folderPhone]);
+  useEffect(() => {
+    if (folderPerson && folderPerson !== UNSORTED && !personIdSet.has(folderPerson)) setFolderPerson(null);
+  }, [folderPerson, personIdSet]);
+
   const visibleFiles = useMemo(() => {
     const q = search.trim().toLowerCase();
     const byTs = (a: DriveFile, b: DriveFile) =>
@@ -350,11 +419,11 @@ export default function FileManager() {
         files.filter((f) => {
           const phone = (f.customerId || '').trim() || '__unassigned__';
           if (folderPhone && phone !== folderPhone) return false;
-          return true;
+          return inPersonScope(f);
         }),
       ),
     );
-  }, [files, folderPhone, search, recentMode, openedIds, typeFilter, sortMode, matchesFileSearch, matchesTypeFilter]);
+  }, [files, folderPhone, search, recentMode, openedIds, typeFilter, sortMode, matchesFileSearch, matchesTypeFilter, inPersonScope]);
 
   /** Counts for type chips (same scope as current view, before type filter). */
   const typeFilterCounts = useMemo(() => {
@@ -363,7 +432,7 @@ export default function FileManager() {
     if (recentMode && !folderPhone) {
       pool = files;
     } else if (folderPhone) {
-      pool = files.filter((f) => ((f.customerId || '').trim() || '__unassigned__') === folderPhone);
+      pool = files.filter((f) => ((f.customerId || '').trim() || '__unassigned__') === folderPhone && inPersonScope(f));
     } else {
       pool = [];
     }
@@ -373,7 +442,7 @@ export default function FileManager() {
       photos: matched.filter(isImage).length,
       pdfs: matched.filter(isPdf).length,
     };
-  }, [files, folderPhone, recentMode, search, matchesFileSearch]);
+  }, [files, folderPhone, recentMode, search, matchesFileSearch, inPersonScope]);
 
   const folderMatches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -400,9 +469,16 @@ export default function FileManager() {
   const activeFolder = folderPhone ? folders.find((f) => f.phone === folderPhone) : null;
   const atRecent = recentMode && !folderPhone;
   const atRoot = !folderPhone && !recentMode;
-  const showingFiles = !atRoot; // folder or Recent
+  /** Phone folder with people, not inside a person yet: shows the person folders. */
+  const atPeople = !!folderPhone && hasPeople && folderPerson === null;
+  const showingFiles = !atRoot && !atPeople; // folder, person folder or Recent
   const canUpload = !!folderPhone && folderPhone !== '__unassigned__';
   const totalFolders = folders.length;
+  const personLabel = activePerson ? activePerson.name : folderPerson === UNSORTED ? 'Unsorted' : null;
+  const visiblePersonRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? personRows.filter((p) => p.name.toLowerCase().includes(q)) : personRows;
+  }, [personRows, search]);
 
   const autocompleteFolders = useMemo(() => {
     if (folderPhone || recentMode || search.trim().length < 1) return [];
@@ -713,10 +789,69 @@ export default function FileManager() {
 
   const openFolder = (phone: string) => {
     setFolderPhone(phone);
+    setFolderPerson(null);
     setRecentMode(false);
     clearSelection();
     setSearch('');
     setFoldersOpen(false);
+  };
+
+  const openPersonFolder = (id: string) => {
+    setFolderPerson(id);
+    clearSelection();
+    setSearch('');
+  };
+
+  /** Up one level: person folder → its phone's person folders → all customers. */
+  const goUp = () => {
+    if (folderPhone && hasPeople && folderPerson !== null) {
+      setFolderPerson(null);
+      clearSelection();
+      setSearch('');
+      return;
+    }
+    goRoot();
+  };
+
+  const peopleOfFile = (f: DriveFile) => peopleByPhone.get((f.customerId || '').trim()) || [];
+
+  /** Move files (all of one phone) to a person of that phone, or to Unsorted. */
+  const moveFilesToPerson = async (ids: string[], personId: string | null) => {
+    await api.patch('/customers/files/person', { fileIds: ids, personId }, { skipErrorToast: true } as any);
+    const idSet = new Set(ids);
+    setFiles((prev) => prev.map((f) => (idSet.has(f.id) ? { ...f, personId } : f)));
+    clearSelection();
+    const first = files.find((f) => idSet.has(f.id));
+    const label = personId
+      ? (first ? peopleOfFile(first) : []).find((p) => p.id === personId)?.name || 'person'
+      : 'Unsorted';
+    toast.success(`Moved ${ids.length} file${ids.length === 1 ? '' : 's'} to ${label}`);
+  };
+
+  const renamePerson = async (person: PersonFolder, name: string) => {
+    await api.post(`/customers/persons/${person.id}/rename`, { name }, { skipErrorToast: true } as any);
+    setPeopleByPhone((prev) => {
+      const next = new Map(prev);
+      for (const [phone, list] of next) {
+        if (list.some((p) => p.id === person.id)) next.set(phone, list.map((p) => (p.id === person.id ? { ...p, name } : p)));
+      }
+      return next;
+    });
+    toast.success(`Renamed to ${name}`);
+  };
+
+  const mergePerson = async (person: PersonFolder, intoId: string) => {
+    await api.post(`/customers/persons/${person.id}/merge`, { intoId }, { skipErrorToast: true } as any);
+    setFiles((prev) => prev.map((f) => (f.personId === person.id ? { ...f, personId: intoId } : f)));
+    setPeopleByPhone((prev) => {
+      const next = new Map(prev);
+      for (const [phone, list] of next) {
+        if (list.some((p) => p.id === person.id)) next.set(phone, list.filter((p) => p.id !== person.id));
+      }
+      return next;
+    });
+    setFolderPerson(intoId);
+    toast.success('Merged');
   };
 
   // Phone folders drawer: Esc closes; focus search when opened.
@@ -995,9 +1130,10 @@ export default function FileManager() {
     toast.success(`Deleted ${ok} file(s)`);
   };
 
-  // Folder view: Shift+Arrow extends selection; Delete removes; arrows move focus
+  // Folder view: Shift+Arrow extends selection; Delete removes; arrows move focus.
+  // Not at the person folders level: its files are not on screen.
   useEffect(() => {
-    if (preview || atRoot) return;
+    if (preview || atRoot || atPeople) return;
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -1061,11 +1197,12 @@ export default function FileManager() {
         const fd = new FormData();
         fd.append('file', file, file.name);
         fd.append('phone', folderPhone);
-        fd.append('personName', activeFolder?.name || '');
+        fd.append('personName', activePerson?.name || activeFolder?.name || '');
+        if (activePerson) fd.append('personId', activePerson.id);
         fd.append('source', 'manual-upload');
         await api.post('/customers/upload', fd);
       }
-      toast.success(`Uploaded ${list.length} file(s) to ${activeFolder?.name || folderPhone}`);
+      toast.success(`Uploaded ${list.length} file(s) to ${activePerson?.name || activeFolder?.name || folderPhone}`);
       await load();
     } catch (e: any) {
       toast.error(e.response?.data?.error || e.message || 'Upload failed');
@@ -1122,8 +1259,8 @@ export default function FileManager() {
               <button
                 type="button"
                 className="pt-toolbtn w-11 h-11 !p-0 shrink-0"
-                onClick={goRoot}
-                title="Back to customers"
+                onClick={goUp}
+                title={personLabel ? `Back to ${activeFolder?.name || 'customer'}` : 'Back to customers'}
                 aria-label="Back"
               >
                 <CaretLeft size={18} weight="bold" />
@@ -1131,12 +1268,14 @@ export default function FileManager() {
             )}
             <div className="min-w-0 flex-1">
               <p className="text-[17px] font-semibold truncate leading-tight" style={{ color: 'hsl(var(--ink))' }}>
-                {activeFolder ? activeFolder.name : atRecent ? 'Recent' : 'Customers'}
+                {personLabel || (activeFolder ? activeFolder.name : atRecent ? 'Recent' : 'Customers')}
               </p>
               <p className="text-[12px] truncate mt-0.5" style={{ color: 'hsl(var(--pt-muted))' }}>
-                {showingFiles
-                  ? `${visibleFiles.length} item${visibleFiles.length === 1 ? '' : 's'}`
-                  : `${totalFolders} folder${totalFolders === 1 ? '' : 's'}`}
+                {atPeople
+                  ? `${personRows.length} folder${personRows.length === 1 ? '' : 's'}`
+                  : showingFiles
+                    ? `${personLabel && activeFolder ? `${activeFolder.name} · ` : ''}${visibleFiles.length} item${visibleFiles.length === 1 ? '' : 's'}`
+                    : `${totalFolders} folder${totalFolders === 1 ? '' : 's'}`}
               </p>
             </div>
             <button
@@ -1171,8 +1310,8 @@ export default function FileManager() {
                 type="button"
                 className="pt-toolbtn !rounded-none !h-9 !w-9 !p-0 disabled:opacity-35"
                 disabled={atRoot}
-                onClick={goRoot}
-                title="Up to customers"
+                onClick={goUp}
+                title="Up one level"
                 aria-label="Up"
               >
                 <CaretLeft size={16} weight="bold" />
@@ -1219,7 +1358,24 @@ export default function FileManager() {
                 {activeFolder && (
                   <>
                     <CaretRight size={11} className="shrink-0 opacity-60" />
-                    <span className="truncate font-semibold" style={{ color: 'hsl(var(--ink))' }}>{activeFolder.name}</span>
+                    {personLabel ? (
+                      <button
+                        type="button"
+                        className="truncate font-medium transition-colors"
+                        style={{ color: 'hsl(var(--pt-muted))' }}
+                        onClick={goUp}
+                      >
+                        {activeFolder.name}
+                      </button>
+                    ) : (
+                      <span className="truncate font-semibold" style={{ color: 'hsl(var(--ink))' }}>{activeFolder.name}</span>
+                    )}
+                  </>
+                )}
+                {personLabel && (
+                  <>
+                    <CaretRight size={11} className="shrink-0 opacity-60" />
+                    <span className="truncate font-semibold" style={{ color: 'hsl(var(--ink))' }}>{personLabel}</span>
                   </>
                 )}
               </nav>
@@ -1258,7 +1414,7 @@ export default function FileManager() {
             />
             <input
               className={`input-field w-full ${isNarrow ? 'text-[15px] pl-10 py-3 rounded-2xl' : 'text-sm sm:text-xs pl-8 py-2 sm:py-1.5'}`}
-              placeholder={atRoot ? 'Search name or phone…' : atRecent ? 'Search recent files…' : 'Search files…'}
+              placeholder={atRoot ? 'Search name or phone…' : atRecent ? 'Search recent files…' : atPeople ? 'Search people…' : 'Search files…'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               autoComplete="off"
@@ -1538,6 +1694,68 @@ export default function FileManager() {
             </>
           )}
 
+          {/* Phone folder with people: one folder per person (+ Unsorted) */}
+          {!loading && atPeople && (
+            <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 ${isNarrow ? 'gap-3' : 'gap-2 sm:gap-3'}`}>
+              {visiblePersonRows.map((p) => {
+                const unsorted = p.id === UNSORTED;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); openPersonFolder(p.id); }}
+                    className={`flex flex-col items-center text-center transition-colors ${
+                      isNarrow ? 'gap-2.5 p-4 rounded-2xl min-h-[156px]' : 'gap-2 p-3 sm:p-4 rounded-xl min-h-[132px]'
+                    }`}
+                    style={{
+                      background: 'hsl(var(--pt-card))',
+                      border: unsorted ? '1px dashed hsl(var(--pt-border))' : '1px solid hsl(var(--pt-border))',
+                      boxShadow: 'var(--shadow-paper)',
+                    }}
+                    title={unsorted ? 'Files the app could not place with a person' : p.name}
+                  >
+                    {unsorted
+                      ? <FolderSimpleDashed size={isNarrow ? 64 : 56} style={{ color: 'hsl(var(--pt-muted))' }} />
+                      : <Folder size={isNarrow ? 64 : 56} weight="fill" style={{ color: 'hsl(var(--marigold))', filter: 'drop-shadow(0 3px 6px hsl(var(--marigold) / 0.28))' }} />}
+                    <span className={`font-semibold truncate w-full leading-snug ${isNarrow ? 'text-[14px]' : 'text-xs sm:text-[13px]'}`} style={{ color: 'hsl(var(--ink))' }}>
+                      {p.name}
+                    </span>
+                    <span className={`tabular-nums ${isNarrow ? 'text-[12px]' : 'text-[10px]'}`} style={{ color: 'hsl(var(--pt-muted))' }}>
+                      {p.count} item{p.count === 1 ? '' : 's'}
+                    </span>
+                  </button>
+                );
+              })}
+              {visiblePersonRows.length === 0 && (
+                <div className="col-span-full text-center py-16 px-4 text-sm" style={{ color: 'hsl(var(--pt-muted))' }}>
+                  No person matches “{search.trim()}”.
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Inside a person folder: what it is, and its actions */}
+          {!loading && showingFiles && personLabel && (
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              {activePerson ? (
+                <>
+                  <button type="button" className="pt-chip text-xs px-3 py-1.5 inline-flex items-center gap-1.5" onClick={(e) => { e.stopPropagation(); setRenaming(activePerson); }}>
+                    <PencilSimple size={13} /> Rename
+                  </button>
+                  {phonePeople.length > 1 && (
+                    <button type="button" className="pt-chip text-xs px-3 py-1.5 inline-flex items-center gap-1.5" onClick={(e) => { e.stopPropagation(); setMerging(activePerson); }}>
+                      <ArrowsMerge size={13} /> Merge into…
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="text-xs" style={{ color: 'hsl(var(--pt-muted))' }}>
+                  Files the app could not place with one person, such as photos sent with several people's documents. Select them, then Move to.
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Folder or Recent: files */}
           {!loading && showingFiles && view === 'grid' && (
             <div className={`grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 ${isNarrow ? 'gap-3' : 'gap-1.5 sm:gap-2'}`}>
@@ -1632,8 +1850,8 @@ export default function FileManager() {
                       Show all types
                     </button>
                   )}
-                  <button type="button" className="btn-secondary text-xs" onClick={goRoot}>
-                    ← Back to all customers
+                  <button type="button" className="btn-secondary text-xs" onClick={goUp}>
+                    {personLabel ? `← Back to ${activeFolder?.name || 'customer'}` : '← Back to all customers'}
                   </button>
                 </div>
               )}
@@ -1702,8 +1920,8 @@ export default function FileManager() {
                   <p className="text-sm mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
                     {atRecent ? 'No recent files yet.' : 'No files in this folder.'}
                   </p>
-                  <button type="button" className="btn-secondary text-xs" onClick={goRoot}>
-                    ← Back to all customers
+                  <button type="button" className="btn-secondary text-xs" onClick={goUp}>
+                    {personLabel ? `← Back to ${activeFolder?.name || 'customer'}` : '← Back to all customers'}
                   </button>
                 </div>
               )}
@@ -1739,6 +1957,15 @@ export default function FileManager() {
           }}>
             <DownloadSimple size={13} /> Download
           </button>
+          {hasPeople && (
+            <button
+              type="button"
+              className="btn-secondary text-xs py-1.5 px-2.5 flex items-center gap-1"
+              onClick={() => setMoveIds([...selectedIds])}
+            >
+              <ArrowBendUpRight size={13} /> Move to…
+            </button>
+          )}
           <button
             type="button"
             className="text-xs py-1.5 px-2.5 rounded-lg flex items-center gap-1 font-medium transition-colors"
@@ -1775,12 +2002,16 @@ export default function FileManager() {
               ? `${filteredFolders.length} folder${filteredFolders.length === 1 ? '' : 's'}${totalFolders > FOLDER_CAP ? ` of ${totalFolders}` : ''} · ${files.length} files`
               : atRecent
                 ? `${visibleFiles.length} recent file${visibleFiles.length === 1 ? '' : 's'}`
-                : `${visibleFiles.length} item${visibleFiles.length === 1 ? '' : 's'} in ${activeFolder?.name || 'folder'}`}
+                : atPeople
+                  ? `${personRows.length} folder${personRows.length === 1 ? '' : 's'} in ${activeFolder?.name || 'folder'}`
+                  : `${visibleFiles.length} item${visibleFiles.length === 1 ? '' : 's'} in ${personLabel || activeFolder?.name || 'folder'}`}
           </span>
           <span className="shrink-0">
             {atRoot
               ? 'Large icons · Search finds any customer'
-              : atRecent
+              : atPeople
+                ? 'One folder per person on this phone'
+                : atRecent
                 ? (sortMode === 'name' ? 'Recent · A–Z' : 'Recent · opened first, then newest')
                 : view === 'grid'
                   ? (sortMode === 'name' ? 'Large icons · A–Z' : 'Large icons · newest first')
@@ -1875,6 +2106,25 @@ export default function FileManager() {
               <FilePdf size={13} /> Open in Print Doc
             </button>
           )}
+          {peopleOfFile(ctx.file).length > 0 && (
+            <button
+              type="button"
+              className="w-full px-3 py-2 text-left flex items-center gap-2 transition-colors"
+              onMouseEnter={(e) => { e.currentTarget.style.background = 'hsl(var(--pt-secondary))'; }}
+              onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+              onClick={() => {
+                const phone = (ctx.file.customerId || '').trim();
+                const many = selectedIds.has(ctx.file.id) && selectedIds.size > 1
+                  ? files.filter((f) => selectedIds.has(f.id) && (f.customerId || '').trim() === phone).map((f) => f.id)
+                  : [];
+                const ids = many.length > 1 ? many : [ctx.file.id];
+                setCtx(null);
+                setMoveIds(ids);
+              }}
+            >
+              <ArrowBendUpRight size={13} /> Move to…
+            </button>
+          )}
           <div className="my-1" style={{ borderTop: '1px solid hsl(var(--pt-border))' }} />
           <button
             type="button"
@@ -1887,6 +2137,34 @@ export default function FileManager() {
             <Trash size={13} /> Delete
           </button>
         </div>
+      )}
+
+      {moveIds && (() => {
+        const first = files.find((f) => f.id === moveIds[0]);
+        const people = first ? peopleOfFile(first) : [];
+        const ids = new Set(moveIds);
+        const sameFolder = files.filter((f) => ids.has(f.id)).map((f) => (f.personId && people.some((p) => p.id === f.personId) ? f.personId : null));
+        const currentId = sameFolder.every((x) => x === sameFolder[0]) ? sameFolder[0] ?? null : undefined;
+        return (
+          <MoveToPersonDialog
+            people={people}
+            currentId={currentId === undefined ? '__mixed__' : currentId}
+            count={moveIds.length}
+            onMove={(personId) => moveFilesToPerson(moveIds, personId)}
+            onClose={() => setMoveIds(null)}
+          />
+        );
+      })()}
+      {renaming && (
+        <RenamePersonDialog person={renaming} onRename={(name) => renamePerson(renaming, name)} onClose={() => setRenaming(null)} />
+      )}
+      {merging && (
+        <MergePersonDialog
+          person={merging}
+          others={phonePeople.filter((p) => p.id !== merging.id)}
+          onMerge={(intoId) => mergePerson(merging, intoId)}
+          onClose={() => setMerging(null)}
+        />
       )}
 
       <MediaViewer

@@ -13,7 +13,7 @@ import {
   saveExtractRule,
 } from './doc-extract-maps.js';
 import { renderPdfPages } from './pdf-render.js';
-import { backfillPersonLinks, fileDocument } from './person-filing.js';
+import { backfillPersonLinks, fileDocument, resolveMergedPerson } from './person-filing.js';
 
 function buildClassifyPrompt(): string {
   return `You are classifying an Indian document image for a cyber-cafe. Choose the SINGLE best matching type.
@@ -781,7 +781,22 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
       `SELECT id, name, display_label FROM profiles WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL`,
       [workspaceId, phone]
     );
-    const match = rows.find((p: any) => namesMatch(p.display_label || p.name || '', name));
+    let match = rows.find((p: any) => namesMatch(p.display_label || p.name || '', name));
+    if (!match && rows.length) {
+      // A name of someone the operator merged into another person: file it with that person.
+      const { rows: merged } = await client.query(
+        `SELECT id, name, display_label, merged_into FROM profiles
+         WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NOT NULL AND merged_into IS NOT NULL`,
+        [workspaceId, phone]
+      );
+      const targetId = resolveMergedPerson(
+        name,
+        merged.map((m: any) => ({ id: m.id, label: m.display_label || m.name || '', mergedInto: m.merged_into })),
+        new Set(rows.map((p: any) => p.id)),
+        namesMatch,
+      );
+      if (targetId) match = rows.find((p: any) => p.id === targetId);
+    }
     const personKey = norm(match ? (match.display_label || match.name) : name);
     let personId: string = match?.id;
 
@@ -800,6 +815,13 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
       await client.query(
         `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
         [personKey, phone, fileId, workspaceId]
+      );
+      // File it under the person inside the same lock, so a merge or rename of this phone
+      // cannot slip in between the match and the link (not over an operator move).
+      await client.query(
+        `UPDATE drive_files SET person_id = $1, person_source = 'name'
+         WHERE id = $2 AND workspace_id = $3 AND person_source IS DISTINCT FROM 'operator'`,
+        [personId, fileId, workspaceId]
       );
     }
     await client.query('COMMIT');
