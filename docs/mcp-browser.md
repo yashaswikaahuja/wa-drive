@@ -267,6 +267,7 @@ Each item has:
 - `type` — `text`, `file`, `checkbox-group`, `button`, `link`, `hover`, `drag`, `drop`, `slider`, `contenteditable`, and similar. `humanGate` `upload` is a file input; use `upload_file`.
 - `frameId` — Chrome frame id when the isolated world ran in that frame. Same-origin editors such as TinyMCE `about:blank` are read through the parent `contentDocument`; copy `frameId` when it is present, and `fill_form` / `keyboard` still find `#tinymce` from the parent tab.
 - `role` — `button` on controls that are clicked, `link` / `hover` / `drag` / `drop` on those targets, absent on typed fields
+- `rules.upload` — on a file input, the size and type rule printed next to the box, when one is found: `formats` (`jpg`, `png`, `pdf`, ...; `image` means `accept="image/*"`, any image type), `minKb`, `maxKb`, `widthPx` / `heightPx`, `widthCm` / `heightCm`, and `hint` (the text it came from, at most 160 characters). The reader stops at a block that holds a second file input, so a shared "Photo 20–50 KB, Signature 10–20 KB" note is not applied to either box. Missing fields mean the page did not say.
 
 Selectors such as `form-field-1` and `cc-button-6` are positions in that read. They change when the page changes. After navigation, a new dialog, or a click that rebuilds the card, call `read_form` again and use the new selectors.
 
