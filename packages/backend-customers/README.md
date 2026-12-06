@@ -17,3 +17,8 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 
 - **Logging:** log profile ids and `maskPhone(phone)` from backend-core (`***2901`). Never log
   customer names, raw phones or document field values.
+- **Per-person folders:** every route that adds or deletes a person of a phone (`POST /persons`,
+  `PATCH /persons/:id` when it creates one, `DELETE /persons/:id`, `DELETE /households/:phone`,
+  `POST /import-shared`) calls `householdChanged` from backend-documents after answering. It
+  unlinks a deleted person's files and re-runs the pins, so files pinned to "the only person" go
+  back to Unsorted when a second person appears.

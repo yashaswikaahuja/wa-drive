@@ -103,6 +103,27 @@ export async function refreshPins(workspaceId: string, phone: string): Promise<n
   return changes.length;
 }
 
+/**
+ * A phone's people changed (person added or deleted by the operator): re-run the pins, so files
+ * pinned to "the only person" go back to Unsorted when a second person appears. On delete, the
+ * deleted people's files are unlinked first. Never throws; the caller has already answered.
+ */
+export async function householdChanged(workspaceId: string, phone: string, deletedPersonIds: string[] = []): Promise<void> {
+  if (!/^\d{7,13}$/.test(String(phone || ''))) return;
+  try {
+    if (deletedPersonIds.length) {
+      await pool.query(
+        `UPDATE drive_files SET person_id = NULL, person_source = NULL
+         WHERE workspace_id = $1 AND person_id = ANY($2::uuid[])`,
+        [workspaceId, deletedPersonIds],
+      );
+    }
+    await refreshPins(workspaceId, phone);
+  } catch (e: any) {
+    console.warn(`[PersonFiling] household refresh for ${maskPhone(phone)} failed: ${e.message}`);
+  }
+}
+
 /** Link a file to a person by its document's name (not over an operator move). */
 async function linkByName(workspaceId: string, fileId: string, personId: string): Promise<void> {
   await pool.query(

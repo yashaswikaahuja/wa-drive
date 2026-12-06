@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
-import { autoExtractInBackground, deriveProfile } from '@cybercontrol/backend-documents';
+import { autoExtractInBackground, deriveProfile, householdChanged } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
 import { learnFromProfile } from '@cybercontrol/backend-address';
 
@@ -43,6 +43,7 @@ router.post('/persons', authMiddleware, async (req: any, res) => {
       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id
     `, [req.user.workspaceId, phone, name, displayLabel || name, relationship || 'self', JSON.stringify(data || {}), req.user.userId]);
     res.json({ ok: true, id: rows[0].id });
+    void householdChanged(req.user.workspaceId, String(phone));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -237,18 +238,20 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
       redirected,
       name: extractedName || rows[0].display_label || rows[0].name,
     });
+    if (created) void householdChanged(req.user.workspaceId, String(rows[0].primary_contact_phone || ''));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
 // DELETE /api/customers/persons/:id — soft delete a single person
 router.delete('/persons/:id', authMiddleware, async (req: any, res) => {
   try {
-    const { rowCount } = await pool.query(
-      "UPDATE profiles SET deleted_at = now() WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+    const { rows: gone } = await pool.query(
+      "UPDATE profiles SET deleted_at = now() WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL RETURNING id, primary_contact_phone",
       [req.params.id, req.user.workspaceId]
     );
-    if (!rowCount) return res.status(404).json({ error: 'Person not found' });
+    if (!gone.length) return res.status(404).json({ error: 'Person not found' });
     res.json({ ok: true });
+    void householdChanged(req.user.workspaceId, String(gone[0].primary_contact_phone || ''), [gone[0].id]);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -256,12 +259,13 @@ router.delete('/persons/:id', authMiddleware, async (req: any, res) => {
 router.delete('/households/:phone', authMiddleware, async (req: any, res) => {
   try {
     const phone = decodeURIComponent(req.params.phone);
-    const { rowCount } = await pool.query(
-      "UPDATE profiles SET deleted_at = now() WHERE primary_contact_phone = $1 AND workspace_id = $2 AND deleted_at IS NULL",
+    const { rows: gone } = await pool.query(
+      "UPDATE profiles SET deleted_at = now() WHERE primary_contact_phone = $1 AND workspace_id = $2 AND deleted_at IS NULL RETURNING id",
       [phone, req.user.workspaceId]
     );
-    if (!rowCount) return res.status(404).json({ error: 'Household not found' });
-    res.json({ ok: true, deleted: rowCount });
+    if (!gone.length) return res.status(404).json({ error: 'Household not found' });
+    res.json({ ok: true, deleted: gone.length });
+    void householdChanged(req.user.workspaceId, phone, gone.map((r: any) => r.id));
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
@@ -518,6 +522,7 @@ router.post('/import-shared', authMiddleware, async (req: any, res) => {
     await pool.query('UPDATE profile_shares SET used_by_workspace_id = $1, used_at = now() WHERE id = $2', [wsId, share.id]);
 
     const fieldCount = Object.keys(profileData).length;
+    void householdChanged(wsId, String(share.primary_contact_phone || ''));
     res.json({ ok: true, profileId: newProfile.id, name: share.display_label || share.name || _name, fieldsImported: fieldCount });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
