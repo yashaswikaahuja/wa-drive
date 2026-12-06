@@ -485,6 +485,11 @@
       rules.digits = 12;
       if (!rules.maxLength) rules.maxLength = 12;
     }
+    if (type === 'file') {
+      var uploadApi = root && root.CcUploadRule;
+      var upload = uploadApi && typeof uploadApi.read === 'function' ? uploadApi.read(el, label) : null;
+      if (upload) rules.upload = upload;
+    }
     return Object.keys(rules).length ? rules : null;
   }
 

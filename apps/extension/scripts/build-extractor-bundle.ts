@@ -10,6 +10,7 @@ await writeConcatBundle({
  */`,
   srcDir: packageSrc('@cc/extractor'),
   order: [
+    'upload-rule.ts',
     'form-context.ts',
     'scan-standard-fields.ts',
     'scan-mat-widgets.ts',

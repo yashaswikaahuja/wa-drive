@@ -13,4 +13,6 @@ CyberControl form extractor - DOM scan, fingerprint, correction observer
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Page perception for the extension: scans inputs, dropdowns and custom widgets, labels them, fingerprints the form and watches operator corrections. Modules are IIFE scripts concatenated into `apps/extension/autofill/extractor-bundle.js` (order in `apps/extension/scripts/build-extractor-bundle.ts`). It reads the page; it does not plan or fill.
+
+- `upload-rule.ts` (`CcUploadRule`): `parse(text, accept)` turns portal wording such as "JPG, 20 KB - 50 KB, 200 x 230 pixels", "Max 50 KB", "3.5 cm x 4.5 cm" or "अधिकतम 50 केबी" into `{ formats, minKb, maxKb, widthPx, heightPx, widthCm, heightCm, hint }`; `read(el, label)` gathers the label, `aria-describedby`, `title` and up to five parent containers, and stops at a container holding a second file input. `scan-standard-fields` puts the result on `rules.upload` of every file input. Tests: `tests/upload-rule.test.ts`.
