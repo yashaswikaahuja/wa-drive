@@ -49,4 +49,6 @@ Taught maps, DOB splits of a trusted DOB, and label matches that agree with the 
 - A "Check these (n)" box in the fill summary (`#results-review`) with each label and the reason.
 - An amber outline on each field in the page (`data-cc-review` attribute). The page's own inline
   outline is saved and put back.
-- An outline is removed when the operator edits that field, on Undo, and before the next fill.
+- An outline is removed when the operator edits that field, on Undo, and before the next fill. When
+  the operator switches to another tab or page, or fills in another tab, the previous tab's outlines
+  are removed too.

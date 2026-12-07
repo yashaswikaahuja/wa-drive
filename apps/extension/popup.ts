@@ -452,6 +452,8 @@ function clearStaleFillSummary(activeTabId, activeHost) {
   const sameTab = activeTabId && activeTabId === _lastFillTabId;
   const sameHost = activeHost && _lastFillHost && activeHost === _lastFillHost;
   if (sameTab && sameHost) return;
+  // Leaving that page or tab: take its "check these" outlines off before forgetting the tab.
+  if (_lastFillTabId) clearFieldsToCheck(_lastFillTabId);
   _lastFillTabId = null;
   _lastFillHost = null;
   window._lastFilledRecords = [];
@@ -1971,6 +1973,7 @@ fillBtn.addEventListener('click', async () => {
     if (tab.url.startsWith('file:')) {
       showStatus('File pages cannot be filled', CC.danger); hideProgress(); return;
     }
+    if (_lastFillTabId && _lastFillTabId !== tab.id) await clearFieldsToCheck(_lastFillTabId);
     _lastFillTabId = tab.id;
     try { _lastFillHost = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { _lastFillHost = null; }
     await clearFieldsToCheck(tab.id);

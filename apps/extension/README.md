@@ -45,4 +45,4 @@ The MCP `list_files` task follows the same rule (`pickListedFiles` in `packages/
 
 ## Fields to check after a fill
 
-After a fill, `popup.ts` shows a "Check these (n)" box (`#results-review`) for filled records that the kernel marked `needsReview`, with the reason (value may be misread, chosen by a rule, matched by label on an untaught form, matched by AI). It also outlines those fields on the page in amber (`data-cc-review`). An outline goes away when the operator edits that field, on Undo, and before the next fill; the page's own inline outline is put back. Contract: `docs/contracts/fill-review-marks.md`.
+After a fill, `popup.ts` shows a "Check these (n)" box (`#results-review`) for filled records that the kernel marked `needsReview`, with the reason (value may be misread, chosen by a rule, matched by label on an untaught form, matched by AI). It also outlines those fields on the page in amber (`data-cc-review`). An outline goes away when the operator edits that field, on Undo, before the next fill, and when the popup moves to another tab or page; the page's own inline outline is put back. Contract: `docs/contracts/fill-review-marks.md`.
