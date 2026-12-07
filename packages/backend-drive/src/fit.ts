@@ -154,11 +154,18 @@ async function underLimit(base: sharp.Sharp, maxKb: number | undefined, encode: 
 }
 
 
-async function wrapPdf(jpeg: Buffer, w: number, h: number): Promise<Buffer> {
+/** PDF page size in points. A cm rule keeps the requested physical size; otherwise the picture
+ * is shown at 96 px per inch (72 pt per inch in PDF). */
+function pageSizePt(spec: FitSpec, w: number, h: number): { pw: number; ph: number } {
+  if (spec.widthCm && spec.heightCm && !(spec.widthPx && spec.heightPx)) {
+    return { pw: (spec.widthCm / 2.54) * 72, ph: (spec.heightCm / 2.54) * 72 };
+  }
+  return { pw: (w * 72) / 96, ph: (h * 72) / 96 };
+}
+
+async function wrapPdf(jpeg: Buffer, pw: number, ph: number): Promise<Buffer> {
   const doc = await PDFDocument.create();
   const img = await doc.embedJpg(jpeg);
-  // 96 px per inch on screen → 72 pt per inch in PDF.
-  const pw = (w * 72) / 96, ph = (h * 72) / 96;
   const page = doc.addPage([pw, ph]);
   page.drawImage(img, { x: 0, y: 0, width: pw, height: ph });
   return Buffer.from(await doc.save({ useObjectStreams: true }));
@@ -242,7 +249,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   }
 
   if (kind === 'pdf') {
-    const pdf = await wrapPdf(buf, w, h);
+    const { pw, ph } = pageSizePt(spec, w, h);
+    const pdf = await wrapPdf(buf, pw, ph);
     const kb = kbOf(pdf);
     notes.push('wrapped_pdf');
     const ok = !overMax(pdf, spec) && !underMin(pdf, spec);

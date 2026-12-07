@@ -73,6 +73,15 @@ test('an image is wrapped as a PDF when the box takes only PDF', async () => {
   assert.equal(doc.getPageCount(), 1);
 });
 
+test('a PDF-only box sized in cm gets a page of that physical size', async () => {
+  const src = await photo(800, 1100);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 200, widthCm: 3.5, heightCm: 4.5, formats: ['pdf'] });
+  const { width, height } = (await PDFDocument.load(r.buffer)).getPage(0).getSize();
+  const cm = (pt: number) => (pt / 72) * 2.54;
+  assert.ok(Math.abs(cm(width) - 3.5) < 0.01, `width ${cm(width).toFixed(2)} cm`);
+  assert.ok(Math.abs(cm(height) - 4.5) < 0.01, `height ${cm(height).toFixed(2)} cm`);
+});
+
 test('PDFs pass through and are only checked', async () => {
   const doc = await PDFDocument.create();
   doc.addPage([200, 200]);
