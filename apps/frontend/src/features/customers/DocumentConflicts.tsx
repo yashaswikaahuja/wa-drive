@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react';
+import { WarningCircle } from '@phosphor-icons/react';
+import api from '../../shared/api';
+
+/**
+ * Roadmap 2.1: warn when a person's documents disagree on name, father's name, mother's name
+ * or DOB, before the operator fills a form. Data: GET /customers/persons/:id/conflicts
+ * (docs/contracts/person-document-conflicts.md).
+ */
+
+interface ConflictSource { documentId: string; documentType: string; label: string }
+interface ConflictValue { value: string; sources: ConflictSource[] }
+interface DocumentConflict { field: string; kind: 'differs' | 'order'; closeSpelling?: boolean; values: ConflictValue[] }
+
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Name',
+  father_name: "Father's name",
+  mother_name: "Mother's name",
+  dob: 'Date of birth',
+};
+
+export function DocumentConflicts({ personId, version }: { personId: string; version?: unknown }) {
+  const [conflicts, setConflicts] = useState<DocumentConflict[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    api.get(`/customers/persons/${personId}/conflicts`)
+      .then((r) => { if (alive) setConflicts(Array.isArray(r.data?.conflicts) ? r.data.conflicts : []); })
+      .catch(() => { if (alive) setConflicts([]); });
+    return () => { alive = false; };
+  }, [personId, version]);
+
+  if (!conflicts.length) return null;
+  return (
+    <section
+      data-doc-conflicts
+      className="rounded-2xl p-4 sm:p-5 mb-5"
+      style={{ background: 'hsl(var(--saffron) / 0.08)', border: '1px solid hsl(var(--saffron) / 0.45)' }}
+    >
+      <div className="flex items-center gap-2 mb-2">
+        <WarningCircle size={18} weight="fill" style={{ color: 'hsl(var(--saffron))' }} />
+        <h2 className="text-[13px] font-semibold" style={{ color: 'hsl(var(--ink))' }}>
+          Documents disagree: check before filling
+        </h2>
+      </div>
+      <p className="text-[12px] mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
+        Portals reject a form when these details differ between documents. Confirm the right value with the customer.
+      </p>
+      <ul className="space-y-2.5">
+        {conflicts.map((c) => (
+          <li key={c.field + c.kind + c.values.map((v) => v.value).join('|')} data-conflict-field={c.field}>
+            <p className="text-[12px] font-semibold" style={{ color: 'hsl(var(--ink))' }}>{FIELD_LABELS[c.field] || c.field}</p>
+            <ul className="mt-1 space-y-0.5">
+              {c.values.map((v) => (
+                <li key={v.value} className="text-[12px] flex flex-wrap gap-x-1.5" style={{ color: 'hsl(var(--ink))' }}>
+                  <span className="font-mono">{v.value}</span>
+                  <span style={{ color: 'hsl(var(--pt-muted))' }}>· {v.sources.map((s) => s.label).join(', ')}</span>
+                </li>
+              ))}
+            </ul>
+            {c.kind === 'order' && (
+              <p className="text-[11px] mt-1" style={{ color: 'hsl(var(--pt-muted))' }}>Same words in a different order.</p>
+            )}
+            {c.closeSpelling && (
+              <p className="text-[11px] mt-1" style={{ color: 'hsl(var(--pt-muted))' }}>
+                Only a letter or two apart. Check the document: it may be a reading error.
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

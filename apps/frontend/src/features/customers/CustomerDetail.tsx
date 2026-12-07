@@ -13,6 +13,7 @@ import { ExtractProfileTarget, type ExtractSaveTarget } from '../../shared/Extra
 import { REVEAL_EASE as EASE, useReveal } from '../../shared/useReveal';
 import { QrNote } from '../../shared/QrNote';
 import { VillageField } from './village-field/VillageField';
+import { DocumentConflicts } from './DocumentConflicts';
 
 interface Person { id: string; name: string; displayLabel: string; relationship: string; createdAt: string; updatedAt: string; }
 interface Household { phone: string; person_count: string; persons: Person[]; }
@@ -482,6 +483,7 @@ export default function CustomerDetail() {
 
       {personDetail && (
         <>
+          <DocumentConflicts personId={personDetail.id} version={personDetail} />
           {/* Form readiness */}
           <section
             className="rounded-2xl p-4 sm:p-5 mb-5"

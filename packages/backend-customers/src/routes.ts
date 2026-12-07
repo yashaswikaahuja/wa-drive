@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
-import { autoExtractInBackground, deriveProfile, householdChanged } from '@cybercontrol/backend-documents';
+import { autoExtractInBackground, deriveProfile, householdChanged, loadDocumentConflicts } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
 import { linkUploadToPerson, registerPersonFolderRoutes } from './personFolders.js';
 import { learnFromProfile } from '@cybercontrol/backend-address';
@@ -69,6 +69,27 @@ router.get('/persons/:id', authMiddleware, async (req: any, res) => {
     } catch (e: any) { console.warn('[deriveProfile]', e.message); }
     res.json(person);
   } catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+
+// GET /api/customers/persons/:id/conflicts — where this person's documents disagree on
+// name, father's name, mother's name or DOB (roadmap 2.1). docs/contracts/person-document-conflicts.md
+router.get('/persons/:id/conflicts', authMiddleware, async (req: any, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, primary_contact_phone AS phone, name, display_label AS "displayLabel", data
+       FROM profiles
+       WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL`,
+      [req.params.id, req.user.workspaceId]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Person not found' });
+    const person = rows[0];
+    const personKey = (person.displayLabel || person.name || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
+    const conflicts = await loadDocumentConflicts(req.user.workspaceId, person.id, person.phone || '', personKey, person.data || {});
+    res.json({ conflicts });
+  } catch (e: any) {
+    console.warn('[conflicts]', e.message);
+    res.status(500).json({ error: 'Could not compare documents' });
+  }
 });
 
 function fieldValue(fields: any, key: string): string {
