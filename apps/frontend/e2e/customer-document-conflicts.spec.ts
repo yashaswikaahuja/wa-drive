@@ -69,3 +69,27 @@ test('no warning when the documents agree', async ({ page }) => {
   await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
 });
+
+test('the warning appears after an upload once background extraction has run', async ({ page }) => {
+  await page.clock.install();
+  await setup(page, []);
+  // Extraction runs after the upload response: the first check after the upload still sees
+  // agreeing documents, later checks see the conflict the new file created.
+  let uploaded = false;
+  let checksAfterUpload = 0;
+  await page.route(`**/api/customers/persons/${PERSON.id}/conflicts`, (route) => {
+    const ready = uploaded && ++checksAfterUpload > 1;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ conflicts: ready ? CONFLICTS : [] }) });
+  });
+  await page.route('**/api/customers/upload', (route) => {
+    uploaded = true;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, fileId: 'f1', fileName: 'scan.jpg' }) });
+  });
+  await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
+  await page.locator('input[type="file"][accept="image/*,.pdf"]').first().setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
+  await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBe(1);
+  await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
+  await page.clock.runFor(6000);
+  await expect(page.locator('[data-doc-conflicts]')).toBeVisible({ timeout: 10000 });
+});

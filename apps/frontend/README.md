@@ -26,7 +26,8 @@ Only parts documented so far:
 - **Document conflicts** (`src/features/customers/DocumentConflicts.tsx`, on the customer page above
   Form readiness): lists fields where the person's documents disagree (name, father's name, mother's
   name, DOB) with the documents behind each value, from `GET /customers/persons/:id/conflicts`. Nothing
-  shows when they agree. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:
+  shows when they agree. After an upload on the page it re-checks at 5, 15, 30 and 60 s, because
+  extraction runs in the background with no done event. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:
   `e2e/customer-document-conflicts.spec.ts`. Contract: `docs/contracts/person-document-conflicts.md`.
 - **Address level labels** (`src/shared/profileSchema.ts`): `sub_district` is shown as
   "Circle (Anchal) / Tehsil" and `sub_division` as "Sub-Division (Anumandal)", because they are

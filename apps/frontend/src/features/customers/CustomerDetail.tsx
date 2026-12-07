@@ -57,6 +57,8 @@ export default function CustomerDetail() {
   const [newFieldValue, setNewFieldValue] = useState('');
   const [readiness, setReadiness] = useState<any[]>([]);
   const [uploading, setUploading] = useState(false);
+  // Bumped after each upload so the conflicts card re-checks once background extraction is done.
+  const [uploadCount, setUploadCount] = useState(0);
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareEmail, setShareEmail] = useState('');
@@ -133,6 +135,7 @@ export default function CustomerDetail() {
       fd.append('phone', phone);
       fd.append('personName', personDetail?.display_label || personDetail?.name || '');
       await api.post('/customers/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setUploadCount((n) => n + 1);
       await loadDocuments();
     } catch (e: any) { setError(e.response?.data?.error || e.message || 'Upload failed'); }
     finally { setUploading(false); }
@@ -483,7 +486,7 @@ export default function CustomerDetail() {
 
       {personDetail && (
         <>
-          <DocumentConflicts personId={personDetail.id} version={personDetail} />
+          <DocumentConflicts personId={personDetail.id} version={personDetail} uploadCount={uploadCount} />
           {/* Form readiness */}
           <section
             className="rounded-2xl p-4 sm:p-5 mb-5"

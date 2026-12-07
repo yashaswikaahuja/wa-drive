@@ -19,16 +19,22 @@ const FIELD_LABELS: Record<string, string> = {
   dob: 'Date of birth',
 };
 
-export function DocumentConflicts({ personId, version }: { personId: string; version?: unknown }) {
+/** After an upload, extraction runs in the background (no done event reaches the page), so
+ * re-check on this schedule, in ms after the upload. */
+const RECHECK_AFTER_UPLOAD_MS = [5000, 15000, 30000, 60000];
+
+export function DocumentConflicts({ personId, version, uploadCount = 0 }: { personId: string; version?: unknown; uploadCount?: number }) {
   const [conflicts, setConflicts] = useState<DocumentConflict[]>([]);
 
   useEffect(() => {
     let alive = true;
-    api.get(`/customers/persons/${personId}/conflicts`)
+    const load = () => api.get(`/customers/persons/${personId}/conflicts`)
       .then((r) => { if (alive) setConflicts(Array.isArray(r.data?.conflicts) ? r.data.conflicts : []); })
       .catch(() => { if (alive) setConflicts([]); });
-    return () => { alive = false; };
-  }, [personId, version]);
+    load();
+    const timers = uploadCount > 0 ? RECHECK_AFTER_UPLOAD_MS.map((ms) => setTimeout(load, ms)) : [];
+    return () => { alive = false; timers.forEach(clearTimeout); };
+  }, [personId, version, uploadCount]);
 
   if (!conflicts.length) return null;
   return (
