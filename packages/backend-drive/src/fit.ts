@@ -180,6 +180,10 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec, opts: 
   const capBytes = opts.maxBytes && opts.maxBytes > 0 ? opts.maxBytes : FIT_MAX_BYTES;
   const CAP_KB = capBytes / 1024 - Math.min(8, capBytes / 1024 / 50);
   const notes: string[] = [];
+  // A printed type (JPG) is narrower than the input's accept="image/*": the printed one wins.
+  if (spec.formats && spec.formats.includes('image') && spec.formats.some((f) => f !== 'image')) {
+    spec = { ...spec, formats: spec.formats.filter((f) => f !== 'image') };
+  }
   const formats = spec.formats || [];
   const isPdf = mime === 'application/pdf';
 

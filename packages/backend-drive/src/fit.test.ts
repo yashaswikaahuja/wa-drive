@@ -201,3 +201,15 @@ test('a fixed-size PNG over the download cap is reported, not sent', async () =>
   assert.ok(r.info.notes.includes('over_extension_limit'));
   assert.equal(FIT_MAX_BYTES, 4 * 1024 * 1024);
 });
+
+test('a printed JPG wins over accept="image/*": a compliant PNG is converted, not passed through', async () => {
+  const src = await sharp({ create: { width: 200, height: 230, channels: 3, background: '#dddddd' } }).png().toBuffer();
+  const r = await fitFile(src, 'image/png', { widthPx: 200, heightPx: 230, formats: ['jpg', 'image'] });
+  assert.equal(r.info.changed, true);
+  assert.equal(r.mime, 'image/jpeg');
+  assert.equal(r.info.ok, true);
+  // image/* alone still accepts the PNG as stored.
+  const any = await fitFile(src, 'image/png', { widthPx: 200, heightPx: 230, formats: ['image'] });
+  assert.equal(any.info.changed, false);
+  assert.equal(any.buffer, src);
+});
