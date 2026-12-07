@@ -30,6 +30,8 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
   const [conflicts, setConflicts] = useState<DocumentConflict[]>([]);
   // A failed lookup is not "documents agree": keep what was shown and say the check did not run.
   const [failed, setFailed] = useState(false);
+  // Extraction outlasted the re-check window: say the new document is not compared yet.
+  const [stillReading, setStillReading] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -50,7 +52,12 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
         if (!alive) return;
         setFailed(true);
       }
-      if (uploadCount === 0 || Date.now() - started > RECHECK_FOR_MS) return;
+      if (pending === 0) setStillReading(false);
+      if (uploadCount === 0) return;
+      if (Date.now() - started > RECHECK_FOR_MS) {
+        if (pending !== undefined && pending > 0) setStillReading(true);
+        return;
+      }
       // Always look twice after an upload: the job may not be visible on the first answer.
       const more = rechecks < 2 || (pending === undefined ? rechecks < RECHECK_FALLBACK : pending > 0);
       if (!more) return;
@@ -61,6 +68,11 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [personId, version, uploadCount]);
 
+  const readingNote = stillReading ? (
+    <p data-doc-conflicts-reading className="text-[11px] mb-2" style={{ color: 'hsl(var(--pt-muted))' }}>
+      A new document is still being read, so it is not compared yet. Reload the page in a few minutes.
+    </p>
+  ) : null;
   if (failed && !conflicts.length) {
     return (
       <p data-doc-conflicts-unavailable className="text-[12px] mb-5 rounded-xl px-3 py-2"
@@ -69,7 +81,7 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
       </p>
     );
   }
-  if (!conflicts.length) return null;
+  if (!conflicts.length) return readingNote ? <div className="mb-5">{readingNote}</div> : null;
   return (
     <section
       data-doc-conflicts
@@ -90,6 +102,7 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
           Could not refresh this check. The list below may be out of date.
         </p>
       )}
+      {readingNote}
       <ul className="space-y-2.5">
         {conflicts.map((c) => (
           <li key={c.field + c.kind + c.values.map((v) => v.value).join('|')} data-conflict-field={c.field}>
