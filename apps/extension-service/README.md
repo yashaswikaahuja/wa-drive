@@ -37,6 +37,8 @@ Repo map: `docs/REPO-MAP.md`.
 
 MCP browser tools (`src/http/mcp-rpc.ts`, run over the socket by `src/http/routes/browser-task.ts`) are documented in `docs/mcp-browser.md`. `list_files` with a `profileId` lists only that person's files; `includeUnsorted` (boolean) is passed through so the agent can list unsorted files after asking the operator. `upload_file` takes `fit` (boolean): by default the extension fits a Hub `fileId` to the box's printed rule through `/drive/download/:fileId?fit=1` (contract `docs/contracts/drive-download-fit.md`); only `fit: false` is forwarded, to place the stored file. An omitted `frameId` is sent as null (not frame 0), so the extension searches every frame for the box and its rule. The tool text tells the agent to report `fit.notes` to the operator when `fit.ok` is false.
 
+Fill review marks (roadmap 2.2): `buildFillMapping` (`src/ws/fill.ts`) reads the optional `profileMeta` on `fill_request` and calls `src/ws/fill-review.ts`. It returns `reviewKeys` (profile keys flagged `needsReview` or below confidence 0.7, plus their aliases and `-`/`_` spellings that have no value of their own) and adds `needsReview` + `reviewReason` to mapping entries the operator should check. Contract: `docs/contracts/fill-review-marks.md`. Test: `src/ws/fill-review.test.ts`.
+
 Mapping backfill (`src/http/routes/label-mapper.ts`) and the knowledge seed
 (`scripts/seed-knowledge.ts`) follow the extension's address levels: Anchal, Tehsil and Sub District
 labels map to `sub_district`, Anumandal and Sub-Division to `sub_division`, a label naming the block

@@ -22,6 +22,18 @@ Only parts documented so far:
   operators saved (`POST /api/address/resolve`), as ticked rows confirmed before saving. Values that
   differ from the profile are ticked and shown as replacing it; only learned values still in doubt
   start unticked. Test: `e2e/village-field.spec.ts`. Contract: `docs/contracts/address-api.md`.
+- **Form Directory upload specs** (`src/features/forms/FormDirectory.tsx`): a form with `photo_capture: 'live'` (from `forms.photo_capture`; SSC captures the photo with the camera inside its own application) shows a "Photo: taken live in the form" card (`data-live-photo`) instead of a photo spec, and no "Prepare Photo" action. Otherwise "Prepare Photo" appears only when the form has a photo spec. Data: `apps/backend/migrations/028_forms_ssc_live_photo.sql`. Test: `e2e/form-directory-live-photo.spec.ts`.
+- **Document conflicts** (`src/features/customers/DocumentConflicts.tsx`, on the customer page above
+  Form readiness): lists fields where the person's documents disagree (name, father's name, mother's
+  name, DOB) with the documents behind each value, from `GET /customers/persons/:id/conflicts`. Nothing
+  shows when they agree. After an upload on the page it re-checks (5 s, then every 10 s) while the
+  route's `pending` is above 0, for up to 15 minutes; a server without `pending` gets 4 checks. If
+  extraction is still pending then, a "still being read" note (`data-doc-conflicts-reading`) says the
+  new document is not compared yet. Uploads from the page send the person's
+  `personId`, so the file is filed under that person and its values count for their conflicts.
+  A failed lookup shows "Could not check…" (`data-doc-conflicts-unavailable`), or keeps the last
+  list with a "may be out of date" note, so it never looks like the documents agree. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:
+  `e2e/customer-document-conflicts.spec.ts`. Contract: `docs/contracts/person-document-conflicts.md`.
 - **Address level labels** (`src/shared/profileSchema.ts`): `sub_district` is shown as
   "Circle (Anchal) / Tehsil" and `sub_division` as "Sub-Division (Anumandal)", because they are
   different levels (Neemchak Bathani sub-division holds Muhra circle). The keys are unchanged.

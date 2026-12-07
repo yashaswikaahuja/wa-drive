@@ -260,6 +260,8 @@ export interface CatalogForm {
   fee: Record<string, number> | null;
   photo_specs: unknown | null;
   signature_specs: unknown | null;
+  /** 'live': the portal takes the photo with the camera in its own form (SSC). */
+  photo_capture?: 'live' | null;
 }
 
 export const fetchOwnerForms = (cfg: Config, q?: string, lifecycle?: string) => {

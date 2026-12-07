@@ -97,6 +97,15 @@ fill_plan:
       are on screen now but were not in the first snapshot. A second drift on
       the same field stays skipped.
 
+# Roadmap 2.2: fields the operator should check. Additive, optional on both sides.
+# Contract: docs/contracts/fill-review-marks.md
+fill_review:
+  fill_request:
+    profileMeta: "optional { <profileKey>: { confidence, needsReview } }. Never values."
+  fill_mapping:
+    reviewKeys: "profile keys flagged needsReview or confidence < 0.7"
+    mapping_entry: "needsReview + reviewReason (profile_flagged | conditional_guess) on entries to check"
+
 safety:
   duplicate_id:
     rule: "Same message.id within a session is acked as duplicate and MUST NOT re-trigger side effects"

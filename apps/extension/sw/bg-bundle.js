@@ -190,6 +190,7 @@ function handleWssMessage(msg, sendResponse, sender) {
           fields: msg.fields || [],
           profile: msg.profile || {},
           profileId: msg.profileId || null,
+          profileMeta: msg.profileMeta || null,
           snapshotId: msg.snapshotId || null
         }, 25e3);
         if ((resp == null ? void 0 : resp.type) === "error") throw new Error(resp.message || resp.code || "fill_request_error");

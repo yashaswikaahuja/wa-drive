@@ -452,6 +452,8 @@ function clearStaleFillSummary(activeTabId, activeHost) {
   const sameTab = activeTabId && activeTabId === _lastFillTabId;
   const sameHost = activeHost && _lastFillHost && activeHost === _lastFillHost;
   if (sameTab && sameHost) return;
+  // Leaving that page or tab: take its "check these" outlines off before forgetting the tab.
+  if (_lastFillTabId) clearFieldsToCheck(_lastFillTabId);
   _lastFillTabId = null;
   _lastFillHost = null;
   window._lastFilledRecords = [];
@@ -461,6 +463,8 @@ function clearStaleFillSummary(activeTabId, activeHost) {
   if (detailEl) { detailEl.innerHTML = ''; detailEl.style.display = 'none'; }
   const filledEl = document.getElementById('results-filled');
   if (filledEl) { filledEl.innerHTML = ''; filledEl.style.display = 'none'; }
+  const reviewEl = document.getElementById('results-review');
+  if (reviewEl) { reviewEl.innerHTML = ''; reviewEl.style.display = 'none'; }
 }
 
 /** Track active tab/host so prior fill summary does not linger after a switch. */
@@ -502,8 +506,97 @@ function updateProgress(text, pct) {
 }
 function hideProgress() { progressEl.style.display = 'none'; }
 
+// ── Roadmap 2.2: fields to check ─────────────────────────────────────────────
+// The kernel marks filled records with needsReview + reviewReason (docs/contracts/fill-review-marks.md).
+const REVIEW_REASON_TEXT = {
+  profile_flagged: 'value may be misread from the document',
+  conditional_guess: 'chosen by a rule, not by the customer',
+  guessed_match: 'matched by label, form not taught yet',
+  ai_match: 'matched by AI',
+};
+
+function fieldsToCheck(records) {
+  return (records || []).filter((r) => r && r.result === 'filled' && r.needsReview && r.selector);
+}
+
+function renderFieldsToCheck(filledRecords) {
+  const el = document.getElementById('results-review');
+  if (!el) return;
+  const list = fieldsToCheck(filledRecords);
+  if (!list.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+  el.innerHTML = `<div class="review-head">Check these (${list.length}) · outlined on the page</div>`
+    + list.slice(0, 12).map((r) => {
+      const label = String(r.visualLabel || r.label || r.selector || '').replace(/[#.\[\]]/g, '').slice(0, 28);
+      const why = REVIEW_REASON_TEXT[r.reviewReason] || 'please check';
+      return `<div class="review-row" data-review-reason="${escapeHtml(r.reviewReason || '')}"><span class="rv-label">${escapeHtml(label)}</span><span class="rv-why">${escapeHtml(why)}</span></div>`;
+    }).join('')
+    + (list.length > 12 ? `<div class="review-row"><span class="rv-why">+${list.length - 12} more</span></div>` : '');
+  el.style.display = 'block';
+}
+
+/** Outline fields to check on the page. Each outline goes away when the operator edits that
+ * field, on Undo, or on the next fill. The page's own inline outline is put back. */
+async function markFieldsToCheck(tabId, selectors, docToken) {
+  if (!tabId || !selectors.length || !docToken) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      args: [selectors, docToken],
+      func: (sels, token) => {
+        const w: any = window;
+        // Another document (the tab navigated during the fill): leave it alone.
+        if (w.__ccFillDocToken !== token) return;
+        if (typeof w.__ccClearReviewMarks === 'function') w.__ccClearReviewMarks();
+        const resolve = (s) => {
+          try {
+            const r = (globalThis as any).CcResolveCcSelector;
+            const el = r && typeof r.resolveCcSelector === 'function' ? r.resolveCcSelector(s) : null;
+            return el || document.querySelector(s);
+          } catch { return null; }
+        };
+        const marked = [];
+        const unmark = (el) => {
+          if (!el.hasAttribute('data-cc-review')) return;
+          el.style.outline = el.getAttribute('data-cc-review-prev') || '';
+          el.style.outlineOffset = el.getAttribute('data-cc-review-prev-offset') || '';
+          el.removeAttribute('data-cc-review');
+          el.removeAttribute('data-cc-review-prev');
+          el.removeAttribute('data-cc-review-prev-offset');
+          el.removeEventListener('input', el.__ccReviewOff);
+          el.removeEventListener('change', el.__ccReviewOff);
+        };
+        for (const s of sels) {
+          const el: any = resolve(s);
+          if (!el || el.hasAttribute('data-cc-review')) continue;
+          el.setAttribute('data-cc-review-prev', el.style.outline || '');
+          el.setAttribute('data-cc-review-prev-offset', el.style.outlineOffset || '');
+          el.setAttribute('data-cc-review', '1');
+          el.style.outline = '2px solid #d97706';
+          el.style.outlineOffset = '1px';
+          el.__ccReviewOff = () => unmark(el);
+          el.addEventListener('input', el.__ccReviewOff);
+          el.addEventListener('change', el.__ccReviewOff);
+          marked.push(el);
+        }
+        w.__ccClearReviewMarks = () => { marked.forEach(unmark); w.__ccClearReviewMarks = null; };
+      },
+    });
+  } catch (e) { console.warn('[CC] review marks failed:', e.message); }
+}
+
+async function clearFieldsToCheck(tabId) {
+  if (!tabId) return;
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => { const w: any = window; if (typeof w.__ccClearReviewMarks === 'function') w.__ccClearReviewMarks(); },
+    });
+  } catch { /* tab gone or not scriptable */ }
+}
+
 function showResults(filled, skipped, failed, records) {
   hideProgress();
+  renderFieldsToCheck(window._lastFilledRecords || []);
   const total = filled + skipped + failed || 1;
   document.getElementById('r-filled').textContent = filled;
   document.getElementById('r-skipped').textContent = skipped;
@@ -1882,12 +1975,19 @@ fillBtn.addEventListener('click', async () => {
     if (tab.url.startsWith('file:')) {
       showStatus('File pages cannot be filled', CC.danger); hideProgress(); return;
     }
+    if (_lastFillTabId && _lastFillTabId !== tab.id) await clearFieldsToCheck(_lastFillTabId);
     _lastFillTabId = tab.id;
     try { _lastFillHost = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { _lastFillHost = null; }
+    await clearFieldsToCheck(tab.id);
 
+    // Stamps this document: review marks later go only to the same document (not to a page the
+    // tab moved to while the fill finished).
+    const fillDocToken = Date.now().toString(36) + Math.random().toString(36).slice(2);
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => {
+      args: [fillDocToken],
+      func: (docToken) => {
+        (window as any).__ccFillDocToken = docToken;
         const snapshot = {};
         document.querySelectorAll('input, select, textarea').forEach((el: any, idx) => {
           const key = el.id || el.name || el.getAttribute('formcontrolname') || `anon_${idx}`;
@@ -1937,6 +2037,11 @@ fillBtn.addEventListener('click', async () => {
     const records = fillOut.records || [];
     window._lastFilledRecords = records.filter((r) => r.result === 'filled');
     showResults(filled, skipped, failed, records.filter((r) => r.result !== 'filled'));
+    // The operator may have moved this tab to another page while the fill finished: mark only
+    // the page that was filled (the page itself checks its host too).
+    if (_lastFillTabId === tab.id) {
+      await markFieldsToCheck(tab.id, fieldsToCheck(records).map((r) => r.selector), fillDocToken);
+    }
     undoBtn.style.display = filled > 0 ? 'flex' : 'none';
 
     const statusColor = !fillOut.ok || failed
@@ -1970,6 +2075,7 @@ fillBtn.addEventListener('click', async () => {
 undoBtn.addEventListener('click', async () => {
   if (!_lastFillTabId) return;
   try {
+    await clearFieldsToCheck(_lastFillTabId);
     await chrome.scripting.executeScript({
       target: { tabId: _lastFillTabId },
       func: () => {

@@ -42,7 +42,7 @@ rolls back. Locally, run `pnpm --filter cybercontrol-backend migrate` after a bu
   `scripts/apply-local-migrations.sh`. Until that has run (no `workspaces` table), the runner
   skips the database.
 - A new migration is a new file `migrations/NNN_name.sql`, numbered above every baseline file
-  (the next free number is 026). Never edit a file that has shipped; add another one.
+  (the next free number is 029). Never edit a file that has shipped; add another one.
 - Each file runs once, inside its own transaction, and is recorded in `schema_migrations`. So a
   file must not contain `BEGIN`/`COMMIT` or `CREATE INDEX CONCURRENTLY`; the runner refuses it.
 - A rollback starts the previous image on the new schema. Keep migrations additive (new tables,

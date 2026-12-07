@@ -11,6 +11,7 @@ import {
   materializeSavedRelations,
   profileKeyAgreesWithField,
 } from '@cybercontrol/svc-mapping-core/mapping-relation';
+import { markForReview, profileReviewKeys } from './fill-review.js';
 
 function gsk( l: any) {
   return String(l || '')
@@ -508,11 +509,15 @@ export async function buildFillMapping( msg: any, workspaceId: any) {
     }
   }
 
+  // Roadmap 2.2: flag writes the operator should check (doubtful stored value, conditional guess).
+  const reviewKeys = profileReviewKeys(msg.profileMeta, PROFILE_KEY_ALIASES);
+  const reviewCount = markForReview(mapping, filledBySource, reviewKeys);
+
   const plannedCount = Object.keys(mapping).length;
   const exactTaughtCount = resolved.exactTaughtCount || 0;
   const preferMapsOnly = !!resolved.preferMapsOnly;
   console.log(
-    `[wss-fill] formKey=${formKey || '-'} via=${resolved.via} taught=${countMapped(saved)} exactTaught=${exactTaughtCount} mapsOnly=${preferMapsOnly} planned=${plannedCount}/${fields.length}`
+    `[wss-fill] formKey=${formKey || '-'} via=${resolved.via} taught=${countMapped(saved)} exactTaught=${exactTaughtCount} mapsOnly=${preferMapsOnly} planned=${plannedCount}/${fields.length} review=${reviewCount}`
   );
 
   return {
@@ -525,6 +530,7 @@ export async function buildFillMapping( msg: any, workspaceId: any) {
     workspaceId,
     mapping,
     filledBySource,
+    reviewKeys,
     adapters,
     savedMappings: saved,
     plannedCount,

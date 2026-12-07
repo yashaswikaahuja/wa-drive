@@ -17,6 +17,11 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 
 - **Logging:** log profile ids and `maskPhone(phone)` from backend-core (`***2901`). Never log
   customer names, raw phones or document field values.
+- **Document conflicts:** `GET /api/customers/persons/:id/conflicts` returns `{ conflicts, pending }` from
+  backend-documents `loadDocumentConflicts` and `countPendingExtractions`: fields where the person's documents
+  disagree, and how many of their uploads are still being extracted. `POST /upload` records an
+  `extraction_jobs` row for images and PDFs before the background extract. Errors
+  return a generic message, never field values. Contract: `docs/contracts/person-document-conflicts.md`.
 - **Per-person folders:** every route that adds or deletes a person of a phone (`POST /persons`,
   `PATCH /persons/:id` when it creates one, `DELETE /persons/:id`, `DELETE /households/:phone`,
   `POST /import-shared`) calls `householdChanged` from backend-documents after answering. A deleted
