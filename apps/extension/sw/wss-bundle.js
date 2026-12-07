@@ -861,6 +861,7 @@ scrollRoot.CcScrollPage = { scrollPage };
         if (exact && exact.id) return exact;
       } catch (e) {
       }
+      return null;
     }
     var irctc = await chrome.tabs.query({ url: "*://*.irctc.co.in/*" });
     if (irctc && irctc.length) return irctc[irctc.length - 1];
@@ -1449,6 +1450,7 @@ scrollRoot.CcScrollPage = { scrollPage };
         if (exact && exact.id && String(exact.url || "").indexOf("http") === 0) return exact;
       } catch (e) {
       }
+      return null;
     }
     var all = await chrome.tabs.query({});
     var pages = [];
