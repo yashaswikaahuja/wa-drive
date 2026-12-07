@@ -45,6 +45,18 @@
 
     var _fp = root.CcFlattenProfile || {};
     var flat = _fp.flattenProfile ? _fp.flattenProfile(profile) : (profile && (profile.data || profile)) || {};
+    // Roadmap 2.2: the server decides which stored values are doubtful. Send it only the
+    // confidence/needsReview flags of each value, never the values.
+    var profileMeta: any = {};
+    try {
+      var rawData = (profile && (profile.data || profile)) || {};
+      for (var mk0 in rawData) {
+        var mv = rawData[mk0];
+        if (!mv || typeof mv !== 'object' || !('value' in mv)) continue;
+        if (typeof mv.confidence !== 'number' && mv.needsReview !== true) continue;
+        profileMeta[mk0] = { confidence: typeof mv.confidence === 'number' ? mv.confidence : null, needsReview: mv.needsReview === true };
+      }
+    } catch (metaErr) { profileMeta = {}; }
 
     // ── Stage 1: Inject + Extract ──────────────────────────────────────────────
     progress('Loading sequential fill kernel...', 25);
@@ -102,6 +114,7 @@
             fields: fields,
             profile: extracted.profile,
             profileId: (profile && profile.id) || null,
+            profileMeta: profileMeta,
             snapshotId: snapshotId || extracted.snapshotId || '',
           },
           function (resp) {
@@ -460,6 +473,7 @@
     // the first time. A drifted selector is planned once more, and a second
     // drift stays skipped. Skip this when WSS already failed: another fill_request
     // would wait out the same 30s timeout.
+    var reviewKeysFromReplan: any[] = [];
     if (transport === 'wss') {
       var firstRecords = r.records || [];
       var driftSelectors: any = {};
@@ -505,6 +519,7 @@
           progress('Re-planning changed fields...', 78);
           var replanResp = await requestWssPlan(candidates, secondSnap.snapshotId);
           if (replanResp && replanResp.ok && replanResp.plan) {
+            reviewKeysFromReplan = replanResp.plan.reviewKeys || [];
             var replanExec = await chrome.scripting.executeScript({
               target: { tabId },
               args: [extracted.profile, candidates, replanResp.plan.mapping || {}, replanResp.plan.filledBySource || {}, replanResp.plan.adapters || {}, (profile && profile.id) || null, 'wss', true],
@@ -548,6 +563,40 @@
       } catch (replanErr: any) {
         console.warn('[CC] re-plan skipped:', replanErr && replanErr.message ? replanErr.message : replanErr);
       }
+    }
+
+    // ── Stage 3a: Mark fields to check (roadmap 2.2) ─────────────────────────
+    // Additive record fields only: result/failReason stay as the page reported them.
+    try {
+      var reviewKeySet: any = {};
+      var planKeys = [].concat((wssPlan && wssPlan.reviewKeys) || [], reviewKeysFromReplan || []);
+      for (var rk = 0; rk < planKeys.length; rk++) reviewKeySet[String(planKeys[rk])] = true;
+      var revMap = r._mapping || {};
+      var revFbs = r._fbs || {};
+      var revFieldBySel: any = {};
+      (r._fields || []).forEach(function (rf: any) { if (rf && rf.selector) revFieldBySel[rf.selector] = rf; });
+      var reviewReasonFor = function (sel: any) {
+        var m = revMap[sel] || {};
+        var s = revFbs[sel] || {};
+        if (m.reviewReason) return m.reviewReason;
+        if (s.reviewReason) return s.reviewReason;
+        var rpk = String(m.profileKey || s.profileKey || '');
+        if (rpk && (reviewKeySet[rpk] || reviewKeySet[rpk.split('__')[0]])) return 'profile_flagged';
+        if (s.source === 'server-ai') return 'ai_match';
+        if (s.source === 'label-primary' && rpk) {
+          var rfield = revFieldBySel[sel];
+          // The extractor named this field the same key: not a guess.
+          if (!rfield || rfield.canonicalKey !== rpk) return 'guessed_match';
+        }
+        return null;
+      };
+      r.records = (r.records || []).map(function (rec: any) {
+        if (!rec || rec.result !== 'filled' || !rec.selector) return rec;
+        var why = reviewReasonFor(rec.selector);
+        return why ? Object.assign({}, rec, { needsReview: true, reviewReason: why }) : rec;
+      });
+    } catch (revErr: any) {
+      console.warn('[CC] review marks skipped:', revErr && revErr.message ? revErr.message : revErr);
     }
 
     // ── Stage 3b: Sync mappings to backend ───────────────────────────────────

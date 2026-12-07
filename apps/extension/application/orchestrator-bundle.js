@@ -391,6 +391,18 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
     var SCRIPTS = manifests.SEQUENTIAL_KERNEL_SCRIPTS || [];
     var _fp = root2.CcFlattenProfile || {};
     var flat = _fp.flattenProfile ? _fp.flattenProfile(profile) : profile && (profile.data || profile) || {};
+    var profileMeta = {};
+    try {
+      var rawData = profile && (profile.data || profile) || {};
+      for (var mk0 in rawData) {
+        var mv = rawData[mk0];
+        if (!mv || typeof mv !== "object" || !("value" in mv)) continue;
+        if (typeof mv.confidence !== "number" && mv.needsReview !== true) continue;
+        profileMeta[mk0] = { confidence: typeof mv.confidence === "number" ? mv.confidence : null, needsReview: mv.needsReview === true };
+      }
+    } catch (metaErr) {
+      profileMeta = {};
+    }
     progress("Loading sequential fill kernel...", 25);
     await chrome.scripting.executeScript({ target: { tabId }, files: SCRIPTS.slice() });
     progress("Extracting fields...", 35);
@@ -464,6 +476,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             fields,
             profile: extracted.profile,
             profileId: profile && profile.id || null,
+            profileMeta,
             snapshotId: snapshotId || extracted.snapshotId || ""
           },
           function(resp) {
@@ -836,6 +849,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
     if (!r.ok) {
       return { ok: false, filled: 0, failed: 1, skipped: 0, records: [], observationError: null, operatorMessage: opMsg("gateway_error", r.error || "Sequential fill failed"), error: r.error || "sequential_failed" };
     }
+    var reviewKeysFromReplan = [];
     if (transport === "wss") {
       var firstRecords = r.records || [];
       var driftSelectors = {};
@@ -890,6 +904,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           progress("Re-planning changed fields...", 78);
           var replanResp = await requestWssPlan(candidates, secondSnap.snapshotId);
           if (replanResp && replanResp.ok && replanResp.plan) {
+            reviewKeysFromReplan = replanResp.plan.reviewKeys || [];
             var replanExec = await chrome.scripting.executeScript({
               target: { tabId },
               args: [extracted.profile, candidates, replanResp.plan.mapping || {}, replanResp.plan.filledBySource || {}, replanResp.plan.adapters || {}, profile && profile.id || null, "wss", true],
@@ -941,6 +956,38 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       } catch (replanErr) {
         console.warn("[CC] re-plan skipped:", replanErr && replanErr.message ? replanErr.message : replanErr);
       }
+    }
+    try {
+      var reviewKeySet = {};
+      var planKeys = [].concat(wssPlan && wssPlan.reviewKeys || [], reviewKeysFromReplan || []);
+      for (var rk = 0; rk < planKeys.length; rk++) reviewKeySet[String(planKeys[rk])] = true;
+      var revMap = r._mapping || {};
+      var revFbs = r._fbs || {};
+      var revFieldBySel = {};
+      (r._fields || []).forEach(function(rf) {
+        if (rf && rf.selector) revFieldBySel[rf.selector] = rf;
+      });
+      var reviewReasonFor = function(sel) {
+        var m = revMap[sel] || {};
+        var s = revFbs[sel] || {};
+        if (m.reviewReason) return m.reviewReason;
+        if (s.reviewReason) return s.reviewReason;
+        var rpk = String(m.profileKey || s.profileKey || "");
+        if (rpk && (reviewKeySet[rpk] || reviewKeySet[rpk.split("__")[0]])) return "profile_flagged";
+        if (s.source === "server-ai") return "ai_match";
+        if (s.source === "label-primary" && rpk) {
+          var rfield = revFieldBySel[sel];
+          if (!rfield || rfield.canonicalKey !== rpk) return "guessed_match";
+        }
+        return null;
+      };
+      r.records = (r.records || []).map(function(rec) {
+        if (!rec || rec.result !== "filled" || !rec.selector) return rec;
+        var why = reviewReasonFor(rec.selector);
+        return why ? Object.assign({}, rec, { needsReview: true, reviewReason: why }) : rec;
+      });
+    } catch (revErr) {
+      console.warn("[CC] review marks skipped:", revErr && revErr.message ? revErr.message : revErr);
     }
     try {
       let mappingProfileKey = function(field) {

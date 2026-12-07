@@ -37,6 +37,8 @@ Repo map: `docs/REPO-MAP.md`.
 
 MCP browser tools (`src/http/mcp-rpc.ts`, run over the socket by `src/http/routes/browser-task.ts`) are documented in `docs/mcp-browser.md`. `list_files` with a `profileId` lists only that person's files; `includeUnsorted` (boolean) is passed through so the agent can list unsorted files after asking the operator.
 
+Fill review marks (roadmap 2.2): `buildFillMapping` (`src/ws/fill.ts`) reads the optional `profileMeta` on `fill_request` and calls `src/ws/fill-review.ts`. It returns `reviewKeys` (profile keys flagged `needsReview` or below confidence 0.7) and adds `needsReview` + `reviewReason` to mapping entries the operator should check. Contract: `docs/contracts/fill-review-marks.md`. Test: `src/ws/fill-review.test.ts`.
+
 Mapping backfill (`src/http/routes/label-mapper.ts`) and the knowledge seed
 (`scripts/seed-knowledge.ts`) follow the extension's address levels: Anchal, Tehsil and Sub District
 labels map to `sub_district`, Anumandal and Sub-Division to `sub_division`, a label naming the block

@@ -12,4 +12,4 @@ CyberControl service worker modules - all background.ts logic
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Service-worker modules behind `background.ts`. `wss-manager` answers popup/kernel messages over the WSS session: `WSS_FILL_REQUEST` builds the `fill_request` payload field by field, so a new field must be added there to reach the server. It forwards `profileMeta` (roadmap 2.2, `docs/contracts/fill-review-marks.md`).
