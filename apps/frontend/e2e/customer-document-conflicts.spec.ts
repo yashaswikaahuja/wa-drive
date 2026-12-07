@@ -82,13 +82,14 @@ test('a failed check says so instead of looking like agreement', async ({ page }
 test('the warning appears after an upload once background extraction has run', async ({ page }) => {
   await page.clock.install();
   await setup(page, []);
-  // Extraction runs after the upload response: the first check after the upload still sees
-  // agreeing documents, later checks see the conflict the new file created.
+  // Extraction is slow here: the server reports the job pending for the first nine checks after
+  // the upload (past 60 s), then the conflict the new file created and pending 0.
   let uploaded = false;
   let checksAfterUpload = 0;
   await page.route(`**/api/customers/persons/${PERSON.id}/conflicts`, (route) => {
-    const ready = uploaded && ++checksAfterUpload > 1;
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ conflicts: ready ? CONFLICTS : [] }) });
+    const n = uploaded ? ++checksAfterUpload : 0;
+    const ready = n > 9;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ conflicts: ready ? CONFLICTS : [], pending: uploaded && !ready ? 1 : 0 }) });
   });
   let uploadBody = '';
   await page.route('**/api/customers/upload', (route) => {
@@ -102,6 +103,16 @@ test('the warning appears after an upload once background extraction has run', a
   await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBe(1);
   expect(uploadBody).toMatch(/name="personId"\r\n\r\np-ravi\r\n/);
   await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
-  await page.clock.runFor(6000);
+  // Step the clock: each re-check is scheduled only after the previous answer arrives.
+  while (checksAfterUpload < 10) {
+    const before = checksAfterUpload;
+    await page.clock.runFor(10000);
+    await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBeGreaterThan(before);
+  }
   await expect(page.locator('[data-doc-conflicts]')).toBeVisible({ timeout: 10000 });
+  // pending is 0 now: no more checks.
+  const done = checksAfterUpload;
+  await page.clock.runFor(60000);
+  await page.waitForTimeout(500);
+  expect(checksAfterUpload).toBe(done);
 });

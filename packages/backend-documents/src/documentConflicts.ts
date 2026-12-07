@@ -186,3 +186,25 @@ export async function loadDocumentConflicts(
   );
   return findDocumentConflicts(rows, overrides);
 }
+
+/**
+ * How many of this person's uploads are still being extracted (extraction_jobs pending or
+ * processing, created in the last hour). The page keeps re-checking conflicts while this is
+ * above 0. 0 when the table is absent.
+ */
+export async function countPendingExtractions(workspaceId: string, personId: string): Promise<number> {
+  try {
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS n
+         FROM extraction_jobs j
+         JOIN drive_files d ON d.id = j.file_id AND d.workspace_id = j.workspace_id
+        WHERE j.workspace_id = $1 AND d.person_id = $2
+          AND j.status IN ('pending', 'processing')
+          AND j.created_at > now() - interval '1 hour'`,
+      [workspaceId, personId],
+    );
+    return Number(rows[0]?.n) || 0;
+  } catch {
+    return 0;
+  }
+}

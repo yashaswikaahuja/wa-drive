@@ -26,8 +26,8 @@ Only parts documented so far:
 - **Document conflicts** (`src/features/customers/DocumentConflicts.tsx`, on the customer page above
   Form readiness): lists fields where the person's documents disagree (name, father's name, mother's
   name, DOB) with the documents behind each value, from `GET /customers/persons/:id/conflicts`. Nothing
-  shows when they agree. After an upload on the page it re-checks at 5, 15, 30 and 60 s, because
-  extraction runs in the background with no done event. Uploads from the page send the person's
+  shows when they agree. After an upload on the page it re-checks (5 s, then every 10 s) while the
+  route's `pending` is above 0, for up to 15 minutes; a server without `pending` gets 4 checks. Uploads from the page send the person's
   `personId`, so the file is filed under that person and its values count for their conflicts.
   A failed lookup shows "Could not check…" (`data-doc-conflicts-unavailable`), or keeps the last
   list with a "may be out of date" note, so it never looks like the documents agree. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:

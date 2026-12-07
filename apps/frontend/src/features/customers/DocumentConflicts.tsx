@@ -19,9 +19,12 @@ const FIELD_LABELS: Record<string, string> = {
   dob: 'Date of birth',
 };
 
-/** After an upload, extraction runs in the background (no done event reaches the page), so
- * re-check on this schedule, in ms after the upload. */
-const RECHECK_AFTER_UPLOAD_MS = [5000, 15000, 30000, 60000];
+/** After an upload, extraction runs in the background. The route reports `pending` (this
+ * person's extraction jobs still running); keep re-checking while it is above 0, up to
+ * RECHECK_FOR_MS. A server without `pending` gets RECHECK_FALLBACK checks. */
+const RECHECK_FOR_MS = 15 * 60 * 1000;
+const RECHECK_FALLBACK = 4;
+const recheckDelay = (n: number) => (n < 2 ? 5000 : 10000);
 
 export function DocumentConflicts({ personId, version, uploadCount = 0 }: { personId: string; version?: unknown; uploadCount?: number }) {
   const [conflicts, setConflicts] = useState<DocumentConflict[]>([]);
@@ -30,17 +33,32 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
 
   useEffect(() => {
     let alive = true;
-    const load = () => api.get(`/customers/persons/${personId}/conflicts`)
-      .then((r) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const started = Date.now();
+    let rechecks = 0;
+    const load = async () => {
+      let pending: number | undefined;
+      try {
+        const r = await api.get(`/customers/persons/${personId}/conflicts`);
         if (!alive) return;
-        if (!Array.isArray(r.data?.conflicts)) { setFailed(true); return; }
-        setConflicts(r.data.conflicts);
-        setFailed(false);
-      })
-      .catch(() => { if (alive) setFailed(true); });
+        if (Array.isArray(r.data?.conflicts)) {
+          setConflicts(r.data.conflicts);
+          setFailed(false);
+          if (typeof r.data.pending === 'number') pending = r.data.pending;
+        } else setFailed(true);
+      } catch {
+        if (!alive) return;
+        setFailed(true);
+      }
+      if (uploadCount === 0 || Date.now() - started > RECHECK_FOR_MS) return;
+      // Always look twice after an upload: the job may not be visible on the first answer.
+      const more = rechecks < 2 || (pending === undefined ? rechecks < RECHECK_FALLBACK : pending > 0);
+      if (!more) return;
+      timer = setTimeout(load, recheckDelay(rechecks));
+      rechecks++;
+    };
     load();
-    const timers = uploadCount > 0 ? RECHECK_AFTER_UPLOAD_MS.map((ms) => setTimeout(load, ms)) : [];
-    return () => { alive = false; timers.forEach(clearTimeout); };
+    return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [personId, version, uploadCount]);
 
   if (failed && !conflicts.length) {

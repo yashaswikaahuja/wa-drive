@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
-import { autoExtractInBackground, deriveProfile, householdChanged, loadDocumentConflicts } from '@cybercontrol/backend-documents';
+import { autoExtractInBackground, countPendingExtractions, deriveProfile, enqueueExtractionJob, householdChanged, loadDocumentConflicts } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
 import { linkUploadToPerson, registerPersonFolderRoutes } from './personFolders.js';
 import { learnFromProfile } from '@cybercontrol/backend-address';
@@ -84,8 +84,11 @@ router.get('/persons/:id/conflicts', authMiddleware, async (req: any, res) => {
     if (!rows.length) return res.status(404).json({ error: 'Person not found' });
     const person = rows[0];
     const personKey = (person.displayLabel || person.name || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
-    const conflicts = await loadDocumentConflicts(req.user.workspaceId, person.id, person.phone || '', personKey, person.data || {});
-    res.json({ conflicts });
+    const [conflicts, pending] = await Promise.all([
+      loadDocumentConflicts(req.user.workspaceId, person.id, person.phone || '', personKey, person.data || {}),
+      countPendingExtractions(req.user.workspaceId, person.id),
+    ]);
+    res.json({ conflicts, pending });
   } catch (e: any) {
     console.warn('[conflicts]', e.message);
     res.status(500).json({ error: 'Could not compare documents' });
@@ -416,7 +419,11 @@ router.post('/upload', authMiddleware, upload.single('file') as any, async (req:
     // Uploaded inside a person's folder (File Manager): file it there.
     await linkUploadToPerson(wsId, String(phone), fileId, req.body.personId);
 
-    // Auto-extract in background
+    // Durable job first (the sweeper retries it after a restart; the customer page polls it),
+    // then the in-memory extract. Only types auto-extract handles get a job.
+    if (mimetype.startsWith('image/') || mimetype === 'application/pdf') {
+      await enqueueExtractionJob(fileId, wsId, phone);
+    }
     autoExtractInBackground(req.file.buffer, fileId, wsId, mimetype, phone);
 
     res.json({ ok: true, fileId, fileName });

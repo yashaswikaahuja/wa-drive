@@ -23,9 +23,14 @@ is a 404.
         { "value": "RAVI KUMAR", "sources": [{ "documentId": "…", "documentType": "marksheet_10th", "label": "10th Marksheet" }] }
       ]
     }
-  ]
+  ],
+  "pending": 0
 }
 ```
+
+- `pending`: how many of this person's uploads are still being extracted (`extraction_jobs`
+  `pending` or `processing`, created in the last hour). The customer page keeps re-checking while
+  it is above 0. `POST /api/customers/upload` records a job for images and PDFs.
 
 - `field`: `name`, `father_name`, `mother_name` or `dob`. Empty list when the documents agree.
 - `kind`: `differs`, or `order` when a name has the same words in another order.
