@@ -55,7 +55,7 @@ Brings one of those tabs to the front. Pass the `tabId` from `list_tabs`.
 { "tabId": 269204060 }
 ```
 
-Other tools accept the same `tabId` when more than one web page is open. With no `tabId`, they use the most recently used web page.
+Other tools accept the same `tabId` when more than one web page is open. With no `tabId`, they use the most recently used web page. A `tabId` that is closed (or no longer a web page) answers `no_tab` instead of using another tab; run `list_tabs` again. `open_url` with such a `tabId` opens a new tab.
 
 ### `close_tab`
 
