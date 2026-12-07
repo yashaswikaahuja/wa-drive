@@ -38,7 +38,8 @@ is a 404.
 ## How values are compared
 
 - Documents: the person's files by `drive_files.person_id`, plus extraction rows not filed to
-  anyone yet that match the person's phone and `person_key`. Photo, signature, `form` and `other`
+  anyone yet that match the person's phone and `person_key`. A file the operator moved to Unsorted
+  (`person_id` null, `person_source` `operator`) is left out. Photo, signature, `form` and `other`
   documents are ignored.
 - Names: case, punctuation, spacing, `S/O`-style prefixes and honorifics (Shri, Smt, Mr, Late, …)
   are ignored. "Kumari" is kept: it is part of many names. Hindi (Devanagari) and English

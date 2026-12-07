@@ -179,7 +179,9 @@ export async function loadDocumentConflicts(
        FROM extraction_cache e
        LEFT JOIN drive_files d ON d.id = e.file_id AND d.workspace_id = e.workspace_id
       WHERE e.workspace_id = $1
-        AND (d.person_id = $2 OR (d.person_id IS NULL AND e.phone = $3 AND e.person_key = $4))`,
+        AND (d.person_id = $2
+             OR (d.person_id IS NULL AND d.person_source IS DISTINCT FROM 'operator'
+                 AND e.phone = $3 AND e.person_key = $4))`,
     [workspaceId, personId, phone, personKey],
   );
   return findDocumentConflicts(rows, overrides);
