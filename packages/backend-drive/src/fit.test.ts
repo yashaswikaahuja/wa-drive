@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
-import { fitFile, parseFitQuery, padJpeg, scaleDims } from './fit.js';
+import { fitFile, parseFitQuery, padJpeg, scaleDims, FIT_MAX_BYTES } from './fit.js';
 
 /** A noisy photo-like image so JPEG sizes behave like real camera photos. */
 async function photo(w: number, h: number): Promise<Buffer> {
@@ -162,4 +162,17 @@ test('a tall, narrow scan shrunk to a size limit keeps its aspect ratio', async 
   assert.ok(Math.abs(meta.height! / meta.width! - 10) < 0.2, `aspect kept, got ${meta.width}x${meta.height}`);
   assert.equal(r.info.width, meta.width);
   assert.equal(r.info.height, meta.height);
+});
+
+test('a PNG-only box with no maximum still gets a file under the extension cap', async () => {
+  // Noise: as a PNG this is about 5.9 MB (over the 4 MiB cap) though the JPEG is about 2.6 MB.
+  const W = 2600, H = 2600;
+  const raw = Buffer.alloc(W * H * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+  const src = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 70 }).toBuffer();
+  assert.ok(src.length < FIT_MAX_BYTES, 'the source itself is within the cap');
+  const r = await fitFile(src, 'image/jpeg', { formats: ['png'] });
+  assert.equal(r.mime, 'image/png');
+  assert.ok(r.buffer.length <= FIT_MAX_BYTES, `png ${r.buffer.length} bytes`);
+  assert.equal(r.info.ok, true);
 });

@@ -90,6 +90,11 @@ export function padJpeg(bytes: Buffer, targetBytes: number): Buffer {
 /** Reported size, rounded for display only. */
 const kbOf = (b: Buffer) => Math.round((b.length / 1024) * 10) / 10;
 
+/** The extension refuses downloads over 4 MiB (UPLOAD_MAX_BYTES in cc-wss). A fitted file stays
+ * under it; CAP_KB leaves a little room for the PDF wrapper. */
+export const FIT_MAX_BYTES = 4 * 1024 * 1024;
+const CAP_KB = FIT_MAX_BYTES / 1024 - 8;
+
 /** Scale both sides by one factor so the picture keeps its shape. The shorter side stays at
  * least 120 px (never enlarged), so a tall, narrow scan is not stretched or later cropped. */
 export function scaleDims(w: number, h: number, scale: number): { w: number; h: number } {
@@ -200,7 +205,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   const srcFormatOk = !formats.length || formats.includes('image') || formats.includes(srcExt);
   const srcKb = kbOf(input);
   const sizeOk = !size || (srcW === size.w && srcH === size.h);
-  const kbOk = !overMax(input, spec) && !underMin(input, spec);
+  const kbOk = !overMax(input, spec) && !underMin(input, spec) && input.length <= FIT_MAX_BYTES;
   // Already meets the rule (any accepted image type, GIF and WebP included): place it as stored.
   if (srcFormatOk && sizeOk && kbOk) {
     return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
@@ -226,14 +231,16 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   if (kind === 'webp' || kind === 'gif' || kind === 'png') notes.push('converted_' + kind);
   const encode = kind === 'webp' ? encodeWebp : kind === 'gif' ? encodeGif : kind === 'png' ? encodePng : encodeJpeg;
 
-  // JPEG, WebP or GIF (JPEG also inside a wrapped PDF). PDF overhead is about 1 KB.
+  // JPEG, WebP or GIF (JPEG also inside a wrapped PDF). PDF overhead is about 1 KB. Shrinking
+  // also keeps the result under the extension's download cap when the box sets no maximum.
   const budget = kind === 'pdf' && spec.maxKb ? Math.max(1, spec.maxKb - 2) : spec.maxKb;
-  if (!size && budget) {
+  const limit = Math.min(budget || CAP_KB, CAP_KB);
+  if (!size) {
     // A phone photo can be 10x over the limit: scale it down first from one quick probe,
     // so the quality search runs on a picture near the right size.
     const probe = await base.clone().jpeg({ quality: 60 }).toBuffer();
-    if (probe.length / 1024 > budget * 1.5) {
-      ({ w, h } = scaleDims(w, h, Math.max(0.1, Math.sqrt((budget * 1024) / probe.length))));
+    if (probe.length / 1024 > limit * 1.5) {
+      ({ w, h } = scaleDims(w, h, Math.max(0.1, Math.sqrt((limit * 1024) / probe.length))));
       base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
       notes.push('downscaled');
     }
@@ -241,10 +248,10 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   let { buf } = await underLimit(base, budget, encode);
   // No fixed size: shrink the picture until it fits under the limit. JPEG size grows with
   // pixel count, so jump to the estimated scale instead of creeping down.
-  for (let i = 0; !size && budget && buf.length / 1024 > budget && i < 4 && w > 120 && h > 120; i++) {
-    ({ w, h } = scaleDims(w, h, Math.max(0.2, Math.min(0.9, Math.sqrt((budget * 1024) / buf.length) * 0.92))));
+  for (let i = 0; !size && buf.length / 1024 > limit && i < 4 && w > 120 && h > 120; i++) {
+    ({ w, h } = scaleDims(w, h, Math.max(0.2, Math.min(0.9, Math.sqrt((limit * 1024) / buf.length) * 0.92))));
     base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
-    ({ buf } = await underLimit(base, budget, encode));
+    ({ buf } = await underLimit(base, limit, encode));
     if (!notes.includes('downscaled')) notes.push('downscaled');
   }
 
@@ -253,8 +260,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     const pdf = await wrapPdf(buf, pw, ph);
     const kb = kbOf(pdf);
     notes.push('wrapped_pdf');
-    const ok = !overMax(pdf, spec) && !underMin(pdf, spec);
-    if (!ok) notes.push(overMax(pdf, spec) ? 'over_max' : 'under_min');
+    const ok = !overMax(pdf, spec) && !underMin(pdf, spec) && pdf.length <= FIT_MAX_BYTES;
+    if (!ok) notes.push(pdf.length > FIT_MAX_BYTES ? 'over_extension_limit' : overMax(pdf, spec) ? 'over_max' : 'under_min');
     return { buffer: pdf, mime: 'application/pdf', ext: 'pdf', info: { changed: true, ok, kb, width: w, height: h, format: 'pdf', notes } };
   }
 
@@ -264,8 +271,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     notes.push('padded');
   }
   const kb = kbOf(buf);
-  const ok = !overMax(buf, spec) && !underMin(buf, spec);
-  if (!ok) notes.push(overMax(buf, spec) ? 'over_max' : 'under_min');
+  const ok = !overMax(buf, spec) && !underMin(buf, spec) && buf.length <= FIT_MAX_BYTES;
+  if (!ok) notes.push(buf.length > FIT_MAX_BYTES ? 'over_extension_limit' : overMax(buf, spec) ? 'over_max' : 'under_min');
   const outMime = kind === 'jpg' ? 'image/jpeg' : 'image/' + kind;
   return { buffer: buf, mime: outMime, ext: kind, info: { changed: true, ok, kb, width: w, height: h, format: kind, notes } };
 }
