@@ -536,15 +536,16 @@ function renderFieldsToCheck(filledRecords) {
 
 /** Outline fields to check on the page. Each outline goes away when the operator edits that
  * field, on Undo, or on the next fill. The page's own inline outline is put back. */
-async function markFieldsToCheck(tabId, selectors, expectedHost) {
-  if (!tabId || !selectors.length) return;
+async function markFieldsToCheck(tabId, selectors, docToken) {
+  if (!tabId || !selectors.length || !docToken) return;
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      args: [selectors, expectedHost || ''],
-      func: (sels, host) => {
+      args: [selectors, docToken],
+      func: (sels, token) => {
         const w: any = window;
-        if (host && location.hostname.replace(/^www\./, '') !== host) return;
+        // Another document (the tab navigated during the fill): leave it alone.
+        if (w.__ccFillDocToken !== token) return;
         if (typeof w.__ccClearReviewMarks === 'function') w.__ccClearReviewMarks();
         const resolve = (s) => {
           try {
@@ -1979,9 +1980,14 @@ fillBtn.addEventListener('click', async () => {
     try { _lastFillHost = new URL(tab.url).hostname.replace(/^www\./, ''); } catch { _lastFillHost = null; }
     await clearFieldsToCheck(tab.id);
 
+    // Stamps this document: review marks later go only to the same document (not to a page the
+    // tab moved to while the fill finished).
+    const fillDocToken = Date.now().toString(36) + Math.random().toString(36).slice(2);
     await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => {
+      args: [fillDocToken],
+      func: (docToken) => {
+        (window as any).__ccFillDocToken = docToken;
         const snapshot = {};
         document.querySelectorAll('input, select, textarea').forEach((el: any, idx) => {
           const key = el.id || el.name || el.getAttribute('formcontrolname') || `anon_${idx}`;
@@ -2034,7 +2040,7 @@ fillBtn.addEventListener('click', async () => {
     // The operator may have moved this tab to another page while the fill finished: mark only
     // the page that was filled (the page itself checks its host too).
     if (_lastFillTabId === tab.id) {
-      await markFieldsToCheck(tab.id, fieldsToCheck(records).map((r) => r.selector), _lastFillHost);
+      await markFieldsToCheck(tab.id, fieldsToCheck(records).map((r) => r.selector), fillDocToken);
     }
     undoBtn.style.display = filled > 0 ? 'flex' : 'none';
 

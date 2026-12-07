@@ -54,4 +54,4 @@ Taught maps, DOB splits of a trusted DOB, and label matches that agree with the 
   outline is saved and put back.
 - An outline is removed when the operator edits that field, on Undo, and before the next fill. When
   the operator switches to another tab or page, or fills in another tab, the previous tab's outlines
-  are removed too. Marks are applied only if the popup still tracks that tab and the page is still on the host that was filled.
+  are removed too. Marks are applied only if the popup still tracks that tab and the page is the same document that was filled: the popup stamps a random token on the page before the fill (`__ccFillDocToken`) and the marker checks it, so a page the tab moved to, even on the same site, is left alone.
