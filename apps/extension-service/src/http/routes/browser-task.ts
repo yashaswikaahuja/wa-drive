@@ -8,6 +8,13 @@ import { Router } from 'express';
 import { authMiddleware } from '../auth.js';
 import { cancelBrowserTask, dispatchBrowserTask, waitForBrowserTask } from '../../ws/browser-task.js';
 
+/** A frame id the caller actually gave (a non-negative integer), else null. */
+export function optionalFrameId(v: unknown): number | null {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
 const router = Router();
 
 function allowedPageUrl(url: string) {
@@ -345,7 +352,9 @@ export async function executeBrowserTask(workspaceId: string, body: any) {
       task: 'upload_file',
       tabId: body && body.tabId || null,
       selector,
-      frameId: Number.isFinite(Number(body && body.frameId)) ? Number(body.frameId) : null,
+      // Omitted frameId stays null (Number(null) is 0, the top frame): the extension then
+      // searches every frame for the box and its upload rule.
+      frameId: optionalFrameId(body && body.frameId),
       fileId: fileId || undefined,
       url: url || undefined,
       data: data || undefined,
