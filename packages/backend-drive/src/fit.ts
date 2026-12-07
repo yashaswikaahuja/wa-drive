@@ -87,7 +87,11 @@ export function padJpeg(bytes: Buffer, targetBytes: number): Buffer {
   return Buffer.concat(parts);
 }
 
+/** Reported size, rounded for display only. */
 const kbOf = (b: Buffer) => Math.round((b.length / 1024) * 10) / 10;
+/** Limits are checked on exact bytes: a portal counting 51,210 bytes rejects a 50 KB box. */
+const overMax = (b: Buffer, spec: FitSpec) => !!spec.maxKb && b.length > spec.maxKb * 1024;
+const underMin = (b: Buffer, spec: FitSpec) => !!spec.minKb && b.length < spec.minKb * 1024;
 
 function targetSize(spec: FitSpec): { w: number; h: number } | null {
   if (spec.widthPx && spec.heightPx) return { w: Math.round(spec.widthPx), h: Math.round(spec.heightPx) };
@@ -161,8 +165,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     const kb = kbOf(input);
     let ok = true;
     if (formats.length && !formats.includes('pdf')) { ok = false; notes.push('pdf_not_accepted'); }
-    if (spec.maxKb && kb > spec.maxKb) { ok = false; notes.push('pdf_over_max'); }
-    if (spec.minKb && kb < spec.minKb) { ok = false; notes.push('pdf_under_min'); }
+    if (overMax(input, spec)) { ok = false; notes.push('pdf_over_max'); }
+    if (underMin(input, spec)) { ok = false; notes.push('pdf_under_min'); }
     return { buffer: input, mime, ext: 'pdf', info: { changed: false, ok, kb, format: 'pdf', notes } };
   }
 
@@ -181,7 +185,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   const srcFormatOk = !formats.length || formats.includes('image') || formats.includes(srcExt);
   const srcKb = kbOf(input);
   const sizeOk = !size || (srcW === size.w && srcH === size.h);
-  const kbOk = (!spec.maxKb || srcKb <= spec.maxKb) && (!spec.minKb || srcKb >= spec.minKb);
+  const kbOk = !overMax(input, spec) && !underMin(input, spec);
   // Already meets the rule (any accepted image type, GIF and WebP included): place it as stored.
   if (srcFormatOk && sizeOk && kbOk) {
     return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
@@ -235,8 +239,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     const pdf = await wrapPdf(buf, w, h);
     const kb = kbOf(pdf);
     notes.push('wrapped_pdf');
-    const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
-    if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
+    const ok = !overMax(pdf, spec) && !underMin(pdf, spec);
+    if (!ok) notes.push(overMax(pdf, spec) ? 'over_max' : 'under_min');
     return { buffer: pdf, mime: 'application/pdf', ext: 'pdf', info: { changed: true, ok, kb, width: w, height: h, format: 'pdf', notes } };
   }
 
@@ -246,8 +250,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     notes.push('padded');
   }
   const kb = kbOf(buf);
-  const ok = (!spec.maxKb || kb <= spec.maxKb) && (!spec.minKb || kb >= spec.minKb);
-  if (!ok) notes.push(spec.maxKb && kb > spec.maxKb ? 'over_max' : 'under_min');
+  const ok = !overMax(buf, spec) && !underMin(buf, spec);
+  if (!ok) notes.push(overMax(buf, spec) ? 'over_max' : 'under_min');
   const outMime = kind === 'jpg' ? 'image/jpeg' : 'image/' + kind;
   return { buffer: buf, mime: outMime, ext: kind, info: { changed: true, ok, kb, width: w, height: h, format: kind, notes } };
 }

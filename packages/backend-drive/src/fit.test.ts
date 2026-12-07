@@ -122,6 +122,17 @@ test('a box that takes only TIFF or BMP is reported, not answered with a JPEG', 
   assert.deepEqual(parseFitQuery({ fit: '1', formats: 'TIF,bmp,jpeg' })!.formats, ['tiff', 'bmp', 'jpg']);
 });
 
+test('limits are checked on exact bytes, not the rounded KB', async () => {
+  // 51,210 bytes shows as 50.0 KB but is over a 50 KB (51,200-byte) box.
+  const src = await sharp({ create: { width: 200, height: 230, channels: 3, background: '#dddddd' } }).jpeg({ quality: 80 }).toBuffer();
+  const padded = padJpeg(src, 51210);
+  assert.equal(padded.length, 51210);
+  const r = await fitFile(padded, 'image/jpeg', { maxKb: 50, widthPx: 200, heightPx: 230, formats: ['jpg'] });
+  assert.equal(r.info.changed, true, 'not passed through as compliant');
+  assert.ok(r.buffer.length <= 50 * 1024);
+  assert.equal(r.info.ok, true);
+});
+
 test('padJpeg leaves non-JPEG input alone', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   assert.equal(padJpeg(png, 5000), png);
