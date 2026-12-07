@@ -536,14 +536,15 @@ function renderFieldsToCheck(filledRecords) {
 
 /** Outline fields to check on the page. Each outline goes away when the operator edits that
  * field, on Undo, or on the next fill. The page's own inline outline is put back. */
-async function markFieldsToCheck(tabId, selectors) {
+async function markFieldsToCheck(tabId, selectors, expectedHost) {
   if (!tabId || !selectors.length) return;
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      args: [selectors],
-      func: (sels) => {
+      args: [selectors, expectedHost || ''],
+      func: (sels, host) => {
         const w: any = window;
+        if (host && location.hostname.replace(/^www\./, '') !== host) return;
         if (typeof w.__ccClearReviewMarks === 'function') w.__ccClearReviewMarks();
         const resolve = (s) => {
           try {
@@ -2030,7 +2031,11 @@ fillBtn.addEventListener('click', async () => {
     const records = fillOut.records || [];
     window._lastFilledRecords = records.filter((r) => r.result === 'filled');
     showResults(filled, skipped, failed, records.filter((r) => r.result !== 'filled'));
-    await markFieldsToCheck(tab.id, fieldsToCheck(records).map((r) => r.selector));
+    // The operator may have moved this tab to another page while the fill finished: mark only
+    // the page that was filled (the page itself checks its host too).
+    if (_lastFillTabId === tab.id) {
+      await markFieldsToCheck(tab.id, fieldsToCheck(records).map((r) => r.selector), _lastFillHost);
+    }
     undoBtn.style.display = filled > 0 ? 'flex' : 'none';
 
     const statusColor = !fillOut.ok || failed
