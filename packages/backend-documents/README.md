@@ -17,6 +17,16 @@
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 
+- **Document conflicts** (`src/documentConflicts.ts`): `findDocumentConflicts(rows, overrides)` is pure.
+  It compares a person's per-document `name`, `father_name`, `mother_name` and `dob` and returns the fields
+  where the values differ. Names are compared word by word without case, punctuation or honorifics; Hindi
+  and English spellings are kept apart; DOBs are compared as dates. `loadDocumentConflicts` reads the rows
+  by `drive_files.person_id`, falling back to phone and `person_key` for unfiled rows. `deriveProfile` still
+  picks one value per field; this keeps the losers for the warning. `countPendingExtractions(workspaceId,
+  personId)` counts the person's `extraction_jobs` still pending or processing (last hour; 0 if the table
+  is absent). Contract:
+  `docs/contracts/person-document-conflicts.md`. Tests: `src/documentConflicts.test.ts`.
+
 - **PDF pages** are rendered by `renderPdfPages` (`src/pdf-render.ts`): `pdftoppm` runs async
   with a 30 s timeout, arguments as an array (no shell), its own temp directory, and at most two
   conversions at once. It used to be `execSync`, which froze the whole hub for every cafe while a
