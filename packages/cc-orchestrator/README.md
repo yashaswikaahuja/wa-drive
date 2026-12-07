@@ -13,4 +13,7 @@ CyberControl fill orchestrator - sequential kernel + ActionPlan paths
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Fill orchestration for the popup and the service worker: the sequential kernel path (`src/sequential-kernel-fill.ts`) injects the kernel, extracts fields, asks the server for a plan over WSS (HTTPS fallback), runs the fill in the page and saves the session. Planning stays on the server; this package only applies the plan, the client fuzzy residual and the AI residual.
+
+- Records keep the result the page reported. Extra fields are additive only.
+- Roadmap 2.2: `fill_request` carries `profileMeta` (only `confidence` and `needsReview` per profile key, never values). After both fill passes, filled records get `needsReview` + `reviewReason` from the server's mapping entries and `reviewKeys`, or from the client source (`server-ai` → `ai_match`, `label-primary` that disagrees with the extractor's `canonicalKey` → `guessed_match`). Contract: `docs/contracts/fill-review-marks.md`.
