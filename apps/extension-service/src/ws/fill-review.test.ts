@@ -10,9 +10,28 @@ test('profileReviewKeys picks flagged and low-confidence keys only', () => {
     pincode: { confidence: REVIEW_CONFIDENCE },
     mobile: {},
     junk: 'x',
-  }), ['dob', 'father_name']);
+  }), ['dob', 'father-name', 'father_name']);
   assert.deepEqual(profileReviewKeys(null), []);
   assert.deepEqual(profileReviewKeys('nope'), []);
+});
+
+test('profileReviewKeys adds aliases and -/_ spellings that have no value of their own', () => {
+  const aliases = { mobile: ['phone', 'mobile_number'], phone: ['mobile'], email: ['email_id'], email_id: ['email'] };
+  // mobile is doubtful and phone is not stored: a mapping on phone reads mobile's value.
+  assert.deepEqual(
+    profileReviewKeys({ mobile: { confidence: 0.4, needsReview: false } }, aliases),
+    ['mobile', 'mobile_number', 'phone'],
+  );
+  // phone stores its own trusted value: it is not marked because mobile is doubtful.
+  assert.deepEqual(
+    profileReviewKeys({ mobile: { confidence: 0.4 }, phone: { confidence: 0.95, needsReview: false } }, aliases),
+    ['mobile', 'mobile_number'],
+  );
+  // email-id is the stored key; the kernel copies it to email_id and email.
+  assert.deepEqual(
+    profileReviewKeys({ 'email-id': { confidence: null, needsReview: true } }, aliases),
+    ['email', 'email-id', 'email_id'],
+  );
 });
 
 test('markForReview marks flagged values, DOB parts and conditional guesses', () => {

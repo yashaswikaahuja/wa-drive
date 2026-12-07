@@ -14,16 +14,31 @@ export const REVIEW_CONFIDENCE = 0.7;
 
 export type ReviewReason = 'profile_flagged' | 'conditional_guess';
 
-/** Profile keys whose stored value is flagged or below REVIEW_CONFIDENCE. */
-export function profileReviewKeys(profileMeta: unknown): string[] {
+/** Profile keys whose stored value is flagged or below REVIEW_CONFIDENCE.
+ *
+ * A mapping may read the value under another name: an alias from the mapping lookup
+ * (`mobile` for `phone`) or the `-`/`_` spelling the kernel copies (`email-id` for `email_id`).
+ * Those names are added too, unless the profile stores a value of its own under them
+ * (profileMeta lists every stored key, with confidence null when unknown). */
+export function profileReviewKeys(profileMeta: unknown, aliases: Record<string, string[]> = {}): string[] {
   if (!profileMeta || typeof profileMeta !== 'object') return [];
-  const out: string[] = [];
-  for (const [key, meta] of Object.entries(profileMeta as Record<string, any>)) {
-    if (!key || !meta || typeof meta !== 'object') continue;
-    const c = typeof meta.confidence === 'number' && Number.isFinite(meta.confidence) ? meta.confidence : null;
-    if (meta.needsReview === true || (c !== null && c < REVIEW_CONFIDENCE)) out.push(key);
+  const meta = profileMeta as Record<string, any>;
+  const stored = new Set(Object.keys(meta));
+  const out = new Set<string>();
+  for (const [key, m] of Object.entries(meta)) {
+    if (!key || !m || typeof m !== 'object') continue;
+    const c = typeof m.confidence === 'number' && Number.isFinite(m.confidence) ? m.confidence : null;
+    if (!(m.needsReview === true || (c !== null && c < REVIEW_CONFIDENCE))) continue;
+    out.add(key);
+    const spellings = [...new Set([key, key.replace(/-/g, '_'), key.replace(/_/g, '-')])];
+    const names = [...spellings];
+    for (const s of spellings) {
+      names.push(...(aliases[s] || []));
+      for (const [canonical, list] of Object.entries(aliases)) if (list.includes(s)) names.push(canonical);
+    }
+    for (const n of names) if (n && !stored.has(n)) out.add(n);
   }
-  return out.sort();
+  return [...out].sort();
 }
 
 /** dob__day, dob__month, dob__year come from dob. */

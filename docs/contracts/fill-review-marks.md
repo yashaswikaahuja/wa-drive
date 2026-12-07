@@ -13,7 +13,8 @@ New optional field on the existing message:
 ```
 
 - Built by `packages/cc-orchestrator/src/sequential-kernel-fill.ts` from the profile's `data` entries.
-- Only `confidence` and `needsReview` travel, never the values. Keys with neither are left out.
+- Only `confidence` and `needsReview` travel, never the values. Every stored key is listed
+  (`confidence: null` when unknown) so the server knows which aliases have a value of their own.
 - `packages/cc-background/wss-manager` forwards it from `WSS_FILL_REQUEST` unchanged.
 - An older extension that does not send it gets no `profile_flagged` marks. Nothing else changes.
 
@@ -22,7 +23,9 @@ New optional field on the existing message:
 Owner: `apps/extension-service/src/ws/fill-review.ts` (pure), called from `buildFillMapping`.
 
 - `reviewKeys: string[]`: profile keys whose value has `needsReview: true` or `confidence < 0.7`
-  (`REVIEW_CONFIDENCE`).
+  (`REVIEW_CONFIDENCE`). Also the names a mapping may read that value under, when the profile
+  stores nothing of its own there: the `-`/`_` spelling (`email-id`, `email_id`) and the mapping
+  aliases (`PROFILE_KEY_ALIASES` in `src/ws/fill.ts`, e.g. `mobile` and `phone`).
 - On each `mapping[selector]` and `filledBySource[selector]` that should be checked:
   `needsReview: true` and `reviewReason`. Other entries are unchanged.
 

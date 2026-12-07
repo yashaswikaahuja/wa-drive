@@ -510,7 +510,7 @@ export async function buildFillMapping( msg: any, workspaceId: any) {
   }
 
   // Roadmap 2.2: flag writes the operator should check (doubtful stored value, conditional guess).
-  const reviewKeys = profileReviewKeys(msg.profileMeta);
+  const reviewKeys = profileReviewKeys(msg.profileMeta, PROFILE_KEY_ALIASES);
   const reviewCount = markForReview(mapping, filledBySource, reviewKeys);
 
   const plannedCount = Object.keys(mapping).length;

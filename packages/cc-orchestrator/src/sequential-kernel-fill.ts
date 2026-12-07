@@ -46,14 +46,20 @@
     var _fp = root.CcFlattenProfile || {};
     var flat = _fp.flattenProfile ? _fp.flattenProfile(profile) : (profile && (profile.data || profile)) || {};
     // Roadmap 2.2: the server decides which stored values are doubtful. Send it only the
-    // confidence/needsReview flags of each value, never the values.
+    // confidence/needsReview flags of each stored value (confidence null when unknown), never
+    // the values. Every stored key is listed so the server knows which aliases have their own value.
     var profileMeta: any = {};
     try {
       var rawData = (profile && (profile.data || profile)) || {};
       for (var mk0 in rawData) {
         var mv = rawData[mk0];
-        if (!mv || typeof mv !== 'object' || !('value' in mv)) continue;
-        if (typeof mv.confidence !== 'number' && mv.needsReview !== true) continue;
+        if (mv == null) continue;
+        if (typeof mv !== 'object') {
+          if (String(mv).trim() !== '') profileMeta[mk0] = { confidence: null, needsReview: false };
+          continue;
+        }
+        if (!('value' in mv)) continue;
+        if (mv.value == null || String(mv.value).trim() === '') continue;
         profileMeta[mk0] = { confidence: typeof mv.confidence === 'number' ? mv.confidence : null, needsReview: mv.needsReview === true };
       }
     } catch (metaErr) { profileMeta = {}; }
