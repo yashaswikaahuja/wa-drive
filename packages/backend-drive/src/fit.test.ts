@@ -164,15 +164,40 @@ test('a tall, narrow scan shrunk to a size limit keeps its aspect ratio', async 
   assert.equal(r.info.height, meta.height);
 });
 
-test('a PNG-only box with no maximum still gets a file under the extension cap', async () => {
-  // Noise: as a PNG this is about 5.9 MB (over the 4 MiB cap) though the JPEG is about 2.6 MB.
-  const W = 2600, H = 2600;
+// The download cap is FIT_MAX_BYTES (4 MiB); these use a 150 KB cap so the images stay small.
+const CAP = 150 * 1024;
+async function noise(W: number, H: number) {
+  // xorshift: real noise, so neither PNG nor JPEG can compress it much.
   const raw = Buffer.alloc(W * H * 3);
-  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
-  const src = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 70 }).toBuffer();
-  assert.ok(src.length < FIT_MAX_BYTES, 'the source itself is within the cap');
-  const r = await fitFile(src, 'image/jpeg', { formats: ['png'] });
+  let s = 2463534242;
+  for (let i = 0; i < raw.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; raw[i] = s & 255; }
+  return sharp(raw, { raw: { width: W, height: H, channels: 3 } }).png().toBuffer();
+}
+
+test('a PNG-only box with no maximum still gets a file under the download cap', async () => {
+  const src = await noise(500, 500);
+  const plain = await sharp(src).png({ compressionLevel: 9, palette: true }).toBuffer();
+  assert.ok(plain.length > CAP, 'without the cap the PNG would be too big');
+  const r = await fitFile(src, 'image/png', { formats: ['png'] }, { maxBytes: CAP });
   assert.equal(r.mime, 'image/png');
-  assert.ok(r.buffer.length <= FIT_MAX_BYTES, `png ${r.buffer.length} bytes`);
+  assert.ok(r.buffer.length <= CAP, `png ${r.buffer.length} bytes`);
   assert.equal(r.info.ok, true);
+});
+
+test('a fixed size with no maximum still gets a JPEG under the download cap', async () => {
+  const src = await noise(700, 700);
+  const plain = await sharp(src).resize(600, 600).jpeg({ quality: 90, mozjpeg: true, chromaSubsampling: '4:2:0' }).toBuffer();
+  assert.ok(plain.length > CAP, 'without the cap the JPEG would be too big');
+  const r = await fitFile(src, 'image/png', { widthPx: 600, heightPx: 600, formats: ['jpg'] }, { maxBytes: CAP });
+  assert.ok(r.buffer.length <= CAP, `jpeg ${r.buffer.length} bytes`);
+  assert.equal(r.info.width, 600);
+  assert.equal(r.info.ok, true);
+});
+
+test('a fixed-size PNG over the download cap is reported, not sent', async () => {
+  const src = await noise(500, 500);
+  const r = await fitFile(src, 'image/png', { widthPx: 500, heightPx: 500, formats: ['png'] }, { maxBytes: CAP });
+  assert.equal(r.info.ok, false);
+  assert.ok(r.info.notes.includes('over_extension_limit'));
+  assert.equal(FIT_MAX_BYTES, 4 * 1024 * 1024);
 });

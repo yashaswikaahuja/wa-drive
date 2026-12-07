@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
 import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail } from './service.js';
-import { parseFitQuery, fitFile, type FitResult } from './fit.js';
+import { parseFitQuery, fitFile, FIT_MAX_BYTES, type FitResult } from './fit.js';
 
 const router: ExpressRouter = Router();
 
@@ -150,10 +150,17 @@ router.get('/download/:fileId', (req: any, res, next) => {
       }
       const baseName = String(metaRes.data.name || 'file');
       const name = fitted.ext ? baseName.replace(/\.[^.]+$/, '') + '.' + fitted.ext : baseName;
+      res.setHeader('Access-Control-Expose-Headers', 'X-CC-Fit, Content-Disposition');
+      if (fitted.buffer.length > FIT_MAX_BYTES) {
+        // The extension refuses bodies over its cap before reading headers it would need, so
+        // answer small: a 413 with the fit info and no file.
+        const info = { ...fitted.info, ok: false, notes: [...(fitted.info.notes || []).filter((n) => n !== 'over_extension_limit'), 'over_extension_limit'] };
+        res.setHeader('X-CC-Fit', JSON.stringify(info));
+        return res.status(413).json({ error: 'fit_too_large', fit: info });
+      }
       res.setHeader('Content-Type', fitted.mime);
       res.setHeader('Content-Disposition', `inline; filename="${name}"`);
       res.setHeader('X-CC-Fit', JSON.stringify(fitted.info));
-      res.setHeader('Access-Control-Expose-Headers', 'X-CC-Fit, Content-Disposition');
       return res.send(fitted.buffer);
     }
     res.setHeader('Content-Type', mime);

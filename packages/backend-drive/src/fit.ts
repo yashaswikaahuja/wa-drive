@@ -93,7 +93,6 @@ const kbOf = (b: Buffer) => Math.round((b.length / 1024) * 10) / 10;
 /** The extension refuses downloads over 4 MiB (UPLOAD_MAX_BYTES in cc-wss). A fitted file stays
  * under it; CAP_KB leaves a little room for the PDF wrapper. */
 export const FIT_MAX_BYTES = 4 * 1024 * 1024;
-const CAP_KB = FIT_MAX_BYTES / 1024 - 8;
 
 /** Scale both sides by one factor so the picture keeps its shape. The shorter side stays at
  * least 120 px (never enlarged), so a tall, narrow scan is not stretched or later cropped. */
@@ -176,7 +175,10 @@ async function wrapPdf(jpeg: Buffer, pw: number, ph: number): Promise<Buffer> {
   return Buffer.from(await doc.save({ useObjectStreams: true }));
 }
 
-export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promise<FitResult> {
+/** `maxBytes` is the download cap (default FIT_MAX_BYTES); tests pass a small one. */
+export async function fitFile(input: Buffer, mime: string, spec: FitSpec, opts: { maxBytes?: number } = {}): Promise<FitResult> {
+  const capBytes = opts.maxBytes && opts.maxBytes > 0 ? opts.maxBytes : FIT_MAX_BYTES;
+  const CAP_KB = capBytes / 1024 - Math.min(8, capBytes / 1024 / 50);
   const notes: string[] = [];
   const formats = spec.formats || [];
   const isPdf = mime === 'application/pdf';
@@ -205,7 +207,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   const srcFormatOk = !formats.length || formats.includes('image') || formats.includes(srcExt);
   const srcKb = kbOf(input);
   const sizeOk = !size || (srcW === size.w && srcH === size.h);
-  const kbOk = !overMax(input, spec) && !underMin(input, spec) && input.length <= FIT_MAX_BYTES;
+  const kbOk = !overMax(input, spec) && !underMin(input, spec) && input.length <= capBytes;
   // Already meets the rule (any accepted image type, GIF and WebP included): place it as stored.
   if (srcFormatOk && sizeOk && kbOk) {
     return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
@@ -246,6 +248,11 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     }
   }
   let { buf } = await underLimit(base, budget, encode);
+  // Fixed size (no shrink loop): if the box's own budget still leaves it over the extension cap,
+  // search quality against the cap instead. PNG and GIF have no quality and stay as they are.
+  if (size && buf.length / 1024 > limit && encode.length >= 2) {
+    ({ buf } = await underLimit(base, limit, encode));
+  }
   // No fixed size: shrink the picture until it fits under the limit. JPEG size grows with
   // pixel count, so jump to the estimated scale instead of creeping down.
   for (let i = 0; !size && buf.length / 1024 > limit && i < 4 && w > 120 && h > 120; i++) {
@@ -260,8 +267,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     const pdf = await wrapPdf(buf, pw, ph);
     const kb = kbOf(pdf);
     notes.push('wrapped_pdf');
-    const ok = !overMax(pdf, spec) && !underMin(pdf, spec) && pdf.length <= FIT_MAX_BYTES;
-    if (!ok) notes.push(pdf.length > FIT_MAX_BYTES ? 'over_extension_limit' : overMax(pdf, spec) ? 'over_max' : 'under_min');
+    const ok = !overMax(pdf, spec) && !underMin(pdf, spec) && pdf.length <= capBytes;
+    if (!ok) notes.push(pdf.length > capBytes ? 'over_extension_limit' : overMax(pdf, spec) ? 'over_max' : 'under_min');
     return { buffer: pdf, mime: 'application/pdf', ext: 'pdf', info: { changed: true, ok, kb, width: w, height: h, format: 'pdf', notes } };
   }
 
@@ -271,8 +278,8 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     notes.push('padded');
   }
   const kb = kbOf(buf);
-  const ok = !overMax(buf, spec) && !underMin(buf, spec) && buf.length <= FIT_MAX_BYTES;
-  if (!ok) notes.push(buf.length > FIT_MAX_BYTES ? 'over_extension_limit' : overMax(buf, spec) ? 'over_max' : 'under_min');
+  const ok = !overMax(buf, spec) && !underMin(buf, spec) && buf.length <= capBytes;
+  if (!ok) notes.push(buf.length > capBytes ? 'over_extension_limit' : overMax(buf, spec) ? 'over_max' : 'under_min');
   const outMime = kind === 'jpg' ? 'image/jpeg' : 'image/' + kind;
   return { buffer: buf, mime: outMime, ext: kind, info: { changed: true, ok, kb, width: w, height: h, format: kind, notes } };
 }

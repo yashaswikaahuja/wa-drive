@@ -1879,6 +1879,11 @@ scrollRoot.CcScrollPage = { scrollPage };
     if (!res.ok) {
       var err = new Error("file_fetch_" + res.status);
       err.status = res.status;
+      try {
+        var errFit = res.headers.get("x-cc-fit");
+        if (errFit) err.fit = JSON.parse(errFit);
+      } catch (eErrFit) {
+      }
       throw err;
     }
     var len = Number(res.headers.get("content-length"));
@@ -2015,6 +2020,7 @@ scrollRoot.CcScrollPage = { scrollPage };
       } catch (e1) {
         var code = e1 && e1.status || 0;
         if (code === 404) return { ok: false, error: "file_not_found" };
+        if (code === 413 && e1.fit) return { ok: false, error: "file_too_large", fit: e1.fit };
         return { ok: false, error: e1 && e1.message || "file_fetch_failed" };
       }
       var fitChanged = !!(fetched.fit && fetched.fit.changed);
@@ -2388,7 +2394,8 @@ scrollRoot.CcScrollPage = { scrollPage };
     }
     try {
       var target = { tabId: tab.id };
-      if (Number.isFinite(Number(spec && spec.frameId))) target.frameIds = [Number(spec.frameId)];
+      var placeFrame = spec && spec.frameId != null && spec.frameId !== "" ? Number(spec.frameId) : NaN;
+      if (Number.isInteger(placeFrame) && placeFrame >= 0) target.frameIds = [placeFrame];
       var payload = {
         selector,
         filename: loaded.filename,

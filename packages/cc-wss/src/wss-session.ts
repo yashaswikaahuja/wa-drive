@@ -1152,6 +1152,8 @@
     if (!res.ok) {
       var err: any = new Error('file_fetch_' + res.status);
       err.status = res.status;
+      // A fit the server could not keep under the cap comes back as 413 with its X-CC-Fit info.
+      try { var errFit = res.headers.get('x-cc-fit'); if (errFit) err.fit = JSON.parse(errFit); } catch (eErrFit) { /* none */ }
       throw err;
     }
     var len = Number(res.headers.get('content-length'));
@@ -1273,6 +1275,7 @@
       } catch (e1) {
         var code = (e1 && e1.status) || 0;
         if (code === 404) return { ok: false, error: 'file_not_found' };
+        if (code === 413 && e1.fit) return { ok: false, error: 'file_too_large', fit: e1.fit };
         return { ok: false, error: (e1 && e1.message) || 'file_fetch_failed' };
       }
       var fitChanged = !!(fetched.fit && fetched.fit.changed);
@@ -1620,7 +1623,8 @@
     }
     try {
       var target: any = { tabId: tab.id };
-      if (Number.isFinite(Number(spec && spec.frameId))) target.frameIds = [Number(spec.frameId)];
+      var placeFrame = spec && spec.frameId != null && spec.frameId !== '' ? Number(spec.frameId) : NaN;
+      if (Number.isInteger(placeFrame) && placeFrame >= 0) target.frameIds = [placeFrame];
       var payload = {
         selector: selector,
         filename: loaded.filename,
