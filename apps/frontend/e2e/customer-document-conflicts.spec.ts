@@ -81,14 +81,17 @@ test('the warning appears after an upload once background extraction has run', a
     const ready = uploaded && ++checksAfterUpload > 1;
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ conflicts: ready ? CONFLICTS : [] }) });
   });
+  let uploadBody = '';
   await page.route('**/api/customers/upload', (route) => {
     uploaded = true;
+    uploadBody = route.request().postDataBuffer()?.toString('latin1') || '';
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, fileId: 'f1', fileName: 'scan.jpg' }) });
   });
   await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
   await page.locator('input[type="file"][accept="image/*,.pdf"]').first().setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBe(1);
+  expect(uploadBody).toMatch(/name="personId"\r\n\r\np-ravi\r\n/);
   await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
   await page.clock.runFor(6000);
   await expect(page.locator('[data-doc-conflicts]')).toBeVisible({ timeout: 10000 });

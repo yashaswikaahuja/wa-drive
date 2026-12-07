@@ -134,6 +134,8 @@ export default function CustomerDetail() {
       fd.append('file', file);
       fd.append('phone', phone);
       fd.append('personName', personDetail?.display_label || personDetail?.name || '');
+      // Uploaded on this person's page: file it under them (the File Manager does the same).
+      if (selectedPerson) fd.append('personId', selectedPerson);
       await api.post('/customers/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
       setUploadCount((n) => n + 1);
       await loadDocuments();
