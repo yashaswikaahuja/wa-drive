@@ -284,7 +284,7 @@ const tools = [
   },
   {
     name: 'upload_file',
-    description: 'Put a jpeg, png, webp, gif, or PDF onto a file input from the latest read_form. selector is required. Pass exactly one source: fileId from list_files, an http(s) url, or data as base64 with mimeType and filename. Does not accept computer file paths. Does not submit the form. Stop at CAPTCHA, OTP, and payment.',
+    description: 'Put a jpeg, png, webp, gif, or PDF onto a file input from the latest read_form. selector is required. Pass exactly one source: fileId from list_files, an http(s) url, or data as base64 with mimeType and filename. A fileId is fitted to the size and type rule printed next to the box (rules.upload from read_form): the server resizes and compresses a copy, and the result reports fit {ok, kb, width, height, format, notes}. If fit.ok is false, tell the operator what the notes say. fit false places the file as stored. Does not accept computer file paths. Does not submit the form. Stop at CAPTCHA, OTP, and payment.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -296,6 +296,7 @@ const tools = [
         data: { type: 'string', description: 'Base64 bytes, or a data: URL. Cap about 1.2 million characters.' },
         mimeType: { type: 'string', description: 'Required with data. image/jpeg, image/png, image/webp, image/gif, or application/pdf.' },
         filename: { type: 'string', description: 'Required with data. Basename only, for example photo.jpg or document.pdf.' },
+        fit: { type: 'boolean', description: 'Default true for fileId: fit the file to the box rule. false places it as stored.' },
       },
       required: ['selector'],
       additionalProperties: false,
@@ -583,6 +584,7 @@ export async function respondToMcp(message: any, workspaceId: string, run: (work
         data: data || undefined,
         mimeType: mimeType || undefined,
         filename: filename || undefined,
+        fit: args.fit === false ? false : undefined,
       });
       return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText(out.payload, out.status >= 400)) };
     }
