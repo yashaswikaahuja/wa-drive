@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { PDFDocument } from 'pdf-lib';
-import { fitFile, parseFitQuery, padJpeg } from './fit.js';
+import { fitFile, parseFitQuery, padJpeg, scaleDims } from './fit.js';
 
 /** A noisy photo-like image so JPEG sizes behave like real camera photos. */
 async function photo(w: number, h: number): Promise<Buffer> {
@@ -136,4 +136,21 @@ test('limits are checked on exact bytes, not the rounded KB', async () => {
 test('padJpeg leaves non-JPEG input alone', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   assert.equal(padJpeg(png, 5000), png);
+});
+
+test('scaleDims keeps the shape of a narrow image at the 120 px floor', () => {
+  assert.deepEqual(scaleDims(200, 2000, 0.1), { w: 120, h: 1200 });
+  assert.deepEqual(scaleDims(1000, 500, 0.5), { w: 500, h: 250 });
+  assert.deepEqual(scaleDims(80, 900, 0.5), { w: 80, h: 900 }, 'never enlarged');
+});
+
+test('a tall, narrow scan shrunk to a size limit keeps its aspect ratio', async () => {
+  const raw = Buffer.alloc(300 * 3000 * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 7919) % 251;
+  const src = await sharp(raw, { raw: { width: 300, height: 3000, channels: 3 } }).jpeg({ quality: 95 }).toBuffer();
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 60, formats: ['jpg'] });
+  const meta = await sharp(r.buffer).metadata();
+  assert.ok(Math.abs(meta.height! / meta.width! - 10) < 0.2, `aspect kept, got ${meta.width}x${meta.height}`);
+  assert.equal(r.info.width, meta.width);
+  assert.equal(r.info.height, meta.height);
 });

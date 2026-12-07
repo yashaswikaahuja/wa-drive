@@ -89,6 +89,14 @@ export function padJpeg(bytes: Buffer, targetBytes: number): Buffer {
 
 /** Reported size, rounded for display only. */
 const kbOf = (b: Buffer) => Math.round((b.length / 1024) * 10) / 10;
+
+/** Scale both sides by one factor so the picture keeps its shape. The shorter side stays at
+ * least 120 px (never enlarged), so a tall, narrow scan is not stretched or later cropped. */
+export function scaleDims(w: number, h: number, scale: number): { w: number; h: number } {
+  const short = Math.max(1, Math.min(w, h));
+  const s = Math.min(1, Math.max(scale, 120 / short));
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+}
 /** Limits are checked on exact bytes: a portal counting 51,210 bytes rejects a 50 KB box. */
 const overMax = (b: Buffer, spec: FitSpec) => !!spec.maxKb && b.length > spec.maxKb * 1024;
 const underMin = (b: Buffer, spec: FitSpec) => !!spec.minKb && b.length < spec.minKb * 1024;
@@ -218,8 +226,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
     // so the quality search runs on a picture near the right size.
     const probe = await base.clone().jpeg({ quality: 60 }).toBuffer();
     if (probe.length / 1024 > budget * 1.5) {
-      const scale = Math.max(0.1, Math.sqrt((budget * 1024) / probe.length));
-      w = Math.max(120, Math.round(w * scale)); h = Math.max(120, Math.round(h * scale));
+      ({ w, h } = scaleDims(w, h, Math.max(0.1, Math.sqrt((budget * 1024) / probe.length))));
       base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
       notes.push('downscaled');
     }
@@ -228,8 +235,7 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   // No fixed size: shrink the picture until it fits under the limit. JPEG size grows with
   // pixel count, so jump to the estimated scale instead of creeping down.
   for (let i = 0; !size && budget && buf.length / 1024 > budget && i < 4 && w > 120 && h > 120; i++) {
-    const scale = Math.max(0.2, Math.min(0.9, Math.sqrt((budget * 1024) / buf.length) * 0.92));
-    w = Math.max(120, Math.round(w * scale)); h = Math.max(120, Math.round(h * scale));
+    ({ w, h } = scaleDims(w, h, Math.max(0.2, Math.min(0.9, Math.sqrt((budget * 1024) / buf.length) * 0.92))));
     base = sharp(input).rotate().flatten({ background: '#ffffff' }).resize(w, h);
     ({ buf } = await underLimit(base, budget, encode));
     if (!notes.includes('downscaled')) notes.push('downscaled');
