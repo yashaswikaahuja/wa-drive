@@ -25,6 +25,7 @@
 
 import { send, broadcast } from './server.js';
 import { buildFillMapping, persistFillSession } from './fill.js';
+import { slimCount, slimFit, slimUploadRule } from './task-result-extras.js';
 import { resolveBrowserTask } from './browser-task.js';
 import { pool } from '../db/db.js';
 import { listWorkspaceProfiles } from '../http/routes/profiles.js';
@@ -314,17 +315,25 @@ handlers.set('browser_task_result', (_session, message) => {
     })(),
     fileSize: message.fileSize == null ? null : Number(message.fileSize),
     fileCount: message.fileCount == null ? null : Number(message.fileCount),
+    // list_files with a profileId (0.1): files not sorted to anyone, and files of other people.
+    unsortedCount: slimCount(message.unsortedCount),
+    otherPeopleCount: slimCount(message.otherPeopleCount),
+    // upload_file (1.2): the box's printed rule and what the fit did.
+    uploadRule: slimUploadRule(message.uploadRule),
+    fit: slimFit(message.fit),
     files: Array.isArray(message.files)
       ? message.files.slice(0, 80).map((row: any) => {
           if (!row || typeof row !== 'object') return null;
           const id = String(row.id || '').slice(0, 80);
           if (!id) return null;
-          return {
+          const out: any = {
             id,
             tag: row.tag ? String(row.tag).slice(0, 40) : '',
             kind: row.kind === 'pdf' || row.kind === 'image' ? row.kind : '',
             mimeType: row.mimeType ? String(row.mimeType).slice(0, 80) : '',
           };
+          if (row.unsorted === true) out.unsorted = true;
+          return out;
         }).filter(Boolean)
       : null,
   });
