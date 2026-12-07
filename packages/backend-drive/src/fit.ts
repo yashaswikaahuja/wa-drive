@@ -38,7 +38,7 @@ export interface FitResult { buffer: Buffer; mime: string; ext: string; info: Fi
 /** 300 dpi, the print density portals assume when they give a size in cm. */
 const PX_PER_CM = 300 / 2.54;
 const IMAGE_MIME = /^image\/(jpeg|png|webp|gif)$/;
-const KNOWN_FORMATS = new Set(['jpg', 'png', 'pdf', 'gif', 'webp', 'image']);
+const KNOWN_FORMATS = new Set(['jpg', 'png', 'pdf', 'gif', 'webp', 'image', 'tiff', 'bmp']);
 
 function num(v: unknown, min: number, max: number): number | undefined {
   if (v == null || v === '') return undefined;
@@ -57,7 +57,8 @@ export function parseFitQuery(q: Record<string, unknown>): FitSpec | null {
     widthCm: num(q.wcm, 0.5, 60),
     heightCm: num(q.hcm, 0.5, 60),
   };
-  const formats = String(q.formats || '').toLowerCase().split(',').map((s) => s.trim()).filter((s) => KNOWN_FORMATS.has(s));
+  const formats = String(q.formats || '').toLowerCase().split(',').map((s) => s.trim())
+    .map((s) => (s === 'jpeg' ? 'jpg' : s === 'tif' ? 'tiff' : s)).filter((s) => KNOWN_FORMATS.has(s));
   if (formats.length) spec.formats = Array.from(new Set(formats));
   if (spec.minKb != null && spec.maxKb != null && spec.minKb >= spec.maxKb) delete spec.minKb;
   if ((spec.widthPx == null) !== (spec.heightPx == null)) { delete spec.widthPx; delete spec.heightPx; }
@@ -96,14 +97,16 @@ function targetSize(spec: FitSpec): { w: number; h: number } | null {
 
 type OutKind = 'jpg' | 'png' | 'webp' | 'gif' | 'pdf';
 
-/** Decide the output: jpg when allowed, else the first allowed of png, webp, gif, pdf. */
-function outputKind(spec: FitSpec): OutKind {
+/** Decide the output: jpg when allowed, else the first allowed of png, webp, gif, pdf. 'none' when
+ * the box allows only formats we do not produce (TIFF, BMP). */
+function outputKind(spec: FitSpec): OutKind | 'none' {
   const f = spec.formats || [];
   if (!f.length || f.includes('jpg') || f.includes('image')) return 'jpg';
   if (f.includes('png')) return 'png';
   if (f.includes('webp')) return 'webp';
   if (f.includes('gif')) return 'gif';
-  return 'pdf';
+  if (f.includes('pdf')) return 'pdf';
+  return 'none';
 }
 
 async function encodeJpeg(base: sharp.Sharp, quality: number): Promise<Buffer> {
@@ -182,6 +185,10 @@ export async function fitFile(input: Buffer, mime: string, spec: FitSpec): Promi
   // Already meets the rule (any accepted image type, GIF and WebP included): place it as stored.
   if (srcFormatOk && sizeOk && kbOk) {
     return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: true, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes } };
+  }
+  if (kind === 'none') {
+    // Keep the constraint visible instead of quietly sending a JPEG the portal will refuse.
+    return { buffer: input, mime, ext: srcExt, info: { changed: false, ok: false, kb: srcKb, width: srcW, height: srcH, format: srcExt, notes: ['format_not_supported'] } };
   }
 
   let w = srcW, h = srcH;

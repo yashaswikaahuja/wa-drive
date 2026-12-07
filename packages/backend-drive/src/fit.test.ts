@@ -113,6 +113,15 @@ test('a large image is shrunk for a PNG-only box with just a size limit', async 
   assert.ok(r.info.kb <= 150, `kb ${r.info.kb}`);
 });
 
+test('a box that takes only TIFF or BMP is reported, not answered with a JPEG', async () => {
+  const src = await photo(400, 400);
+  const r = await fitFile(src, 'image/jpeg', { maxKb: 50, formats: ['tiff'] });
+  assert.equal(r.info.ok, false);
+  assert.deepEqual(r.info.notes, ['format_not_supported']);
+  assert.equal(r.buffer, src);
+  assert.deepEqual(parseFitQuery({ fit: '1', formats: 'TIF,bmp,jpeg' })!.formats, ['tiff', 'bmp', 'jpg']);
+});
+
 test('padJpeg leaves non-JPEG input alone', () => {
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   assert.equal(padJpeg(png, 5000), png);

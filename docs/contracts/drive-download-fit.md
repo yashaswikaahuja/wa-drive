@@ -14,7 +14,7 @@ Same route and auth as the plain download (Bearer Hub token, workspace-owned fil
 | `minKb`, `maxKb` | File size limits in KB | 0.5–20480, 1–20480; `minKb` ≥ `maxKb` drops `minKb` |
 | `w`, `h` | Exact size in pixels | 20–5000; both or neither |
 | `wcm`, `hcm` | Size in cm, used when `w`/`h` are absent (300 dpi) | 0.5–60; both or neither |
-| `formats` | Comma list: `jpg`, `png`, `pdf`, `gif`, `webp`, `image` (any image) | unknown values ignored |
+| `formats` | Comma list: `jpg`, `png`, `pdf`, `gif`, `webp`, `image` (any image), `tiff`, `bmp` | unknown values ignored; `jpeg` reads as `jpg`, `tif` as `tiff` |
 
 The extension builds these from `rules.upload` (`CcUploadRule`, see `docs/mcp-browser.md`).
 
@@ -31,7 +31,7 @@ The body is the fitted copy. The stored file in Drive is never changed. Headers:
   - `ok`: every rule in the request is met.
   - `notes`: what was done (`resized`, `resized_padded`, `downscaled`, `padded`, `wrapped_pdf`, `converted_png`, `converted_webp`, `converted_gif`) or
     why `ok` is false (`over_max`, `under_min`, `pdf_over_max`, `pdf_under_min`,
-    `pdf_not_accepted`, `not_an_image_or_pdf`, `fit_failed`).
+    `pdf_not_accepted`, `format_not_supported` (the box takes only TIFF or BMP, which are not produced; the stored file is returned), `not_an_image_or_pdf`, `fit_failed`).
 
 ## What fitting does
 
