@@ -70,6 +70,15 @@ test('no warning when the documents agree', async ({ page }) => {
   await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
 });
 
+test('a failed check says so instead of looking like agreement', async ({ page }) => {
+  await setup(page, []);
+  await page.route(`**/api/customers/persons/${PERSON.id}/conflicts`, (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+  await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('[data-doc-conflicts-unavailable]')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
+});
+
 test('the warning appears after an upload once background extraction has run', async ({ page }) => {
   await page.clock.install();
   await setup(page, []);

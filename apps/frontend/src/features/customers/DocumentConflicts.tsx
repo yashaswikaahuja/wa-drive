@@ -25,17 +25,32 @@ const RECHECK_AFTER_UPLOAD_MS = [5000, 15000, 30000, 60000];
 
 export function DocumentConflicts({ personId, version, uploadCount = 0 }: { personId: string; version?: unknown; uploadCount?: number }) {
   const [conflicts, setConflicts] = useState<DocumentConflict[]>([]);
+  // A failed lookup is not "documents agree": keep what was shown and say the check did not run.
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     const load = () => api.get(`/customers/persons/${personId}/conflicts`)
-      .then((r) => { if (alive) setConflicts(Array.isArray(r.data?.conflicts) ? r.data.conflicts : []); })
-      .catch(() => { if (alive) setConflicts([]); });
+      .then((r) => {
+        if (!alive) return;
+        if (!Array.isArray(r.data?.conflicts)) { setFailed(true); return; }
+        setConflicts(r.data.conflicts);
+        setFailed(false);
+      })
+      .catch(() => { if (alive) setFailed(true); });
     load();
     const timers = uploadCount > 0 ? RECHECK_AFTER_UPLOAD_MS.map((ms) => setTimeout(load, ms)) : [];
     return () => { alive = false; timers.forEach(clearTimeout); };
   }, [personId, version, uploadCount]);
 
+  if (failed && !conflicts.length) {
+    return (
+      <p data-doc-conflicts-unavailable className="text-[12px] mb-5 rounded-xl px-3 py-2"
+        style={{ color: 'hsl(var(--pt-muted))', border: '1px dashed hsl(var(--pt-muted) / 0.5)' }}>
+        Could not check whether this person's documents agree. Reload the page to try again.
+      </p>
+    );
+  }
   if (!conflicts.length) return null;
   return (
     <section
@@ -52,6 +67,11 @@ export function DocumentConflicts({ personId, version, uploadCount = 0 }: { pers
       <p className="text-[12px] mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
         Portals reject a form when these details differ between documents. Confirm the right value with the customer.
       </p>
+      {failed && (
+        <p data-doc-conflicts-stale className="text-[11px] mb-2" style={{ color: 'hsl(var(--pt-muted))' }}>
+          Could not refresh this check. The list below may be out of date.
+        </p>
+      )}
       <ul className="space-y-2.5">
         {conflicts.map((c) => (
           <li key={c.field + c.kind + c.values.map((v) => v.value).join('|')} data-conflict-field={c.field}>

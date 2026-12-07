@@ -28,7 +28,9 @@ Only parts documented so far:
   name, DOB) with the documents behind each value, from `GET /customers/persons/:id/conflicts`. Nothing
   shows when they agree. After an upload on the page it re-checks at 5, 15, 30 and 60 s, because
   extraction runs in the background with no done event. Uploads from the page send the person's
-  `personId`, so the file is filed under that person and its values count for their conflicts. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:
+  `personId`, so the file is filed under that person and its values count for their conflicts.
+  A failed lookup shows "Could not check…" (`data-doc-conflicts-unavailable`), or keeps the last
+  list with a "may be out of date" note, so it never looks like the documents agree. Test hooks `data-doc-conflicts`, `data-conflict-field`. Test:
   `e2e/customer-document-conflicts.spec.ts`. Contract: `docs/contracts/person-document-conflicts.md`.
 - **Address level labels** (`src/shared/profileSchema.ts`): `sub_district` is shown as
   "Circle (Anchal) / Tehsil" and `sub_division` as "Sub-Division (Anumandal)", because they are
