@@ -1954,8 +1954,9 @@ scrollRoot.CcScrollPage = { scrollPage };
   }
   async function readUploadRule(tab, spec, selector) {
     try {
-      var frameId = Number(spec && spec.frameId);
-      var target = Number.isFinite(frameId) ? { tabId: tab.id, frameIds: [frameId] } : { tabId: tab.id, allFrames: true };
+      var rawFrame = spec ? spec.frameId : null;
+      var frameId = rawFrame == null || rawFrame === "" ? NaN : Number(rawFrame);
+      var target = Number.isInteger(frameId) && frameId >= 0 ? { tabId: tab.id, frameIds: [frameId] } : { tabId: tab.id, allFrames: true };
       var results = await withTimeout(chrome.scripting.executeScript({
         target,
         func: readUploadRuleInPage,

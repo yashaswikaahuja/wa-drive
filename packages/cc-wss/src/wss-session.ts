@@ -1213,8 +1213,10 @@
 
   async function readUploadRule(tab, spec, selector) {
     try {
-      var frameId = Number(spec && spec.frameId);
-      var target: any = Number.isFinite(frameId) ? { tabId: tab.id, frameIds: [frameId] } : { tabId: tab.id, allFrames: true };
+      // null, undefined or '' means "not given": search every frame (Number(null) would be 0).
+      var rawFrame = spec ? spec.frameId : null;
+      var frameId = rawFrame == null || rawFrame === '' ? NaN : Number(rawFrame);
+      var target: any = Number.isInteger(frameId) && frameId >= 0 ? { tabId: tab.id, frameIds: [frameId] } : { tabId: tab.id, allFrames: true };
       var results = await withTimeout(chrome.scripting.executeScript({
         target: target,
         func: readUploadRuleInPage,
