@@ -478,6 +478,25 @@ async function syncActivePage() {
     _canFillPage = fillable;
     updateFillHint();
     clearStaleFillSummary(tab?.id || null, host);
+    if (tab?.id) showContinueResult(tab.id);
+  } catch { /* ignore */ }
+}
+
+/** Roadmap 2.3: the service worker filled new fields after an OTP/CAPTCHA while the popup was closed. */
+async function showContinueResult(tabId) {
+  try {
+    if (!chrome.storage?.session) return;
+    const key = 'ccHumanPauseResult:' + tabId;
+    const got = await chrome.storage.session.get(key);
+    const res = got && got[key];
+    if (!res || Date.now() - (res.at || 0) > 60 * 60 * 1000) return;
+    await chrome.storage.session.remove(key);
+    try { await chrome.action.setBadgeText({ tabId, text: '' }); } catch { /* none */ }
+    let msg = `After the code: ${res.filled || 0} more filled`;
+    if (res.failed) msg += `, ${res.failed} failed`;
+    if (Array.isArray(res.toCheck) && res.toCheck.length) msg += `. Check: ${res.toCheck.join(', ')}`;
+    if (res.waiting) msg += '. Another code is waiting on the page.';
+    showStatus(msg, res.failed ? CC.danger : CC.success);
   } catch { /* ignore */ }
 }
 
@@ -2058,6 +2077,12 @@ fillBtn.addEventListener('click', async () => {
       if (sanitized) statusMsg = fillOut.operatorMessage || sanitized;
     }
     showStatus(statusMsg, statusColor);
+    // Roadmap 2.3: an OTP/CAPTCHA is waiting. The fill continues by itself after the operator enters it.
+    const waiting = Array.isArray(fillOut.waitingHuman) ? fillOut.waitingHuman : [];
+    if (waiting.length) {
+      const what = waiting.some((g) => g.gate === 'otp') ? 'OTP' : 'CAPTCHA';
+      showStatus(`Enter the ${what} on the page (and press its Verify button). CyberControl fills the new fields after that.`, CC.warning);
+    }
   } catch (e) {
     const errApi = globalThis.CcRuntimeErrors;
     const msg = errApi?.operatorMessageFor

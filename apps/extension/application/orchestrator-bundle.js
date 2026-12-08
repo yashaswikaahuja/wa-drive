@@ -467,23 +467,43 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
     if (!extracted || !extracted.ok) {
       return { ok: false, filled: 0, failed: 1, skipped: 0, records: [], observationError: null, operatorMessage: opMsg("gateway_error", extracted && extracted.error || "Extract failed"), error: extracted && extracted.error || "extract_failed" };
     }
+    var continueFrom = ctx.continueFrom && Array.isArray(ctx.continueFrom.seenSelectors) ? ctx.continueFrom : null;
+    var priorSeen = {};
+    var allPageFields = extracted.fields.slice();
+    if (continueFrom) {
+      for (var ps = 0; ps < continueFrom.seenSelectors.length; ps++) priorSeen[String(continueFrom.seenSelectors[ps])] = true;
+      extracted.fields = extracted.fields.filter(function(f2) {
+        return f2 && f2.selector && !priorSeen[f2.selector];
+      });
+      if (!extracted.fields.length) {
+        return { ok: true, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: "Nothing new to fill after the code", path: "sequential-kernel", transport: "none", waitingHuman: [] };
+      }
+    }
     function requestWssPlan(fields, snapshotId) {
+      var payload = {
+        formKey: extracted.semanticFormKey || extracted.formKey,
+        semanticFormKey: extracted.semanticFormKey || extracted.formKey,
+        hostname: extracted.hostname,
+        fields,
+        profile: extracted.profile,
+        profileId: profile && profile.id || null,
+        profileMeta,
+        snapshotId: snapshotId || extracted.snapshotId || ""
+      };
+      if (typeof ctx.requestFillPlan === "function") {
+        return Promise.resolve(ctx.requestFillPlan(payload)).then(function(resp) {
+          if (!resp || resp.type === "error") return { ok: false, error: resp && (resp.message || resp.code) || "wss_plan_failed" };
+          return { ok: true, plan: resp };
+        }, function(e) {
+          return { ok: false, error: e && e.message || "wss_plan_failed" };
+        });
+      }
       return new Promise(function(resolve) {
         var timer = setTimeout(function() {
           resolve({ ok: false, error: "wss_plan_timeout" });
         }, 3e4);
         chrome.runtime.sendMessage(
-          {
-            type: "WSS_FILL_REQUEST",
-            formKey: extracted.semanticFormKey || extracted.formKey,
-            semanticFormKey: extracted.semanticFormKey || extracted.formKey,
-            hostname: extracted.hostname,
-            fields,
-            profile: extracted.profile,
-            profileId: profile && profile.id || null,
-            profileMeta,
-            snapshotId: snapshotId || extracted.snapshotId || ""
-          },
+          Object.assign({ type: "WSS_FILL_REQUEST" }, payload),
           function(resp) {
             clearTimeout(timer);
             if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
@@ -862,7 +882,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         var drec = firstRecords[di];
         if (drec && drec.failReason === "label_drift" && drec.selector) driftSelectors[drec.selector] = true;
       }
-      var seenSelectors = {};
+      var seenSelectors = Object.assign({}, priorSeen);
       var firstFields = extracted.fields || [];
       for (var si = 0; si < firstFields.length; si++) {
         if (firstFields[si] && firstFields[si].selector) seenSelectors[firstFields[si].selector] = true;
@@ -994,6 +1014,133 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
     } catch (revErr) {
       console.warn("[CC] review marks skipped:", revErr && revErr.message ? revErr.message : revErr);
     }
+    var waitingHuman = [];
+    try {
+      var gateFields = allPageFields.filter(function(gf) {
+        return gf && gf.selector && (gf.humanGate === "otp" || gf.humanGate === "captcha");
+      }).map(function(gf) {
+        return { selector: gf.selector, label: gf.visualLabel || gf.label || "", gate: gf.humanGate };
+      });
+      var depth = continueFrom ? Number(continueFrom.depth) || 0 : 0;
+      var canArm = !!(profile && profile.id) && depth < 3 && !!(chrome.storage && chrome.storage.session);
+      if (gateFields.length) {
+        var pauseToken = canArm ? Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) : "";
+        var pauseKey = "ccHumanPause:" + tabId;
+        if (canArm) {
+          var seenAll = Object.assign({}, priorSeen);
+          allPageFields.forEach(function(sf) {
+            if (sf && sf.selector) seenAll[sf.selector] = true;
+          });
+          (r._fields || []).forEach(function(sf) {
+            if (sf && sf.selector) seenAll[sf.selector] = true;
+          });
+          var pauseState = {};
+          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth, createdAt: Date.now() };
+          await chrome.storage.session.set(pauseState);
+        }
+        var gateRes = await chrome.scripting.executeScript({
+          target: { tabId },
+          args: [gateFields, pauseToken],
+          func: function(gates, token) {
+            var w = window;
+            var resolveEl = function(sel) {
+              try {
+                var rr = globalThis.CcResolveCcSelector;
+                var el = rr && typeof rr.resolveCcSelector === "function" ? rr.resolveCcSelector(sel) : null;
+                return el || document.querySelector(sel);
+              } catch (e) {
+                return null;
+              }
+            };
+            var visible = function(el) {
+              if (!el || !el.isConnected || !el.getClientRects().length) return false;
+              var cs = getComputedStyle(el);
+              return cs.visibility !== "hidden" && cs.display !== "none";
+            };
+            var textBox = function(el) {
+              if (!el) return false;
+              if (el.tagName === "TEXTAREA") return true;
+              if (el.tagName !== "INPUT") return false;
+              var t = String(el.type || "text").toLowerCase();
+              return t === "text" || t === "tel" || t === "number" || t === "password" || t === "search";
+            };
+            var pending = gates.filter(function(g) {
+              var el = resolveEl(g.selector);
+              return textBox(el) && visible(el) && !String(el.value || "").trim();
+            });
+            if (w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === "function") w.__ccHumanWatch.stop();
+            if (!pending.length || !token) return { pending };
+            var gateEls = pending.map(function(g) {
+              return resolveEl(g.selector);
+            });
+            var controls = function() {
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(visible);
+            };
+            var before = /* @__PURE__ */ new WeakSet();
+            controls().forEach(function(el) {
+              before.add(el);
+            });
+            var done = false, quiet = null, limit = null, mo = null;
+            var gateDone = function() {
+              return gateEls.some(function(el) {
+                return !el.isConnected || String(el.value || "").trim().length > 0;
+              });
+            };
+            var newControls = function() {
+              return controls().some(function(el) {
+                return !before.has(el);
+              });
+            };
+            var stop = function() {
+              done = true;
+              if (mo) mo.disconnect();
+              clearTimeout(quiet);
+              clearTimeout(limit);
+              gateEls.forEach(function(el) {
+                el.removeEventListener("input", check);
+              });
+              if (w.__ccHumanWatch && w.__ccHumanWatch.token === token) w.__ccHumanWatch = null;
+            };
+            var fire = function() {
+              stop();
+              try {
+                chrome.runtime.sendMessage({ type: "CC_HUMAN_GATE_DONE", token });
+              } catch (e) {
+              }
+            };
+            function check() {
+              if (done) return;
+              clearTimeout(quiet);
+              if (!gateDone() || !newControls()) return;
+              quiet = setTimeout(function() {
+                if (!done && gateDone() && newControls()) fire();
+              }, 1500);
+            }
+            mo = new MutationObserver(check);
+            mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "disabled"] });
+            gateEls.forEach(function(el) {
+              el.addEventListener("input", check);
+            });
+            limit = setTimeout(stop, 20 * 60 * 1e3);
+            w.__ccHumanWatch = { stop, token };
+            return { pending };
+          }
+        });
+        waitingHuman = (gateRes && gateRes[0] && gateRes[0].result && gateRes[0].result.pending || []).slice(0, 10);
+        if (canArm && !waitingHuman.length) await chrome.storage.session.remove(pauseKey);
+        var haveRecord = {};
+        (r.records || []).forEach(function(rec) {
+          if (rec && rec.selector) haveRecord[rec.selector] = true;
+        });
+        waitingHuman.forEach(function(g) {
+          if (haveRecord[g.selector]) return;
+          r.records = (r.records || []).concat([{ selector: g.selector, label: g.label, result: "waiting_human", failReason: g.gate, humanGate: g.gate, hostname: r.hostname || extracted.hostname, transport }]);
+          r.skipped = (r.skipped || 0) + 1;
+        });
+      }
+    } catch (gateErr) {
+      console.warn("[CC] human pause skipped:", gateErr && gateErr.message ? gateErr.message : gateErr);
+    }
     try {
       let mappingProfileKey = function(field) {
         var info2 = syncFbs[field.selector];
@@ -1108,12 +1255,18 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       records: r.records || []
     };
     try {
-      var sessResp = await new Promise(function(resolve) {
-        chrome.runtime.sendMessage(Object.assign({ type: "WSS_FILL_SESSION" }, sessionPayload), function(resp) {
-          if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-          else resolve(resp || { ok: false });
+      var sessResp;
+      if (typeof ctx.postFillSession === "function") {
+        var direct = await ctx.postFillSession(sessionPayload);
+        sessResp = direct && direct.type !== "error" ? { ok: true, id: direct.id } : { ok: false, error: direct && (direct.message || direct.code) || "wss_session_failed" };
+      } else {
+        sessResp = await new Promise(function(resolve) {
+          chrome.runtime.sendMessage(Object.assign({ type: "WSS_FILL_SESSION" }, sessionPayload), function(resp) {
+            if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+            else resolve(resp || { ok: false });
+          });
         });
-      });
+      }
       if (sessResp && sessResp.ok) {
         sessionId = sessResp.id || null;
       } else {
@@ -1148,6 +1301,8 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       operatorMessage: "Fill complete: " + (r.filled || 0) + " ok, " + (r.failed || 0) + " failed, " + (r.skipped || 0) + " skipped (" + transport + ")",
       sessionId,
       hostname: r.hostname || extracted.hostname || "",
+      // Roadmap 2.3: OTP/CAPTCHA boxes the operator must fill; the fill continues after them.
+      waitingHuman,
       path: "sequential-kernel",
       transport
     };

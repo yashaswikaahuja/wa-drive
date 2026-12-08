@@ -482,6 +482,66 @@
     importScripts('application/orchestrator-bundle.js', 'application/fill-orchestrator.js');
   }
 
+  /**
+   * Roadmap 2.3: the page watcher armed by the kernel says the operator entered the OTP/CAPTCHA and
+   * new controls appeared. Check the sender and the one-use token, then fill only the new controls.
+   * docs/decisions/fill-human-pause.md
+   */
+  var HUMAN_PAUSE_TTL_MS = 30 * 60 * 1000;
+  async function continueAfterHumanGate(sender, token) {
+    var tabId = sender && sender.tab && sender.tab.id;
+    if (!sender || sender.id !== chrome.runtime.id || !tabId || sender.frameId !== 0) return { ok: false, error: 'bad_sender' };
+    if (!token || typeof token !== 'string') return { ok: false, error: 'bad_token' };
+    var key = 'ccHumanPause:' + tabId;
+    var got = await chrome.storage.session.get(key);
+    var state = got && got[key];
+    if (!state || state.token !== token) return { ok: false, error: 'not_armed' };
+    await chrome.storage.session.remove(key);
+    if (!state.createdAt || Date.now() - state.createdAt > HUMAN_PAUSE_TTL_MS) return { ok: false, error: 'expired' };
+    try { loadFillOrchestrator(); } catch (e) { return { ok: false, error: 'fill_orchestrator_missing' }; }
+    var api = root.CcFillOrchestrator;
+    if (!api || typeof api.runProductFill !== 'function') return { ok: false, error: 'fill_orchestrator_missing' };
+    var stored = await chrome.storage.local.get(['accessToken', 'backendUrl']);
+    if (!stored.accessToken || !stored.backendUrl) return { ok: false, error: 'extension_not_signed_in' };
+    var base = String(stored.backendUrl).replace(/\/$/, '');
+    var res = await fetch(base + '/profiles/' + encodeURIComponent(String(state.profileId)), {
+      headers: { Authorization: 'Bearer ' + stored.accessToken },
+    });
+    if (!res.ok) return { ok: false, error: 'profile_fetch_' + res.status };
+    var profile = await res.json();
+    var out = await api.runProductFill({
+      tabId: tabId,
+      profile: profile,
+      backendUrl: stored.backendUrl,
+      accessToken: stored.accessToken,
+      runtimeVersion: 'continue',
+      executionPreference: 'AUTO',
+      continueFrom: { seenSelectors: state.seenSelectors || [], depth: (Number(state.depth) || 0) + 1 },
+      requestFillPlan: function (payload) { return requestFillPlan(payload, 25000); },
+      postFillSession: function (payload) { return postFillSession(payload, 20000); },
+    });
+    var records = (out && out.records) || [];
+    var summary = {
+      at: Date.now(),
+      filled: (out && out.filled) || 0,
+      failed: (out && out.failed) || 0,
+      skipped: (out && out.skipped) || 0,
+      toCheck: records.filter(function (r) { return r && r.result === 'filled' && r.needsReview; })
+        .slice(0, 12).map(function (r) { return String(r.visualLabel || r.label || '').slice(0, 40); }),
+      waiting: ((out && out.waitingHuman) || []).length,
+    };
+    var put = {};
+    put['ccHumanPauseResult:' + tabId] = summary;
+    try { await chrome.storage.session.set(put); } catch (e) { /* popup will not show it */ }
+    try {
+      if (summary.filled > 0) {
+        await chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: '#15803d' });
+        await chrome.action.setBadgeText({ tabId: tabId, text: String(Math.min(summary.filled, 99)) });
+      }
+    } catch (e) { /* no badge */ }
+    return { ok: !!(out && out.ok), filled: summary.filled };
+  }
+
   async function runExtensionFill(profileId, tabId) {
     try { loadFillOrchestrator(); } catch (e) {
       return { ok: false, error: 'fill_orchestrator_missing' };
@@ -2122,6 +2182,7 @@
     requestFillPlan,
     postFillSession,
     requestProfilesList,
+    continueAfterHumanGate,
     placeFile: runUploadFile,
     armFileDrop,
     disarmFileDrop,

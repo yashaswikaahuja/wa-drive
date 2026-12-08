@@ -46,3 +46,7 @@ The MCP `list_files` task follows the same rule (`pickListedFiles` in `packages/
 ## Fields to check after a fill
 
 After a fill, `popup.ts` shows a "Check these (n)" box (`#results-review`) for filled records that the kernel marked `needsReview`, with the reason (value may be misread, chosen by a rule, matched by label on an untaught form, matched by AI). It also outlines those fields on the page in amber (`data-cc-review`). An outline goes away when the operator edits that field, on Undo, before the next fill, and when the popup moves to another tab or page; the page's own inline outline is put back. Contract: `docs/contracts/fill-review-marks.md`.
+
+## Pause at OTP or CAPTCHA
+
+The fill never types an OTP or CAPTCHA. When one is waiting, the popup says to enter it on the page (and press its Verify button). Once the operator has done that and new fields appear, the service worker fills only those new fields; nothing filled before is written again. The toolbar badge shows how many were filled, and the popup shows the summary (and any fields to check) the next time it opens on that tab. Decision: `docs/decisions/fill-human-pause.md`.

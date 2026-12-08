@@ -108,21 +108,41 @@
       return { ok: false, filled: 0, failed: 1, skipped: 0, records: [], observationError: null, operatorMessage: opMsg('gateway_error', (extracted && extracted.error) || 'Extract failed'), error: (extracted && extracted.error) || 'extract_failed' };
     }
 
+    // Roadmap 2.3: a continuation after OTP/CAPTCHA plans only controls that were not on the page
+    // before (docs/decisions/fill-human-pause.md). Fields already filled are never written again.
+    var continueFrom = ctx.continueFrom && Array.isArray(ctx.continueFrom.seenSelectors) ? ctx.continueFrom : null;
+    var priorSeen: any = {};
+    var allPageFields = extracted.fields.slice();
+    if (continueFrom) {
+      for (var ps = 0; ps < continueFrom.seenSelectors.length; ps++) priorSeen[String(continueFrom.seenSelectors[ps])] = true;
+      extracted.fields = extracted.fields.filter(function (f: any) { return f && f.selector && !priorSeen[f.selector]; });
+      if (!extracted.fields.length) {
+        return { ok: true, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: 'Nothing new to fill after the code', path: 'sequential-kernel', transport: 'none', waitingHuman: [] };
+      }
+    }
+
     function requestWssPlan(fields, snapshotId) {
+      var payload = {
+        formKey: extracted.semanticFormKey || extracted.formKey,
+        semanticFormKey: extracted.semanticFormKey || extracted.formKey,
+        hostname: extracted.hostname,
+        fields: fields,
+        profile: extracted.profile,
+        profileId: (profile && profile.id) || null,
+        profileMeta: profileMeta,
+        snapshotId: snapshotId || extracted.snapshotId || '',
+      };
+      // In the service worker a runtime message never reaches its own listeners: plan directly.
+      if (typeof ctx.requestFillPlan === 'function') {
+        return Promise.resolve(ctx.requestFillPlan(payload)).then(function (resp: any) {
+          if (!resp || resp.type === 'error') return { ok: false, error: (resp && (resp.message || resp.code)) || 'wss_plan_failed' };
+          return { ok: true, plan: resp };
+        }, function (e: any) { return { ok: false, error: (e && e.message) || 'wss_plan_failed' }; });
+      }
       return new Promise(function (resolve: (v?: any) => void) {
         var timer = setTimeout(function () { resolve({ ok: false, error: 'wss_plan_timeout' }); }, 30000);
         chrome.runtime.sendMessage(
-          {
-            type: 'WSS_FILL_REQUEST',
-            formKey: extracted.semanticFormKey || extracted.formKey,
-            semanticFormKey: extracted.semanticFormKey || extracted.formKey,
-            hostname: extracted.hostname,
-            fields: fields,
-            profile: extracted.profile,
-            profileId: (profile && profile.id) || null,
-            profileMeta: profileMeta,
-            snapshotId: snapshotId || extracted.snapshotId || '',
-          },
+          Object.assign({ type: 'WSS_FILL_REQUEST' }, payload),
           function (resp) {
             clearTimeout(timer);
             if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
@@ -487,7 +507,7 @@
         var drec = firstRecords[di];
         if (drec && drec.failReason === 'label_drift' && drec.selector) driftSelectors[drec.selector] = true;
       }
-      var seenSelectors: any = {};
+      var seenSelectors: any = Object.assign({}, priorSeen);
       var firstFields = extracted.fields || [];
       for (var si = 0; si < firstFields.length; si++) {
         if (firstFields[si] && firstFields[si].selector) seenSelectors[firstFields[si].selector] = true;
@@ -605,6 +625,104 @@
       console.warn('[CC] review marks skipped:', revErr && revErr.message ? revErr.message : revErr);
     }
 
+    // ── Stage 3c: OTP / CAPTCHA pause (roadmap 2.3) ───────────────────────────
+    // The fill never types a code. Empty, visible OTP/CAPTCHA boxes are reported as waiting_human,
+    // and a one-shot page watcher asks the service worker to continue once the operator has
+    // entered the code and new controls appeared. docs/decisions/fill-human-pause.md
+    var waitingHuman: any[] = [];
+    try {
+      var gateFields = allPageFields.filter(function (gf: any) { return gf && gf.selector && (gf.humanGate === 'otp' || gf.humanGate === 'captcha'); })
+        .map(function (gf: any) { return { selector: gf.selector, label: gf.visualLabel || gf.label || '', gate: gf.humanGate }; });
+      var depth = continueFrom ? (Number(continueFrom.depth) || 0) : 0;
+      var canArm = !!(profile && profile.id) && depth < 3 && !!(chrome.storage && chrome.storage.session);
+      if (gateFields.length) {
+        var pauseToken = canArm ? (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)) : '';
+        var pauseKey = 'ccHumanPause:' + tabId;
+        if (canArm) {
+          var seenAll: any = Object.assign({}, priorSeen);
+          allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenAll[sf.selector] = true; });
+          (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenAll[sf.selector] = true; });
+          var pauseState: any = {};
+          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth: depth, createdAt: Date.now() };
+          await chrome.storage.session.set(pauseState);
+        }
+        var gateRes = await chrome.scripting.executeScript({
+          target: { tabId },
+          args: [gateFields, pauseToken],
+          func: function (gates: any[], token: string) {
+            var w: any = window;
+            var resolveEl = function (sel: any) {
+              try {
+                var rr = (globalThis as any).CcResolveCcSelector;
+                var el = rr && typeof rr.resolveCcSelector === 'function' ? rr.resolveCcSelector(sel) : null;
+                return el || document.querySelector(sel);
+              } catch (e) { return null; }
+            };
+            var visible = function (el: any) {
+              if (!el || !el.isConnected || !el.getClientRects().length) return false;
+              var cs = getComputedStyle(el);
+              return cs.visibility !== 'hidden' && cs.display !== 'none';
+            };
+            var textBox = function (el: any) {
+              if (!el) return false;
+              if (el.tagName === 'TEXTAREA') return true;
+              if (el.tagName !== 'INPUT') return false;
+              var t = String(el.type || 'text').toLowerCase();
+              return t === 'text' || t === 'tel' || t === 'number' || t === 'password' || t === 'search';
+            };
+            // Only code boxes count: "Send OTP" / "Verify" buttons carry the gate too.
+            var pending = gates.filter(function (g: any) { var el = resolveEl(g.selector); return textBox(el) && visible(el) && !String(el.value || '').trim(); });
+            if (w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === 'function') w.__ccHumanWatch.stop();
+            if (!pending.length || !token) return { pending: pending };
+            var gateEls = pending.map(function (g: any) { return resolveEl(g.selector); });
+            var controls = function () {
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(visible);
+            };
+            var before = new WeakSet();
+            controls().forEach(function (el: any) { before.add(el); });
+            var done = false, quiet: any = null, limit: any = null, mo: any = null;
+            var gateDone = function () { return gateEls.some(function (el: any) { return !el.isConnected || String(el.value || '').trim().length > 0; }); };
+            var newControls = function () { return controls().some(function (el: any) { return !before.has(el); }); };
+            var stop = function () {
+              done = true;
+              if (mo) mo.disconnect();
+              clearTimeout(quiet); clearTimeout(limit);
+              gateEls.forEach(function (el: any) { el.removeEventListener('input', check); });
+              if (w.__ccHumanWatch && w.__ccHumanWatch.token === token) w.__ccHumanWatch = null;
+            };
+            var fire = function () {
+              stop();
+              try { chrome.runtime.sendMessage({ type: 'CC_HUMAN_GATE_DONE', token: token }); } catch (e) { /* extension reloaded */ }
+            };
+            // Wait for 1.5 s without page changes once the code is in and new controls are shown.
+            function check() {
+              if (done) return;
+              clearTimeout(quiet);
+              if (!gateDone() || !newControls()) return;
+              quiet = setTimeout(function () { if (!done && gateDone() && newControls()) fire(); }, 1500);
+            }
+            mo = new MutationObserver(check);
+            mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'disabled'] });
+            gateEls.forEach(function (el: any) { el.addEventListener('input', check); });
+            limit = setTimeout(stop, 20 * 60 * 1000);
+            w.__ccHumanWatch = { stop: stop, token: token };
+            return { pending: pending };
+          },
+        });
+        waitingHuman = ((gateRes && gateRes[0] && gateRes[0].result && gateRes[0].result.pending) || []).slice(0, 10);
+        if (canArm && !waitingHuman.length) await chrome.storage.session.remove(pauseKey);
+        var haveRecord: any = {};
+        (r.records || []).forEach(function (rec: any) { if (rec && rec.selector) haveRecord[rec.selector] = true; });
+        waitingHuman.forEach(function (g: any) {
+          if (haveRecord[g.selector]) return;
+          r.records = (r.records || []).concat([{ selector: g.selector, label: g.label, result: 'waiting_human', failReason: g.gate, humanGate: g.gate, hostname: r.hostname || extracted.hostname, transport: transport }]);
+          r.skipped = (r.skipped || 0) + 1;
+        });
+      }
+    } catch (gateErr: any) {
+      console.warn('[CC] human pause skipped:', gateErr && gateErr.message ? gateErr.message : gateErr);
+    }
+
     // ── Stage 3b: Sync mappings to backend ───────────────────────────────────
     // #302: learn profileKey + relation from successful fills (evidence → relation).
     // Do not persist literal actualValue long-term — only the reusable relationship.
@@ -720,12 +838,19 @@
       records: r.records || [],
     };
     try {
-      var sessResp = await new Promise(function (resolve: (v?: any) => void) {
-        chrome.runtime.sendMessage(Object.assign({ type: 'WSS_FILL_SESSION' }, sessionPayload), function (resp) {
-          if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-          else resolve(resp || { ok: false });
+      var sessResp: any;
+      if (typeof ctx.postFillSession === 'function') {
+        // Service worker: save directly over the socket (a self-message would not arrive).
+        var direct = await ctx.postFillSession(sessionPayload);
+        sessResp = direct && direct.type !== 'error' ? { ok: true, id: direct.id } : { ok: false, error: (direct && (direct.message || direct.code)) || 'wss_session_failed' };
+      } else {
+        sessResp = await new Promise(function (resolve: (v?: any) => void) {
+          chrome.runtime.sendMessage(Object.assign({ type: 'WSS_FILL_SESSION' }, sessionPayload), function (resp) {
+            if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+            else resolve(resp || { ok: false });
+          });
         });
-      });
+      }
       if (sessResp && sessResp.ok) {
         sessionId = sessResp.id || null;
       } else {
@@ -755,6 +880,8 @@
       operatorMessage: 'Fill complete: ' + (r.filled || 0) + ' ok, ' + (r.failed || 0) + ' failed, ' + (r.skipped || 0) + ' skipped (' + transport + ')',
       sessionId: sessionId,
       hostname: r.hostname || extracted.hostname || '',
+      // Roadmap 2.3: OTP/CAPTCHA boxes the operator must fill; the fill continues after them.
+      waitingHuman: waitingHuman,
       path: 'sequential-kernel',
       transport: transport,
     };

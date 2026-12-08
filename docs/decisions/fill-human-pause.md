@@ -1,0 +1,59 @@
+# Pause a fill at OTP or CAPTCHA and continue after it (roadmap 2.3)
+
+## Problem
+
+Many portals put an OTP or CAPTCHA in the middle of a form. Fields after it often appear only once
+the operator has typed the code (and pressed the portal's Verify button). Today the fill skips the
+OTP/CAPTCHA box (it never types into it), finishes, and the new fields stay empty. The operator has
+to press Fill again, which rewrites every field, including ones they corrected.
+
+## Decision
+
+The fill never types an OTP or CAPTCHA. It stops there and continues by itself once the operator
+has entered it.
+
+1. **Report the wait.** After a fill, every OTP or CAPTCHA box that is on screen and empty gets a
+   record `result: 'waiting_human'`, `failReason: 'otp' | 'captcha'`. The popup says what to do.
+2. **Arm a watcher in the page.** The kernel run stores
+   `chrome.storage.session['ccHumanPause:<tabId>'] = { token, profileId, seenSelectors, depth }` and
+   injects a watcher (extension's isolated world, top frame) with the same random token.
+3. **Wait for the operator.** The watcher fires once, when a gate box has a value (or was removed)
+   and new visible form controls have appeared, then 1.5 s without page changes. It gives up after
+   20 minutes. A navigation ends it with the page.
+4. **Continue in the service worker.** The watcher sends `CC_HUMAN_GATE_DONE { token }`. The
+   service worker checks the sender (this extension, that tab, top frame) and the token, deletes the
+   stored state (one use), and runs the fill again with `continueFrom: { seenSelectors }`: only
+   controls that were not on the page before are planned and filled. Nothing already filled is
+   written again.
+5. **Show the result.** The service worker stores a short summary in
+   `ccHumanPauseResult:<tabId>` and sets the toolbar badge to the number filled. The popup shows it
+   the next time it opens on that tab.
+
+A continuation can arm again for a second OTP, up to 3 times per fill.
+
+If the portal's Verify button loads a new page, the watcher ends with the old page and nothing
+continues. That page has nothing filled yet, so the operator presses Fill there as usual.
+
+## Why the service worker, not the popup
+
+An MV3 popup closes as soon as the operator clicks into the page to type the code, and its state is
+lost. The service worker can already run a fill (`runExtensionFill` for MCP), so the continuation
+runs there. It plans over the WSS session directly (`requestFillPlan`), because a
+`chrome.runtime.sendMessage` from the service worker does not reach its own listeners.
+
+## Rejected
+
+- **Keep the popup open and wait.** It closes on the first click into the page.
+- **Fill again from scratch after the OTP.** It overwrites fields the operator corrected after the
+  first fill (roadmap 2.2 asks them to check fields).
+- **Poll the page from the service worker.** Needs a timer per tab and still has to tell new fields
+  from old; the page already knows when controls appear.
+- **Read or solve the CAPTCHA, or read the OTP from WhatsApp.** Not done: the operator enters it.
+
+## Safety
+
+- The token is random per arm and used once; the stored state is per tab and expires after 30
+  minutes. Page scripts cannot call `chrome.runtime.sendMessage` to the extension.
+- The continuation acts only on the tab that armed it and only on controls that were not there
+  before.
+- No values are stored in `chrome.storage.session`: only selectors, the profile id and the token.
