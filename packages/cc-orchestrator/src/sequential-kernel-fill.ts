@@ -674,8 +674,9 @@
             var seen = (candidates || []).filter(function (sel: any) { return usable(resolveEl(sel)); });
             if (!pending.length || !token) return { pending: pending, seen: seen };
             var gateEls = pending.map(function (g: any) { return resolveEl(g.selector); });
+            // Fillable controls only: a Verify/Submit input appearing is not "new fields".
             var controls = function () {
-              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(usable);
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea')).filter(usable);
             };
             var before = new WeakSet();
             controls().forEach(function (el: any) { before.add(el); });

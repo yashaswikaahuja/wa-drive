@@ -1075,7 +1075,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
               return resolveEl(g.selector);
             });
             var controls = function() {
-              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(usable);
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea')).filter(usable);
             };
             var before = /* @__PURE__ */ new WeakSet();
             controls().forEach(function(el) {
