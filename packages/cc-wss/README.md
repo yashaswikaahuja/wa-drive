@@ -20,3 +20,4 @@ Service-worker side of the extension's socket to extension-service: connect and 
 - `upload_file` only accepts a Hub file id, an http(s) URL or capped base64, never a computer path, and never submits the form.
 - No business planning here. The server decides what to fill; this package carries tasks and replies.
 - A task that names a `tabId` runs on that tab or not at all (`pickWebTab`, `pickTaskTab` return null, the task answers `no_tab`). Falling back to the active tab once sent an upload to an unrelated page the operator had switched to.
+- `continueAfterHumanGate(sender, token)` (roadmap 2.3) runs the fill again after an OTP/CAPTCHA, for new controls only. It accepts only this extension's top frame of the armed tab with the stored one-use token (30-minute limit), plans and saves over the socket directly, stores `ccHumanPauseResult:<tabId>` for the popup and sets the toolbar badge. Decision: `docs/decisions/fill-human-pause.md`.

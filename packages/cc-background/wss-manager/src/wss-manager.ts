@@ -10,6 +10,17 @@
  */
 
 function handleWssMessage(msg, sendResponse, sender) {
+  // Roadmap 2.3: the page watcher saw the operator enter an OTP/CAPTCHA (docs/decisions/fill-human-pause.md).
+  if (msg.type === 'CC_HUMAN_GATE_DONE') {
+    sendResponse({ ok: true, accepted: true });
+    if (typeof CcWssSession !== 'undefined' && CcWssSession.continueAfterHumanGate) {
+      CcWssSession.continueAfterHumanGate(sender, msg.token)
+        .then((r) => { if (!r || !r.ok) console.warn('[CC] continue after code:', r && r.error); })
+        .catch((e) => console.warn('[CC] continue after code failed:', e.message));
+    }
+    return true;
+  }
+
   if (msg.type === 'GET_WSS_STATE') {
     if (typeof CcWssSession !== 'undefined' && CcWssSession.getState) {
       CcWssSession.getState()

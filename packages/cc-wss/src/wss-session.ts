@@ -482,6 +482,108 @@
     importScripts('application/orchestrator-bundle.js', 'application/fill-orchestrator.js');
   }
 
+  /**
+   * Roadmap 2.3: the page watcher armed by the kernel says the operator entered the OTP/CAPTCHA and
+   * new controls appeared. Check the sender and the one-use token, then fill only the new controls.
+   * docs/decisions/fill-human-pause.md
+   */
+  var HUMAN_PAUSE_TTL_MS = 30 * 60 * 1000;
+  var _continuingTabs = {};
+
+  function pageKey(url) {
+    try { var u = new URL(String(url || '')); return u.origin + u.pathname + u.search; } catch (e) { return ''; }
+  }
+
+  async function writePauseResult(tabId, summary) {
+    var put = {};
+    put['ccHumanPauseResult:' + tabId] = summary;
+    try { await chrome.storage.session.set(put); } catch (e) { /* popup will not show it */ }
+  }
+
+  async function waitForSocket(ms) {
+    try { await ensureWssFromStorage(); } catch (e) { /* plan falls back to HTTPS */ }
+    var deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      if (_client && _client.state === 'connected') return true;
+      await new Promise(function (r) { setTimeout(r, 200); });
+    }
+    return !!(_client && _client.state === 'connected');
+  }
+
+  async function continueAfterHumanGate(sender, token) {
+    var tabId = sender && sender.tab && sender.tab.id;
+    if (!sender || sender.id !== chrome.runtime.id || !tabId || sender.frameId !== 0) return { ok: false, error: 'bad_sender' };
+    if (!token || typeof token !== 'string') return { ok: false, error: 'bad_token' };
+    var key = 'ccHumanPause:' + tabId;
+    var got = await chrome.storage.session.get(key);
+    var state = got && got[key];
+    if (!state || state.token !== token) return { ok: false, error: 'not_armed' };
+    // One run per tab at a time; the token is used once.
+    if (_continuingTabs[tabId]) return { ok: false, error: 'already_running' };
+    await chrome.storage.session.remove(key);
+    var host = '';
+    try { host = new URL(String(sender.url || sender.tab.url || '')).hostname.replace(/^www\./, ''); } catch (eHost) { host = ''; }
+    var fail = async function (code) {
+      await writePauseResult(tabId, { at: Date.now(), host: host, ok: false, error: code, filled: 0, failed: 0, skipped: 0, toCheck: [], waiting: 0 });
+      return { ok: false, error: code };
+    };
+    if (!state.createdAt || Date.now() - state.createdAt > HUMAN_PAUSE_TTL_MS) return fail('expired');
+    // Same document only: a single-page app may have moved to another route on this tab.
+    if (state.pageUrl && pageKey(sender.url) && pageKey(sender.url) !== pageKey(state.pageUrl)) return fail('page_changed');
+    _continuingTabs[tabId] = true;
+    try {
+      try { loadFillOrchestrator(); } catch (e) { return await fail('fill_orchestrator_missing'); }
+      var api = root.CcFillOrchestrator;
+      if (!api || typeof api.runProductFill !== 'function') return await fail('fill_orchestrator_missing');
+      var stored = await chrome.storage.local.get(['accessToken', 'backendUrl']);
+      if (!stored.accessToken || !stored.backendUrl) return await fail('extension_not_signed_in');
+      var base = String(stored.backendUrl).replace(/\/$/, '');
+      var res = await fetch(base + '/profiles/' + encodeURIComponent(String(state.profileId)), {
+        headers: { Authorization: 'Bearer ' + stored.accessToken },
+      });
+      if (!res.ok) return await fail('profile_fetch_' + res.status);
+      var profile = await res.json();
+      // A woken service worker reconnects the socket first (the plan otherwise falls back to HTTPS).
+      await waitForSocket(8000);
+      var out = await api.runProductFill({
+        tabId: tabId,
+        profile: profile,
+        backendUrl: stored.backendUrl,
+        accessToken: stored.accessToken,
+        runtimeVersion: 'continue',
+        executionPreference: 'AUTO',
+        continueFrom: { seenSelectors: state.seenSelectors || [], depth: (Number(state.depth) || 0) + 1 },
+        requestFillPlan: function (payload) { return requestFillPlan(payload, 25000); },
+        postFillSession: function (payload) { return postFillSession(payload, 20000); },
+      });
+      var records = (out && out.records) || [];
+      var summary = {
+        at: Date.now(),
+        host: host,
+        ok: !!(out && out.ok),
+        error: (out && out.error) || '',
+        filled: (out && out.filled) || 0,
+        failed: (out && out.failed) || 0,
+        skipped: (out && out.skipped) || 0,
+        toCheck: records.filter(function (r) { return r && r.result === 'filled' && r.needsReview; })
+          .slice(0, 12).map(function (r) { return String(r.visualLabel || r.label || '').slice(0, 40); }),
+        waiting: out && out.waitingHumanArmed ? ((out.waitingHuman || []).length) : 0,
+      };
+      await writePauseResult(tabId, summary);
+      try {
+        if (summary.filled > 0) {
+          await chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: '#15803d' });
+          await chrome.action.setBadgeText({ tabId: tabId, text: String(Math.min(summary.filled, 99)) });
+        }
+      } catch (e) { /* no badge */ }
+      return { ok: summary.ok, filled: summary.filled };
+    } catch (eRun) {
+      return await fail((eRun && eRun.message) ? String(eRun.message).slice(0, 80) : 'continue_failed');
+    } finally {
+      delete _continuingTabs[tabId];
+    }
+  }
+
   async function runExtensionFill(profileId, tabId) {
     try { loadFillOrchestrator(); } catch (e) {
       return { ok: false, error: 'fill_orchestrator_missing' };
@@ -2122,6 +2224,7 @@
     requestFillPlan,
     postFillSession,
     requestProfilesList,
+    continueAfterHumanGate,
     placeFile: runUploadFile,
     armFileDrop,
     disarmFileDrop,

@@ -68,6 +68,18 @@
     progress('Loading sequential fill kernel...', 25);
     await chrome.scripting.executeScript({ target: { tabId }, files: SCRIPTS.slice() });
 
+    // Roadmap 2.3: any fill on this tab ends an earlier OTP/CAPTCHA pause, so an old watcher cannot
+    // later rewrite what this fill (or the operator) has set. A continuation's state is already gone.
+    if (!ctx.continueFrom) {
+      try {
+        if (chrome.storage && chrome.storage.session) await chrome.storage.session.remove('ccHumanPause:' + tabId);
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          func: function () { var w: any = window; if (w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === 'function') w.__ccHumanWatch.stop(); },
+        });
+      } catch (disarmErr) { /* page not scriptable: nothing armed there */ }
+    }
+
     progress('Extracting fields...', 35);
     var extractResults = await chrome.scripting.executeScript({
       target: { tabId },
@@ -108,21 +120,75 @@
       return { ok: false, filled: 0, failed: 1, skipped: 0, records: [], observationError: null, operatorMessage: opMsg('gateway_error', (extracted && extracted.error) || 'Extract failed'), error: (extracted && extracted.error) || 'extract_failed' };
     }
 
+    // Roadmap 2.3: a continuation after OTP/CAPTCHA plans only controls that were not on the page
+    // before (docs/decisions/fill-human-pause.md). Fields already filled are never written again.
+    var continueFrom = ctx.continueFrom && Array.isArray(ctx.continueFrom.seenSelectors) ? ctx.continueFrom : null;
+    var priorSeen: any = {};
+    var allPageFields = extracted.fields.slice();
+    if (continueFrom) {
+      for (var ps = 0; ps < continueFrom.seenSelectors.length; ps++) priorSeen[String(continueFrom.seenSelectors[ps])] = true;
+      extracted.fields = extracted.fields.filter(function (f: any) { return f && f.selector && !priorSeen[f.selector]; });
+      // Only controls that are still empty and editable: the portal (or the operator) may have set
+      // the rest after the code, and a continuation never overwrites a value.
+      if (extracted.fields.length) {
+        try {
+          var emptyRes = await chrome.scripting.executeScript({
+            target: { tabId },
+            args: [extracted.fields.map(function (f: any) { return { selector: f.selector, optionSelectors: f.optionSelectors || null }; })],
+            func: function (list: any[]) {
+              var resolveEl = function (sel: any) {
+                try {
+                  var rr = (globalThis as any).CcResolveCcSelector;
+                  var el = rr && typeof rr.resolveCcSelector === 'function' ? rr.resolveCcSelector(sel) : null;
+                  return el || document.querySelector(sel);
+                } catch (e) { return null; }
+              };
+              var hasValue = function (el: any) {
+                if (!el) return false;
+                if (el.readOnly || el.disabled) return true;
+                var t = String(el.type || '').toLowerCase();
+                if (t === 'radio' || t === 'checkbox') return !!el.checked;
+                if (el.tagName === 'SELECT') return el.selectedIndex > 0 && String(el.value || '').trim() !== '';
+                return String(el.value || '').trim() !== '';
+              };
+              return list.filter(function (it: any) {
+                var els = [resolveEl(it.selector)].concat((it.optionSelectors || []).map(resolveEl));
+                return !els.some(hasValue);
+              }).map(function (it: any) { return it.selector; });
+            },
+          });
+          var stillEmpty: any = {};
+          (((emptyRes && emptyRes[0] && emptyRes[0].result) || []) as any[]).forEach(function (sel: any) { stillEmpty[sel] = true; });
+          extracted.fields = extracted.fields.filter(function (f: any) { return stillEmpty[f.selector]; });
+        } catch (emptyErr) { extracted.fields = []; }
+      }
+      if (!extracted.fields.length) {
+        return { ok: true, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: 'Nothing new to fill after the code', path: 'sequential-kernel', transport: 'none', waitingHuman: [], waitingHumanArmed: false };
+      }
+    }
+
     function requestWssPlan(fields, snapshotId) {
+      var payload = {
+        formKey: extracted.semanticFormKey || extracted.formKey,
+        semanticFormKey: extracted.semanticFormKey || extracted.formKey,
+        hostname: extracted.hostname,
+        fields: fields,
+        profile: extracted.profile,
+        profileId: (profile && profile.id) || null,
+        profileMeta: profileMeta,
+        snapshotId: snapshotId || extracted.snapshotId || '',
+      };
+      // In the service worker a runtime message never reaches its own listeners: plan directly.
+      if (typeof ctx.requestFillPlan === 'function') {
+        return Promise.resolve(ctx.requestFillPlan(payload)).then(function (resp: any) {
+          if (!resp || resp.type === 'error') return { ok: false, error: (resp && (resp.message || resp.code)) || 'wss_plan_failed' };
+          return { ok: true, plan: resp };
+        }, function (e: any) { return { ok: false, error: (e && e.message) || 'wss_plan_failed' }; });
+      }
       return new Promise(function (resolve: (v?: any) => void) {
         var timer = setTimeout(function () { resolve({ ok: false, error: 'wss_plan_timeout' }); }, 30000);
         chrome.runtime.sendMessage(
-          {
-            type: 'WSS_FILL_REQUEST',
-            formKey: extracted.semanticFormKey || extracted.formKey,
-            semanticFormKey: extracted.semanticFormKey || extracted.formKey,
-            hostname: extracted.hostname,
-            fields: fields,
-            profile: extracted.profile,
-            profileId: (profile && profile.id) || null,
-            profileMeta: profileMeta,
-            snapshotId: snapshotId || extracted.snapshotId || '',
-          },
+          Object.assign({ type: 'WSS_FILL_REQUEST' }, payload),
           function (resp) {
             clearTimeout(timer);
             if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
@@ -487,7 +553,7 @@
         var drec = firstRecords[di];
         if (drec && drec.failReason === 'label_drift' && drec.selector) driftSelectors[drec.selector] = true;
       }
-      var seenSelectors: any = {};
+      var seenSelectors: any = Object.assign({}, priorSeen);
       var firstFields = extracted.fields || [];
       for (var si = 0; si < firstFields.length; si++) {
         if (firstFields[si] && firstFields[si].selector) seenSelectors[firstFields[si].selector] = true;
@@ -507,6 +573,8 @@
                 visualLabel: f.visualLabel || f.label || '', fieldId: f.fieldId || '',
                 snapshotId: f.snapshotId || snapshotId, type: f.type || 'text',
                 options: f.options || null, optionSelectors: f.optionSelectors || null, placeholder: f.placeholder || '',
+                // Keep the gate: executeFill strips OTP/CAPTCHA/upload/submit fields by humanGate.
+                humanGate: f.humanGate || null, fillMode: f.fillMode || null, canonicalKey: f.canonicalKey || null,
               };
             });
             return { ok: true, fields: fields, snapshotId: snapshotId };
@@ -603,6 +671,131 @@
       });
     } catch (revErr: any) {
       console.warn('[CC] review marks skipped:', revErr && revErr.message ? revErr.message : revErr);
+    }
+
+    // ── Stage 3c: OTP / CAPTCHA pause (roadmap 2.3) ───────────────────────────
+    // The fill never types a code. Empty, visible OTP/CAPTCHA boxes are reported as waiting_human,
+    // and a one-shot page watcher asks the service worker to continue once the operator has
+    // entered the code and new controls appeared. docs/decisions/fill-human-pause.md
+    var waitingHuman: any[] = [];
+    var waitingHumanArmed = false;
+    try {
+      var gateFields = allPageFields.filter(function (gf: any) { return gf && gf.selector && (gf.humanGate === 'otp' || gf.humanGate === 'captcha'); })
+        .map(function (gf: any) { return { selector: gf.selector, label: gf.visualLabel || gf.label || '', gate: gf.humanGate }; });
+      var depth = continueFrom ? (Number(continueFrom.depth) || 0) : 0;
+      var canArm = !!(profile && profile.id) && depth < 3 && !!(chrome.storage && chrome.storage.session);
+      if (gateFields.length) {
+        var pauseToken = '';
+        if (canArm) {
+          var rnd = new Uint8Array(18);
+          crypto.getRandomValues(rnd);
+          pauseToken = Array.prototype.map.call(rnd, function (b: number) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        }
+        var pauseKey = 'ccHumanPause:' + tabId;
+        var seenCandidates: any = {};
+        allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+        (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+        // One page function, called twice: first to read the waiting boxes and the usable controls,
+        // then (after the state is stored) with the token to arm the watcher.
+        var gateFn = function (gates: any[], token: string, candidates: string[]) {
+            var w: any = window;
+            var resolveEl = function (sel: any) {
+              try {
+                var rr = (globalThis as any).CcResolveCcSelector;
+                var el = rr && typeof rr.resolveCcSelector === 'function' ? rr.resolveCcSelector(sel) : null;
+                return el || document.querySelector(sel);
+              } catch (e) { return null; }
+            };
+            var visible = function (el: any) {
+              if (!el || !el.isConnected || !el.getClientRects().length) return false;
+              var cs = getComputedStyle(el);
+              return cs.visibility !== 'hidden' && cs.display !== 'none';
+            };
+            var textBox = function (el: any) {
+              if (!el) return false;
+              if (el.tagName === 'TEXTAREA') return true;
+              if (el.tagName !== 'INPUT') return false;
+              var t = String(el.type || 'text').toLowerCase();
+              return t === 'text' || t === 'tel' || t === 'number' || t === 'password' || t === 'search';
+            };
+            // Only code boxes count: "Send OTP" / "Verify" buttons carry the gate too.
+            var pending = gates.filter(function (g: any) { var el = resolveEl(g.selector); return textBox(el) && visible(el) && !String(el.value || '').trim(); });
+            if (token && w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === 'function') w.__ccHumanWatch.stop();
+            // A control counts as handled only if the operator could use it now: hidden or disabled
+            // ones (shown or enabled after Verify) stay new for the continuation.
+            var usable = function (el: any) { return visible(el) && !el.disabled; };
+            var seen = (candidates || []).filter(function (sel: any) { return usable(resolveEl(sel)); });
+            if (!pending.length || !token) return { pending: pending, seen: seen };
+            var gateEls = pending.map(function (g: any) { return resolveEl(g.selector); });
+            // Fillable controls only: a Verify/Submit input appearing is not "new fields".
+            var controls = function () {
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea')).filter(usable);
+            };
+            // Identity and id/name: a control the page re-renders under the same id is not new.
+            var keyOf = function (el: any) { return el.id ? '#' + el.id : (el.name ? '@' + el.name : ''); };
+            var before = new WeakSet();
+            var beforeKeys: any = {};
+            controls().forEach(function (el: any) { before.add(el); var k = keyOf(el); if (k) beforeKeys[k] = true; });
+            var done = false, quiet: any = null, limit: any = null, mo: any = null;
+            // Every pending code box must be filled (or gone): a second challenge may gate the rest.
+            var gateDone = function () { return gateEls.every(function (el: any) { return !el.isConnected || String(el.value || '').trim().length > 0; }); };
+            var newControls = function () { return controls().some(function (el: any) { var k = keyOf(el); return !before.has(el) && !(k && beforeKeys[k]); }); };
+            var stop = function () {
+              done = true;
+              if (mo) mo.disconnect();
+              clearTimeout(quiet); clearTimeout(limit);
+              gateEls.forEach(function (el: any) { el.removeEventListener('input', check); });
+              if (w.__ccHumanWatch && w.__ccHumanWatch.token === token) w.__ccHumanWatch = null;
+            };
+            var fire = function () {
+              stop();
+              try { chrome.runtime.sendMessage({ type: 'CC_HUMAN_GATE_DONE', token: token }); } catch (e) { /* extension reloaded */ }
+            };
+            // Wait for 1.5 s without page changes once the code is in and new controls are shown.
+            function check() {
+              if (done) return;
+              clearTimeout(quiet);
+              if (!gateDone() || !newControls()) return;
+              quiet = setTimeout(function () { if (!done && gateDone() && newControls()) fire(); }, 1500);
+            }
+            mo = new MutationObserver(check);
+            mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'disabled'] });
+            gateEls.forEach(function (el: any) { el.addEventListener('input', check); });
+            limit = setTimeout(stop, 20 * 60 * 1000);
+            w.__ccHumanWatch = { stop: stop, token: token };
+            return { pending: pending, seen: seen, armed: true };
+        };
+        var candidateList = Object.keys(seenCandidates).slice(0, 1500);
+        var gateRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, '', candidateList], func: gateFn });
+        var gateOut = (gateRes && gateRes[0] && gateRes[0].result) || {};
+        waitingHuman = (gateOut.pending || []).slice(0, 10);
+        if (canArm && waitingHuman.length) {
+          try {
+            var seenAll: any = Object.assign({}, priorSeen);
+            (gateOut.seen || []).forEach(function (sel: any) { seenAll[String(sel)] = true; });
+            var pauseState: any = {};
+            pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth: depth, createdAt: Date.now(), pageUrl: String(extracted.url || '').split('#')[0] };
+            // State first, watcher second: the watcher must never fire without state to match.
+            await chrome.storage.session.set(pauseState);
+            var armRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, pauseToken, candidateList], func: gateFn });
+            waitingHumanArmed = !!(armRes && armRes[0] && armRes[0].result && armRes[0].result.armed);
+            if (!waitingHumanArmed) await chrome.storage.session.remove(pauseKey);
+          } catch (armErr: any) {
+            waitingHumanArmed = false;
+            try { await chrome.storage.session.remove(pauseKey); } catch (e2) { /* gone */ }
+            console.warn('[CC] human pause not armed:', armErr && armErr.message ? armErr.message : armErr);
+          }
+        }
+        var haveRecord: any = {};
+        (r.records || []).forEach(function (rec: any) { if (rec && rec.selector) haveRecord[rec.selector] = true; });
+        waitingHuman.forEach(function (g: any) {
+          if (haveRecord[g.selector]) return;
+          r.records = (r.records || []).concat([{ selector: g.selector, label: g.label, result: 'waiting_human', failReason: g.gate, humanGate: g.gate, hostname: r.hostname || extracted.hostname, transport: transport }]);
+          r.skipped = (r.skipped || 0) + 1;
+        });
+      }
+    } catch (gateErr: any) {
+      console.warn('[CC] human pause skipped:', gateErr && gateErr.message ? gateErr.message : gateErr);
     }
 
     // ── Stage 3b: Sync mappings to backend ───────────────────────────────────
@@ -720,12 +913,19 @@
       records: r.records || [],
     };
     try {
-      var sessResp = await new Promise(function (resolve: (v?: any) => void) {
-        chrome.runtime.sendMessage(Object.assign({ type: 'WSS_FILL_SESSION' }, sessionPayload), function (resp) {
-          if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
-          else resolve(resp || { ok: false });
+      var sessResp: any;
+      if (typeof ctx.postFillSession === 'function') {
+        // Service worker: save directly over the socket (a self-message would not arrive).
+        var direct = await ctx.postFillSession(sessionPayload);
+        sessResp = direct && direct.type !== 'error' ? { ok: true, id: direct.id } : { ok: false, error: (direct && (direct.message || direct.code)) || 'wss_session_failed' };
+      } else {
+        sessResp = await new Promise(function (resolve: (v?: any) => void) {
+          chrome.runtime.sendMessage(Object.assign({ type: 'WSS_FILL_SESSION' }, sessionPayload), function (resp) {
+            if (chrome.runtime.lastError) resolve({ ok: false, error: chrome.runtime.lastError.message });
+            else resolve(resp || { ok: false });
+          });
         });
-      });
+      }
       if (sessResp && sessResp.ok) {
         sessionId = sessResp.id || null;
       } else {
@@ -755,6 +955,9 @@
       operatorMessage: 'Fill complete: ' + (r.filled || 0) + ' ok, ' + (r.failed || 0) + ' failed, ' + (r.skipped || 0) + ' skipped (' + transport + ')',
       sessionId: sessionId,
       hostname: r.hostname || extracted.hostname || '',
+      // Roadmap 2.3: OTP/CAPTCHA boxes the operator must fill; the fill continues after them.
+      waitingHuman: waitingHuman,
+      waitingHumanArmed: waitingHumanArmed,
       path: 'sequential-kernel',
       transport: transport,
     };

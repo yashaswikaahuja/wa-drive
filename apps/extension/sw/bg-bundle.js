@@ -153,6 +153,15 @@ globalThis.calcConfidence = calcConfidence;
 /* ==== wss-manager/src/wss-manager.ts ==== */
 function handleWssMessage(msg, sendResponse, sender) {
   var _a, _b, _c;
+  if (msg.type === "CC_HUMAN_GATE_DONE") {
+    sendResponse({ ok: true, accepted: true });
+    if (typeof CcWssSession !== "undefined" && CcWssSession.continueAfterHumanGate) {
+      CcWssSession.continueAfterHumanGate(sender, msg.token).then((r) => {
+        if (!r || !r.ok) console.warn("[CC] continue after code:", r && r.error);
+      }).catch((e) => console.warn("[CC] continue after code failed:", e.message));
+    }
+    return true;
+  }
   if (msg.type === "GET_WSS_STATE") {
     if (typeof CcWssSession !== "undefined" && CcWssSession.getState) {
       CcWssSession.getState().then((st) => sendResponse({ ok: true, wss: st })).catch((e) => sendResponse({ ok: false, error: e.message }));
