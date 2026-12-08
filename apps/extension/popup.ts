@@ -478,20 +478,26 @@ async function syncActivePage() {
     _canFillPage = fillable;
     updateFillHint();
     clearStaleFillSummary(tab?.id || null, host);
-    if (tab?.id) showContinueResult(tab.id);
+    if (tab?.id) showContinueResult(tab.id, host);
   } catch { /* ignore */ }
 }
 
 /** Roadmap 2.3: the service worker filled new fields after an OTP/CAPTCHA while the popup was closed. */
-async function showContinueResult(tabId) {
+async function showContinueResult(tabId, host) {
   try {
     if (!chrome.storage?.session) return;
     const key = 'ccHumanPauseResult:' + tabId;
     const got = await chrome.storage.session.get(key);
     const res = got && got[key];
-    if (!res || Date.now() - (res.at || 0) > 60 * 60 * 1000) return;
+    if (!res) return;
     await chrome.storage.session.remove(key);
     try { await chrome.action.setBadgeText({ tabId, text: '' }); } catch { /* none */ }
+    // Only for the same site, and not long after.
+    if (Date.now() - (res.at || 0) > 60 * 60 * 1000 || (res.host && host && res.host !== host)) return;
+    if (res.ok === false && !res.filled) {
+      showStatus('Could not fill the fields after the code. Press Fill again.', CC.danger);
+      return;
+    }
     let msg = `After the code: ${res.filled || 0} more filled`;
     if (res.failed) msg += `, ${res.failed} failed`;
     if (Array.isArray(res.toCheck) && res.toCheck.length) msg += `. Check: ${res.toCheck.join(', ')}`;
@@ -2081,7 +2087,9 @@ fillBtn.addEventListener('click', async () => {
     const waiting = Array.isArray(fillOut.waitingHuman) ? fillOut.waitingHuman : [];
     if (waiting.length) {
       const what = waiting.some((g) => g.gate === 'otp') ? 'OTP' : 'CAPTCHA';
-      showStatus(`Enter the ${what} on the page (and press its Verify button). CyberControl fills the new fields after that.`, CC.warning);
+      showStatus(fillOut.waitingHumanArmed
+        ? `Enter the ${what} on the page (and press its Verify button). CyberControl fills the new fields after that.`
+        : `Enter the ${what} on the page, then press Fill again for the fields after it.`, CC.warning);
     }
   } catch (e) {
     const errApi = globalThis.CcRuntimeErrors;

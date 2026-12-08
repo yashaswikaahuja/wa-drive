@@ -54,8 +54,20 @@ runs there. It plans over the WSS session directly (`requestFillPlan`), because 
 
 ## Safety
 
-- The token is random per arm and used once; the stored state is per tab and expires after 30
-  minutes. Page scripts cannot call `chrome.runtime.sendMessage` to the extension.
+- Any new Fill on the tab first stops an earlier watcher and deletes its state, so an old pause
+  cannot later rewrite what that fill or the operator set.
+- A continuation fills only new controls that are still empty and editable (no value, no chosen
+  option, no checked radio, not read-only or disabled). It never overwrites a value.
+- The state is stored before the watcher arms; if storing fails, nothing is armed and the popup
+  asks the operator to press Fill again instead of promising a continuation.
+- New controls are told apart by element and id/name, so a re-render of the same controls does not
+  fire the continuation.
+- The service worker runs one continuation per tab at a time, waits up to 8 s for the socket after
+  waking, checks that the sender's page URL is the one that armed (single-page apps), and writes a
+  failure result the popup shows ("Press Fill again").
+- The token is 18 random bytes from `crypto.getRandomValues`, used once; the stored state is per
+  tab and expires after 30 minutes. Page scripts cannot call `chrome.runtime.sendMessage` to the
+  extension.
 - The continuation acts only on the tab that armed it and only on controls that were not there
   before.
 - No values are stored in `chrome.storage.session`: only selectors, the profile id and the token.
