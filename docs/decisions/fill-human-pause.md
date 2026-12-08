@@ -18,8 +18,10 @@ has entered it.
    `chrome.storage.session['ccHumanPause:<tabId>'] = { token, profileId, seenSelectors, depth }` and
    injects a watcher (extension's isolated world, top frame) with the same random token.
 3. **Wait for the operator.** The watcher fires once, when a gate box has a value (or was removed)
-   and new visible form controls have appeared, then 1.5 s without page changes. It gives up after
-   20 minutes. A navigation ends it with the page.
+   and new usable form controls have appeared (new, or visible and enabled only now), then 1.5 s
+   without page changes. It gives up after 20 minutes. A navigation ends it with the page.
+   `seenSelectors` holds only controls that were visible and enabled at arm time, so fields
+   pre-rendered hidden or disabled until Verify are still filled by the continuation.
 4. **Continue in the service worker.** The watcher sends `CC_HUMAN_GATE_DONE { token }`. The
    service worker checks the sender (this extension, that tab, top frame) and the token, deletes the
    stored state (one use), and runs the fill again with `continueFrom: { seenSelectors }`: only

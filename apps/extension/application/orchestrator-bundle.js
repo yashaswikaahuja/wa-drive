@@ -1026,22 +1026,17 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       if (gateFields.length) {
         var pauseToken = canArm ? Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) : "";
         var pauseKey = "ccHumanPause:" + tabId;
-        if (canArm) {
-          var seenAll = Object.assign({}, priorSeen);
-          allPageFields.forEach(function(sf) {
-            if (sf && sf.selector) seenAll[sf.selector] = true;
-          });
-          (r._fields || []).forEach(function(sf) {
-            if (sf && sf.selector) seenAll[sf.selector] = true;
-          });
-          var pauseState = {};
-          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth, createdAt: Date.now() };
-          await chrome.storage.session.set(pauseState);
-        }
+        var seenCandidates = {};
+        allPageFields.forEach(function(sf) {
+          if (sf && sf.selector) seenCandidates[sf.selector] = true;
+        });
+        (r._fields || []).forEach(function(sf) {
+          if (sf && sf.selector) seenCandidates[sf.selector] = true;
+        });
         var gateRes = await chrome.scripting.executeScript({
           target: { tabId },
-          args: [gateFields, pauseToken],
-          func: function(gates, token) {
+          args: [gateFields, pauseToken, Object.keys(seenCandidates).slice(0, 1500)],
+          func: function(gates, token, candidates2) {
             var w = window;
             var resolveEl = function(sel) {
               try {
@@ -1069,12 +1064,18 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
               return textBox(el) && visible(el) && !String(el.value || "").trim();
             });
             if (w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === "function") w.__ccHumanWatch.stop();
-            if (!pending.length || !token) return { pending };
+            var usable = function(el) {
+              return visible(el) && !el.disabled;
+            };
+            var seen = (candidates2 || []).filter(function(sel) {
+              return usable(resolveEl(sel));
+            });
+            if (!pending.length || !token) return { pending, seen };
             var gateEls = pending.map(function(g) {
               return resolveEl(g.selector);
             });
             var controls = function() {
-              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(visible);
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(usable);
             };
             var before = /* @__PURE__ */ new WeakSet();
             controls().forEach(function(el) {
@@ -1123,11 +1124,22 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             });
             limit = setTimeout(stop, 20 * 60 * 1e3);
             w.__ccHumanWatch = { stop, token };
-            return { pending };
+            return { pending, seen };
           }
         });
-        waitingHuman = (gateRes && gateRes[0] && gateRes[0].result && gateRes[0].result.pending || []).slice(0, 10);
-        if (canArm && !waitingHuman.length) await chrome.storage.session.remove(pauseKey);
+        var gateOut = gateRes && gateRes[0] && gateRes[0].result || {};
+        waitingHuman = (gateOut.pending || []).slice(0, 10);
+        if (canArm && waitingHuman.length) {
+          var seenAll = Object.assign({}, priorSeen);
+          (gateOut.seen || []).forEach(function(sel) {
+            seenAll[String(sel)] = true;
+          });
+          var pauseState = {};
+          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth, createdAt: Date.now() };
+          await chrome.storage.session.set(pauseState);
+        } else if (canArm) {
+          await chrome.storage.session.remove(pauseKey);
+        }
         var haveRecord = {};
         (r.records || []).forEach(function(rec) {
           if (rec && rec.selector) haveRecord[rec.selector] = true;

@@ -638,18 +638,13 @@
       if (gateFields.length) {
         var pauseToken = canArm ? (Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)) : '';
         var pauseKey = 'ccHumanPause:' + tabId;
-        if (canArm) {
-          var seenAll: any = Object.assign({}, priorSeen);
-          allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenAll[sf.selector] = true; });
-          (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenAll[sf.selector] = true; });
-          var pauseState: any = {};
-          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth: depth, createdAt: Date.now() };
-          await chrome.storage.session.set(pauseState);
-        }
+        var seenCandidates: any = {};
+        allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+        (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
         var gateRes = await chrome.scripting.executeScript({
           target: { tabId },
-          args: [gateFields, pauseToken],
-          func: function (gates: any[], token: string) {
+          args: [gateFields, pauseToken, Object.keys(seenCandidates).slice(0, 1500)],
+          func: function (gates: any[], token: string, candidates: string[]) {
             var w: any = window;
             var resolveEl = function (sel: any) {
               try {
@@ -673,10 +668,14 @@
             // Only code boxes count: "Send OTP" / "Verify" buttons carry the gate too.
             var pending = gates.filter(function (g: any) { var el = resolveEl(g.selector); return textBox(el) && visible(el) && !String(el.value || '').trim(); });
             if (w.__ccHumanWatch && typeof w.__ccHumanWatch.stop === 'function') w.__ccHumanWatch.stop();
-            if (!pending.length || !token) return { pending: pending };
+            // A control counts as handled only if the operator could use it now: hidden or disabled
+            // ones (shown or enabled after Verify) stay new for the continuation.
+            var usable = function (el: any) { return visible(el) && !el.disabled; };
+            var seen = (candidates || []).filter(function (sel: any) { return usable(resolveEl(sel)); });
+            if (!pending.length || !token) return { pending: pending, seen: seen };
             var gateEls = pending.map(function (g: any) { return resolveEl(g.selector); });
             var controls = function () {
-              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(visible);
+              return Array.prototype.slice.call(document.querySelectorAll('input:not([type="hidden"]), select, textarea')).filter(usable);
             };
             var before = new WeakSet();
             controls().forEach(function (el: any) { before.add(el); });
@@ -706,11 +705,20 @@
             gateEls.forEach(function (el: any) { el.addEventListener('input', check); });
             limit = setTimeout(stop, 20 * 60 * 1000);
             w.__ccHumanWatch = { stop: stop, token: token };
-            return { pending: pending };
+            return { pending: pending, seen: seen };
           },
         });
-        waitingHuman = ((gateRes && gateRes[0] && gateRes[0].result && gateRes[0].result.pending) || []).slice(0, 10);
-        if (canArm && !waitingHuman.length) await chrome.storage.session.remove(pauseKey);
+        var gateOut = (gateRes && gateRes[0] && gateRes[0].result) || {};
+        waitingHuman = (gateOut.pending || []).slice(0, 10);
+        if (canArm && waitingHuman.length) {
+          var seenAll: any = Object.assign({}, priorSeen);
+          (gateOut.seen || []).forEach(function (sel: any) { seenAll[String(sel)] = true; });
+          var pauseState: any = {};
+          pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth: depth, createdAt: Date.now() };
+          await chrome.storage.session.set(pauseState);
+        } else if (canArm) {
+          await chrome.storage.session.remove(pauseKey);
+        }
         var haveRecord: any = {};
         (r.records || []).forEach(function (rec: any) { if (rec && rec.selector) haveRecord[rec.selector] = true; });
         waitingHuman.forEach(function (g: any) {
