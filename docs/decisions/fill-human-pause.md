@@ -17,7 +17,7 @@ has entered it.
 2. **Arm a watcher in the page.** The kernel run stores
    `chrome.storage.session['ccHumanPause:<tabId>'] = { token, profileId, seenSelectors, depth }` and
    injects a watcher (extension's isolated world, top frame) with the same random token.
-3. **Wait for the operator.** The watcher fires once, when a gate box has a value (or was removed)
+3. **Wait for the operator.** The watcher fires once, when every waiting code box has a value (or was removed)
    and new usable form controls have appeared (new, or visible and enabled only now), then 1.5 s
    without page changes. It gives up after 20 minutes. A navigation ends it with the page.
    `seenSelectors` holds only controls that were visible and enabled at arm time, so fields

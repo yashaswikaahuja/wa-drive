@@ -680,7 +680,8 @@
             var before = new WeakSet();
             controls().forEach(function (el: any) { before.add(el); });
             var done = false, quiet: any = null, limit: any = null, mo: any = null;
-            var gateDone = function () { return gateEls.some(function (el: any) { return !el.isConnected || String(el.value || '').trim().length > 0; }); };
+            // Every pending code box must be filled (or gone): a second challenge may gate the rest.
+            var gateDone = function () { return gateEls.every(function (el: any) { return !el.isConnected || String(el.value || '').trim().length > 0; }); };
             var newControls = function () { return controls().some(function (el: any) { return !before.has(el); }); };
             var stop = function () {
               done = true;

@@ -1083,7 +1083,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             });
             var done = false, quiet = null, limit = null, mo = null;
             var gateDone = function() {
-              return gateEls.some(function(el) {
+              return gateEls.every(function(el) {
                 return !el.isConnected || String(el.value || "").trim().length > 0;
               });
             };
