@@ -846,6 +846,10 @@
             return { pending: pending, seen: seen, armed: true };
         };
         var candidateList = Object.keys(seenCandidates).slice(0, 1500);
+        // Paused mid-fill: wait only on the boxes that caused the pause (the OTP overlay). A CAPTCHA
+        // that was on the page from the start belongs to the final submit and must not hold the rest
+        // back; it is still reported as waiting_human below.
+        var watchGates = r.paused && r.pausedGates && r.pausedGates.length ? r.pausedGates : gateFields;
         var gateRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, '', candidateList], func: gateFn });
         var gateOut = (gateRes && gateRes[0] && gateRes[0].result) || {};
         waitingHuman = (gateOut.pending || []).slice(0, 10);
@@ -857,7 +861,7 @@
             pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth: depth, createdAt: Date.now(), pageUrl: String(extracted.url || '').split('#')[0] };
             // State first, watcher second: the watcher must never fire without state to match.
             await chrome.storage.session.set(pauseState);
-            var armRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, pauseToken, candidateList], func: gateFn });
+            var armRes = await chrome.scripting.executeScript({ target: { tabId }, args: [watchGates, pauseToken, candidateList], func: gateFn });
             waitingHumanArmed = !!(armRes && armRes[0] && armRes[0].result && armRes[0].result.armed);
             if (!waitingHumanArmed) await chrome.storage.session.remove(pauseKey);
           } catch (armErr: any) {
