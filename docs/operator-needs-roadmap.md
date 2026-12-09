@@ -113,6 +113,22 @@ changes, and contract changes go in `docs/contracts/`.
 | 2.2 | Before submit: highlight low-confidence fields on the page and list them in the popup. | `svc-fill-planner`, `cc-executor`, `apps/extension` |
 | 2.3 | Pause for OTP or CAPTCHA: the popup shows "waiting for OTP" and filling continues after the operator enters it. | `cc-orchestrator`, `apps/extension`, WSS contract |
 
+### Phase 2B: Form understanding
+
+Design: `docs/decisions/form-understanding-engine.md`. Each fill first knows the form's sections,
+unlock rules, field meaning in context, formats and gates, then fills section by section.
+
+| # | Work | Packages | Done when |
+|---|---|---|---|
+| 2B.0 | Bug fixes found in the live test: a disabled field no longer deletes another field's planned value when they share a selector; the `dob` key needs a date-like field (not a radio, dropdown, "proof of" or "mm-yyyy" box); a `fill_form` radio that is selected on screen is not reported as failed; a click that opens a new tab reports its tab id. | `cc-orchestrator`, `cc-extractor`, `cc-drivers`, `cc-wss` | ECI Form 6 Section A district fills; no DOB in the declaration box. |
+| 2B.1 | Perception v2: page tree (sections, headings, DOM order), enabled state, buttons with enabled state, unique field identity, labels for unlabelled controls. | `cc-extractor`, `cc-wss`, `docs/contracts` | Form 6 is reported as sections A to L with their Next buttons; Passport Seva returns its 5 inputs with labels. |
+| 2B.2 | `form_model` knowledge record, stored per form key, with versions and a draft / active / retired status. | `svc-knowledge`, `extension-service`, `docs/contracts` | A model can be saved, loaded by form key, versioned and retired. |
+| 2B.3 | Rule-based model builder on the page tree: steppers, split dates, checkbox-enables-control, relative headings, format words, first name / surname, role checks by field type. | `svc-fill-planner` (or a new `svc-form-model`) | Form 6 and Bihar Residence get a correct draft model without AI. |
+| 2B.4 | Section-by-section fill loop driven by the model: fill open sections, pause at the gate that blocks the next one, continue when the operator's Next unlocks a section, stop before Submit. | `cc-orchestrator`, `extension-service`, `apps/extension` | Both reference tests in the design note pass live. |
+| 2B.5 | AI draft model for unknown forms, from the whole page tree (no customer data); popup summary the operator confirms or corrects. | `svc-ai-mapper`, `apps/extension` | A form with no saved model gets a draft the operator can confirm in one step. |
+| 2B.6 | Sharing: promote a draft to active across workspaces after clean fills by two workspaces or owner confirmation; owner panel review and retire. | `svc-learning`, `owner-panel` | A model confirmed in one cafe is used by another; retiring it stops its use everywhere. |
+| 2B.7 | Seed models for the most-filled forms (Phase 6.1 list). | `svc-knowledge` seed | Each seeded form passes its own live check. |
+
 ### Phase 3: Application tracking
 
 | # | Work |
@@ -162,6 +178,7 @@ can't be guaranteed).
 ## Dependencies
 
 - 1.2 needs the rule from 1.1.
+- 2B.2 to 2B.5 need the page tree from 2B.1; 2B.4 needs a model from 2B.3 or a seed; 2B.6 needs 2B.2. 2B.0 can ship at any time.
 - 3.2 to 3.4 need 3.1.
 - Phase 5 needs Phase 3 dates and the receipt link from 4.4.
 - Phases 0, 1 and 2 can start now.
