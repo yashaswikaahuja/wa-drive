@@ -1310,6 +1310,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           return { pending, seen, armed: true };
         };
         var candidateList = Object.keys(seenCandidates).slice(0, 1500);
+        var watchGates = r.paused && r.pausedGates && r.pausedGates.length ? r.pausedGates : gateFields;
         var gateRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, "", candidateList], func: gateFn });
         var gateOut = gateRes && gateRes[0] && gateRes[0].result || {};
         waitingHuman = (gateOut.pending || []).slice(0, 10);
@@ -1322,7 +1323,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             var pauseState = {};
             pauseState[pauseKey] = { token: pauseToken, profileId: String(profile.id), seenSelectors: Object.keys(seenAll).slice(0, 1500), depth, createdAt: Date.now(), pageUrl: String(extracted.url || "").split("#")[0] };
             await chrome.storage.session.set(pauseState);
-            var armRes = await chrome.scripting.executeScript({ target: { tabId }, args: [gateFields, pauseToken, candidateList], func: gateFn });
+            var armRes = await chrome.scripting.executeScript({ target: { tabId }, args: [watchGates, pauseToken, candidateList], func: gateFn });
             waitingHumanArmed = !!(armRes && armRes[0] && armRes[0].result && armRes[0].result.armed);
             if (!waitingHumanArmed) await chrome.storage.session.remove(pauseKey);
           } catch (armErr) {
