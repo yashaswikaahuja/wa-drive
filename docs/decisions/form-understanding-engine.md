@@ -1,6 +1,6 @@
 # Understand a form before filling it (roadmap Phase 2B)
 
-Status: proposed, not built. Owner decision needed on the open questions at the end.
+Status: accepted (owner decisions of 9 December 2026 at the end). Not built.
 
 ## Problem
 
@@ -127,9 +127,14 @@ The server tries these in order and stops at the first that gives a model:
    - format words: "mm-yyyy", "proof of", "if any"
    - first name / surname keys
    - role checks by type: a Yes/No radio is never `state`; a relation question is never `gender`
-3. **An AI pass over the whole form** for forms not seen before. It is given headings, labels,
-   options and section order, never profile values. It produces a draft model. The existing AI
-   mapper sees one field at a time with its section dropped, so it cannot do this today.
+3. **An AI pass over the whole form** for forms not seen before. Any configured provider may be
+   used (the workspace key order in `ai-key-manager.ts`). It is given headings, labels, options
+   and section order, never profile values. It produces a draft model. The existing AI mapper
+   sees one field at a time with its section dropped, so it cannot do this today.
+4. **An MCP client building the model in context.** MCP tools let an AI client read the page
+   tree, load the current model and propose a draft (`read_page_tree`, `get_form_model`,
+   `propose_form_model`). The client works with the live page in front of it, and its draft goes
+   through the same review as any other. Profile values are never part of these tools.
 
 A model from rules or AI starts as `draft`. In the popup, the operator sees a short summary before
 the first fill, for example "12 sections. We fill: name, father's name, DOB, address. You do:
@@ -143,11 +148,20 @@ The kernel runs a loop driven by the model:
 1. Fill the fields of every section that is open now, in the model's order (dependencies first).
 2. Stop at a gate. Use the existing pause (roadmap 2.3), waiting only on the gate that blocks the
    next section, never on the Submit CAPTCHA.
-3. Wait for the next section to unlock. By default **the operator presses Next**; the extension
-   watches for the section to become enabled, the same way it watches for an OTP to be entered.
+3. Wait for the next section to unlock. **The extension may press Next by itself** (owner
+   decision, 9 December 2026), with these limits:
+   - The model marks the button `advance_only`: it only moves between sections of the same form.
+     The operator sees this in the popup summary the first time the model is used.
+   - Only buttons whose text means "next" or "continue" (Next, Continue, आगे, अगला) qualify. Any
+     button that saves, previews, verifies, sends a code or submits never does.
+   - After the press, if the page navigates, shows a validation error, or the next section does
+     not unlock within 10 seconds, the loop stops and tells the operator what is on screen.
+   - The model can set `advance: operator` for a form whose Next also saves to the portal. Then
+     the extension waits for the operator to press it, the same way it waits for an OTP.
+
    Then it re-perceives and goes back to step 1.
-4. Stop before Submit. The fill never presses Submit, Send OTP, Verify, payment or anything that
-   saves to the portal.
+4. Stop before Submit. The fill never presses Submit, Send OTP, Verify, Save, Preview, payment
+   or anything that saves to the portal.
 
 Fields already holding a value are not overwritten (as in the 2.3 continuation). The loop has a
 round limit and a time limit, and the popup shows which section it is on.
@@ -161,16 +175,27 @@ section, or the popup warns first, so the OTP SMS is not sent before the operato
   `form_mappings` document.
 - A draft is used only in the workspace that made it. It becomes `active` and shared through the
   existing `svc-learning` promotion: successful fills with no corrections by at least two different
-  workspaces. A model can also be confirmed in the owner panel.
+  workspaces. It can also be confirmed by the people who review taught maps today (the mappings
+  admin page and the owner panel). Who reviews may be widened later.
 - Every model has a version history. The owner can retire any version, which also works as a kill
   switch for that form.
 - When no model exists or a model fails, the fill falls back to today's one-pass path.
+
+### 6. Existing taught maps
+
+- They stay as the fallback. They are not converted in bulk: they have no sections, unlock rules
+  or formats, and a bulk conversion would change forms that fill correctly today.
+- A form is converted when it first gets a model. Its taught maps become the model's field roles,
+  marked `source: taught`. From then on the model wins for that form.
+- The global document is split into one row per form key, and each entry records the workspace
+  that wrote it. This removes the lost-update risk of whole-document saves, and it lets a bad
+  entry from one cafe be traced and undone.
 
 ## Reference tests ("done" for the engine)
 
 **ECI Form 6, new voter** (logged in, test profile):
 - State, District and Assembly Constituency are set in order.
-- After the operator presses Next, each section fills: first name and surname, gender, the
+- The extension presses Next, and each section fills: first name and surname, gender, the
   relation choice and the relative's name as the father's name, mobile after "Self" is ticked,
   date of birth into the split boxes, and the present address.
 - The declaration "mm-yyyy" box and the proof-of-DOB choices are left for the operator.
@@ -187,22 +212,23 @@ section, or the popup warns first, so the OTP SMS is not sent before the operato
   model is still allowed as a seed, using the same `form_model` format.
 - **AI on every fill.** Slower, costs money per fill, gives different answers each time, and sends
   page structure out every time. AI runs once per new form, and the result is saved and reviewed.
-- **An agent that clicks through the form by itself, Next and Submit included.** Too easy to
-  submit or save wrong data on a government portal. The operator presses Next by default (open
-  question 1).
+- **An agent that clicks through the form by itself, Submit included.** Too easy to submit or save
+  wrong data on a government portal. Only `advance_only` Next buttons are pressed (section 4).
 - **More label regexes in the one-pass fill.** Form 6 shows the limit: the label alone does not
   say which person or section a field belongs to.
 
-## Open questions
+## Owner decisions (9 December 2026)
 
-1. May the extension press Next by itself when the model marks it as moving between sections
-   only, with nothing saved to the portal? Default in this note: no, the operator presses it.
-2. Who reviews shared models: the owner panel only, or trusted operators too?
-3. Which AI provider may see page structure (labels and options, no customer data)? The workspace
-   key order in `ai-key-manager.ts` applies today.
-4. Which forms to seed first after Form 6 and Bihar Residence? Suggested: the Phase 6.1 list.
-5. What happens to existing taught maps in `form_mappings`: convert them into draft models, or
-   keep them as the fallback until each form has a model?
+1. **Next:** the extension may press Next by itself, within the limits in section 4.
+2. **Review:** shared models are reviewed by the people who review taught maps today. This may be
+   widened later.
+3. **AI:** any configured provider may see page structure (labels, options, headings; no customer
+   data). Model building will also be offered as MCP tools, so an AI client builds models in the
+   context of the live page.
+4. **Seeds:** every form operators use, starting with the two reference forms, the other forms in
+   the live test, and the Phase 6.1 list.
+5. **Existing taught maps:** kept as the fallback and converted per form when that form gets a
+   model; the global document is split into one row per form (section 6).
 
 ## Work order
 
