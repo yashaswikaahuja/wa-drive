@@ -13,4 +13,6 @@ CyberControl fill executor - sequential kernel + capability modules
 
 ## Purpose and rules
 
-_Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+Sequential fill kernel that runs in the page: fills planned fields in DOM order, settles after each act, verifies, and writes honest records (`docs/extension/KERNEL-FREEZE.md`). It does not plan.
+
+- Roadmap 2.3: before each field the loop (`src/install-sequential.ts`) calls `window.__ccFillPauseCheck()` when the orchestrator installed it, and stops (setting `window.__ccFillPausedAt`) when an OTP/CAPTCHA box has just appeared. Decision: `docs/decisions/fill-human-pause.md`.

@@ -52,6 +52,16 @@
 
     k.fillSequential = async function fillSequential() {
           for (const [selector, fieldData] of entries) {
+            // Roadmap 2.3: stop before the next field when an OTP/CAPTCHA box has just appeared
+            // (portals send the OTP as soon as the mobile number is typed). The orchestrator
+            // installs the check and continues after the operator enters the code.
+            try {
+              const _pauseCheck = (window as any).__ccFillPauseCheck;
+              if (typeof _pauseCheck === 'function' && _pauseCheck()) {
+                (window as any).__ccFillPausedAt = selector;
+                break;
+              }
+            } catch (_pauseErr) { /* no pause */ }
             const { value, type } = fieldData;
             let isNgDropdown = type === 'ng-dropdown' || selector.startsWith('ng-dropdown-');
             const fieldLabel = (filledBySource[selector]?.label || selector).toLowerCase();

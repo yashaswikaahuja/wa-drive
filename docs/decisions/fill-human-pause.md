@@ -33,6 +33,16 @@ has entered it.
 
 A continuation can arm again for a second OTP, up to 3 times per fill.
 
+**Mid-fill pause.** Many portals (Bihar ServicePlus) open an OTP overlay as soon as the mobile
+number is typed, with the OTP box, a CAPTCHA box and a Validate button, and close it after
+Validate without adding fields. So the fill loop (`install-sequential.ts`) asks
+`window.__ccFillPauseCheck()` before each field. The check (installed by `executeFill`) is true
+when an empty OTP/CAPTCHA text box is visible that was not visible when the fill started (a
+CAPTCHA at the end of the form does not count). The fill stops there, skips the drift re-plan,
+and arms the watcher with only the filled fields as seen. The watcher continues once every code
+box has been typed into and either new fields appeared or the code boxes are hidden again (the
+overlay closed). The continuation fills the remaining empty fields.
+
 If the portal's Verify button loads a new page, the watcher ends with the old page and nothing
 continues. That page has nothing filled yet, so the operator presses Fill there as usual.
 

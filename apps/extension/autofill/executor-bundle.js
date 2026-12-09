@@ -5273,6 +5273,14 @@ if (typeof module !== "undefined") module.exports = root.CcFillOneText;
     k.fillSequential = async function fillSequential() {
       var _a, _b, _c, _d, _e;
       for (const [selector, fieldData] of entries) {
+        try {
+          const _pauseCheck = window.__ccFillPauseCheck;
+          if (typeof _pauseCheck === "function" && _pauseCheck()) {
+            window.__ccFillPausedAt = selector;
+            break;
+          }
+        } catch (_pauseErr) {
+        }
         const { value, type } = fieldData;
         let isNgDropdown = type === "ng-dropdown" || selector.startsWith("ng-dropdown-");
         const fieldLabel = (((_a = filledBySource[selector]) == null ? void 0 : _a.label) || selector).toLowerCase();

@@ -2087,9 +2087,10 @@ fillBtn.addEventListener('click', async () => {
     const waiting = Array.isArray(fillOut.waitingHuman) ? fillOut.waitingHuman : [];
     if (waiting.length) {
       const what = waiting.some((g) => g.gate === 'otp') ? 'OTP' : 'CAPTCHA';
+      const rest = fillOut.pausedMidFill ? 'the remaining fields' : 'the new fields';
       showStatus(fillOut.waitingHumanArmed
-        ? `Enter the ${what} on the page (and press its Verify button). CyberControl fills the new fields after that.`
-        : `Enter the ${what} on the page, then press Fill again for the fields after it.`, CC.warning);
+        ? `Paused at the ${what}: enter it on the page and press its Verify/Validate button. CyberControl fills ${rest} after that.`
+        : `Enter the ${what} on the page, then press Fill again for ${rest}.`, CC.warning);
     }
   } catch (e) {
     const errApi = globalThis.CcRuntimeErrors;

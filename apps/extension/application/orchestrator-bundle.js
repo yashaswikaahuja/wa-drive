@@ -899,7 +899,89 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           }
         }
       }
+      try {
+        var w0 = window;
+        w0.__ccFillPausedAt = null;
+        w0.__ccFillPausedGates = null;
+        var pTextBox = function(el) {
+          if (!el) return false;
+          if (el.tagName === "TEXTAREA") return true;
+          if (el.tagName !== "INPUT") return false;
+          var t = String(el.type || "text").toLowerCase();
+          return t === "text" || t === "tel" || t === "number" || t === "password" || t === "search";
+        };
+        var pVisible = function(el) {
+          if (!el || !el.isConnected || !el.getClientRects().length) return false;
+          var cs = getComputedStyle(el);
+          return cs.visibility !== "hidden" && cs.display !== "none" && !el.disabled;
+        };
+        var pKey = function(el) {
+          return el.id ? "#" + el.id : el.name ? "@" + el.name : "";
+        };
+        var gateKeys = {};
+        (fields || []).forEach(function(gf) {
+          if (!gf || gf.humanGate !== "otp" && gf.humanGate !== "captcha") return;
+          try {
+            var ge = document.querySelector(gf.selector);
+            if (ge) gateKeys[pKey(ge) || gf.selector] = gf.humanGate;
+          } catch (e) {
+          }
+        });
+        var gateKind = function(el) {
+          var k0 = pKey(el);
+          if (k0 && gateKeys[k0]) return gateKeys[k0];
+          var lab = "";
+          try {
+            lab = el.labels && el.labels[0] ? String(el.labels[0].textContent || "") : "";
+          } catch (e) {
+            lab = "";
+          }
+          var blob = [el.id, el.name, el.placeholder, el.getAttribute && el.getAttribute("aria-label"), lab].filter(Boolean).join(" ");
+          if (/captcha/i.test(blob)) return "captcha";
+          if (/\botp\b|one[\s-]?time/i.test(blob) || /otp/i.test(String(el.id || "") + " " + String(el.name || ""))) return "otp";
+          return "";
+        };
+        var startSeen = /* @__PURE__ */ new WeakSet();
+        var startKeys = {};
+        Array.prototype.slice.call(document.querySelectorAll("input, textarea")).forEach(function(el) {
+          if (pVisible(el)) {
+            startSeen.add(el);
+            var sk2 = pKey(el);
+            if (sk2) startKeys[sk2] = true;
+          }
+        });
+        w0.__ccFillPauseCheck = function() {
+          var found = [];
+          Array.prototype.slice.call(document.querySelectorAll("input, textarea")).forEach(function(el) {
+            if (!pTextBox(el) || !pVisible(el) || String(el.value || "").trim()) return;
+            var kk = pKey(el);
+            if (startSeen.has(el) || kk && startKeys[kk]) return;
+            var g = gateKind(el);
+            if (!g) return;
+            var sel2 = el.id ? "#" + CSS.escape(el.id) : el.name ? el.tagName.toLowerCase() + '[name="' + CSS.escape(el.name) + '"]' : "";
+            if (!sel2) return;
+            var lab2 = "";
+            try {
+              lab2 = el.labels && el.labels[0] ? String(el.labels[0].textContent || "").trim() : "";
+            } catch (e) {
+              lab2 = "";
+            }
+            found.push({ selector: sel2, label: (lab2 || el.placeholder || "").slice(0, 80), gate: g });
+          });
+          if (found.length) w0.__ccFillPausedGates = found.slice(0, 5);
+          return found.length > 0;
+        };
+      } catch (pauseSetupErr) {
+      }
       var filledCount = await fillFormFieldsSequential(mapping, fbs, adapters2 || {}, fields);
+      var pausedAt = null, pausedGates = null;
+      try {
+        var w1 = window;
+        pausedAt = w1.__ccFillPausedAt || null;
+        pausedGates = w1.__ccFillPausedGates || null;
+        w1.__ccFillPauseCheck = null;
+      } catch (e) {
+      }
       var records = [];
       try {
         var raw = document.body.getAttribute("data-cc-records");
@@ -919,7 +1001,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       records = records.map(function(rec) {
         return Object.assign({}, rec, { hostname: rec.hostname || location.hostname, plannedValue: rec.plannedValue != null ? rec.plannedValue : rec.value, actualValue: rec.actualValue != null ? rec.actualValue : rec.actual, transport: fillTransport });
       });
-      return { ok: true, filled, failed, skipped, fields: Object.keys(mapping).length, records, hostname: location.hostname, url: location.href, _mapping: mapping, _fbs: fbs, _fields: fields };
+      return { ok: true, filled, failed, skipped, fields: Object.keys(mapping).length, records, hostname: location.hostname, url: location.href, _mapping: mapping, _fbs: fbs, _fields: fields, paused: !!pausedAt, pausedGates };
     }
     progress("Filling form (sequential)...", 70);
     var execResults = await chrome.scripting.executeScript({
@@ -932,7 +1014,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       return { ok: false, filled: 0, failed: 1, skipped: 0, records: [], observationError: null, operatorMessage: opMsg("gateway_error", r.error || "Sequential fill failed"), error: r.error || "sequential_failed" };
     }
     var reviewKeysFromReplan = [];
-    if (transport === "wss") {
+    if (transport === "wss" && !r.paused) {
       var firstRecords = r.records || [];
       var driftSelectors = {};
       for (var di = 0; di < firstRecords.length; di++) {
@@ -1083,6 +1165,16 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       }).map(function(gf) {
         return { selector: gf.selector, label: gf.visualLabel || gf.label || "", gate: gf.humanGate };
       });
+      var gateSel = {};
+      gateFields.forEach(function(g0) {
+        gateSel[g0.selector] = true;
+      });
+      (r.pausedGates || []).forEach(function(pg) {
+        if (pg && pg.selector && !gateSel[pg.selector]) {
+          gateSel[pg.selector] = true;
+          gateFields.push(pg);
+        }
+      });
       var depth = continueFrom ? Number(continueFrom.depth) || 0 : 0;
       var canArm = !!(profile && profile.id) && depth < 3 && !!(chrome.storage && chrome.storage.session);
       if (gateFields.length) {
@@ -1096,12 +1188,18 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         }
         var pauseKey = "ccHumanPause:" + tabId;
         var seenCandidates = {};
-        allPageFields.forEach(function(sf) {
-          if (sf && sf.selector) seenCandidates[sf.selector] = true;
-        });
-        (r._fields || []).forEach(function(sf) {
-          if (sf && sf.selector) seenCandidates[sf.selector] = true;
-        });
+        if (r.paused) {
+          (r.records || []).forEach(function(rec) {
+            if (rec && rec.selector && rec.result === "filled") seenCandidates[rec.selector] = true;
+          });
+        } else {
+          allPageFields.forEach(function(sf) {
+            if (sf && sf.selector) seenCandidates[sf.selector] = true;
+          });
+          (r._fields || []).forEach(function(sf) {
+            if (sf && sf.selector) seenCandidates[sf.selector] = true;
+          });
+        }
         var gateFn = function(gates, token, candidates2) {
           var w = window;
           var resolveEl = function(sel) {
@@ -1154,9 +1252,21 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             if (k) beforeKeys[k] = true;
           });
           var done = false, quiet = null, limit = null, mo = null;
+          var hadValue = gateEls.map(function() {
+            return false;
+          });
+          var noteValues = function() {
+            gateEls.forEach(function(el, gi) {
+              if (el.isConnected && String(el.value || "").trim()) hadValue[gi] = true;
+            });
+          };
           var gateDone = function() {
+            noteValues();
+            return hadValue.every(Boolean);
+          };
+          var gatesClosed = function() {
             return gateEls.every(function(el) {
-              return !el.isConnected || String(el.value || "").trim().length > 0;
+              return !visible(el);
             });
           };
           var newControls = function() {
@@ -1185,9 +1295,9 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           function check() {
             if (done) return;
             clearTimeout(quiet);
-            if (!gateDone() || !newControls()) return;
+            if (!gateDone() || !(newControls() || gatesClosed())) return;
             quiet = setTimeout(function() {
-              if (!done && gateDone() && newControls()) fire();
+              if (!done && gateDone() && (newControls() || gatesClosed())) fire();
             }, 1500);
           }
           mo = new MutationObserver(check);
@@ -1400,6 +1510,8 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       // Roadmap 2.3: OTP/CAPTCHA boxes the operator must fill; the fill continues after them.
       waitingHuman,
       waitingHumanArmed,
+      // The fill stopped before the remaining fields because a code box appeared mid-fill.
+      pausedMidFill: !!r.paused,
       path: "sequential-kernel",
       transport
     };
