@@ -92,9 +92,11 @@ jobs:
           fi
 
           # FB-011: No framework names as knowledge identity
+          # Generated *-bundle.js output is exempt (as in FB-012): it is checked against its
+          # packages/cc-* sources by CHECK-013, so a rebuild must not fail here.
           if echo "$DIFF" | grep -iE "(react.?select|angular.?material|mat.?select|prime.?ng|ng.?dropdown|mui.?autocomplete|ant.?design|vuetify)" | grep -qvE "(plugins/|drivers/|tests/)"; then
             # Only flag if NOT in plugins/drivers/tests (those are grandfathered)
-            FRAMEWORK_FILES=$(git diff "${BASE:-HEAD~1}"...HEAD --name-only -- '*.js' ':(exclude)extension-legacy-best/**' | grep -vE "(plugins/|drivers/|tests/)" || true)
+            FRAMEWORK_FILES=$(git diff "${BASE:-HEAD~1}"...HEAD --name-only -- '*.js' ':(exclude)extension-legacy-best/**' | grep -vE "(plugins/|drivers/|tests/|.*-bundle\.js)" || true)
             if [ -n "$FRAMEWORK_FILES" ]; then
               echo "❌ FB-011: Framework name used as knowledge identity (use behavioral patterns per D03)" >> $GITHUB_STEP_SUMMARY
               VIOLATIONS=$((VIOLATIONS + 1))
@@ -259,6 +261,9 @@ jobs:
 
       - name: Install workspace deps
         run: pnpm install --frozen-lockfile
+
+      - name: "CHECK-013: Extension bundles match their sources"
+        run: node --experimental-strip-types tooling/check-extension-bundles.ts
 
       - name: Install schema validation dependencies
         working-directory: extension-dev/tests/ratification
