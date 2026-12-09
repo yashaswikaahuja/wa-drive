@@ -2,6 +2,7 @@
  * split-dob.test.ts — date splitter (TypeScript via strip-types)
  */
 import { parseDobParts, applySplitDob, refusesDobSplit, isFullDateWidget } from '../src/split-dob.ts';
+import { profileKeyAgreesWithField } from '../src/field-ident.ts';
 
 let passed = 0, failed = 0;
 function assert(desc, actual, expected) {
@@ -92,6 +93,26 @@ console.log('\nisFullDateWidget refuses mobile even with stale dob canonicalKey'
   const mapping = {};
   applySplitDob([mobile], { dob: '15/08/1995' }, mapping);
   assert('mobile not filled as day/date', mapping['#m'], undefined);
+}
+
+console.log('\nECI Form 6: boxes that mention date of birth but cannot hold one (F22)');
+{
+  const proofDropdown = { selector: '[name="ageproof"]', label: 'Document for proof of Date of Birth', type: 'dropdown', canonicalKey: 'dob' };
+  const proofRadio = { selector: '[name="ageDocument"]', label: 'Document for proof of Date of Birth', type: 'radio-group', canonicalKey: 'dob' };
+  const residentSince = { selector: '[name="dob"]', label: 'mm-yyyy', placeholder: 'mm-yyyy', name: 'dob', type: 'text', canonicalKey: 'dob' };
+  const noDocs = { selector: '[name="declrBirthDocName"]', label: "(iv) I don't possess any of the mentioned documents for proof of Date of Birth/Age.", type: 'text', canonicalKey: 'dob' };
+  const realDob = { selector: '[name="date"]', label: 'Date of Birth', placeholder: 'Date', type: 'date', canonicalKey: 'dob' };
+  assert('proof dropdown is not a full date', isFullDateWidget(proofDropdown), false);
+  assert('proof radio is not a full date', isFullDateWidget(proofRadio), false);
+  assert('mm-yyyy resident-since box is not a full date', isFullDateWidget(residentSince), false);
+  assert('no-documents declaration is not a full date', isFullDateWidget(noDocs), false);
+  assert('real DOB box is a full date', isFullDateWidget(realDob), true);
+  assert('dob does not agree with the proof dropdown', profileKeyAgreesWithField(proofDropdown, 'dob'), false);
+  assert('dob agrees with the real DOB box', profileKeyAgreesWithField(realDob, 'dob'), true);
+  assert('another key still agrees with the proof dropdown', profileKeyAgreesWithField(proofDropdown, 'dob_proof_document'), true);
+  const mapping = {};
+  applySplitDob([proofRadio, residentSince, noDocs], { dob: '05/06/2003' }, mapping);
+  assert('split DOB fills none of them', Object.keys(mapping).length, 0);
 }
 
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);

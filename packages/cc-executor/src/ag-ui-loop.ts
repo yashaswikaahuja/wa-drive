@@ -37,10 +37,35 @@
     return n === 'true' || n === 'on' || n === 'checked' || n === 'yes' || n === '1';
   }
 
+  // A radio group's selector ([name="x"]) resolves to its first radio. Read the checked one
+  // instead, with its visible label: e-Shram's "No" has value "1" (live test F4).
+  function checkedRadio(el: any) {
+    if (!el || String(el.type || '').toLowerCase() !== 'radio' || !el.name) return null;
+    var scope = el.form || el.ownerDocument;
+    var group: any[] = [];
+    try { group = Array.prototype.slice.call(scope.querySelectorAll('input[type="radio"]')); } catch (e) { group = []; }
+    var hit = group.find(function (r: any) { return r.name === el.name && r.checked; });
+    if (!hit) return { el: null, value: '', label: '' };
+    var text = '';
+    try { text = hit.labels && hit.labels[0] ? String(hit.labels[0].textContent || '') : ''; } catch (e2) { text = ''; }
+    if (!text) text = String((hit.getAttribute && hit.getAttribute('aria-label')) || '');
+    if (!text && hit.closest) { var wrap = hit.closest('label'); if (wrap) text = String(wrap.textContent || ''); }
+    if (!text && hit.nextSibling) text = String(hit.nextSibling.textContent || '');
+    return { el: hit, value: String(hit.value || ''), label: text.replace(/\s+/g, ' ').trim() };
+  }
+
   function valuesMatch(field: any, el: any, actual: any) {
     var planned = String(field && field.value || '');
     var t = String((el && el.type) || (field && field.type) || '').toLowerCase();
     var tag = String((el && el.tagName) || '').toLowerCase();
+    if (t === 'radio') {
+      var picked = checkedRadio(el);
+      if (!picked || !picked.el) return false;
+      var pr = norm(planned);
+      var lab = norm(picked.label);
+      var parts = String(picked.label || '').split(/\s*[\/|]\s*/).map(norm);
+      return !!pr && (norm(picked.value) === pr || lab === pr || parts.indexOf(pr) !== -1);
+    }
     if (t === 'checkbox' || t === 'checkbox-agreement' || t === 'checkbox-group') {
       var checked = !!(el && el.checked);
       if (truthyChoice(planned)) return checked;
@@ -135,6 +160,10 @@
       var live = deps.resolve(field.selector, doc) || el;
       var plain = readValue(live);
       if (live && live.type === 'checkbox') plain = live.checked ? (live.value || 'on') : 'false';
+      if (live && live.type === 'radio') {
+        var picked0 = checkedRadio(live);
+        plain = picked0 && picked0.el ? (picked0.label || picked0.value) : '';
+      }
       if (live && String(live.tagName || '').toLowerCase() === 'select' && live.options && live.selectedIndex >= 0) {
         var opt = live.options[live.selectedIndex];
         plain = (opt && (opt.text || opt.value)) || plain;

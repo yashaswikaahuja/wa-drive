@@ -79,14 +79,33 @@ export function fieldAtomHint(field: {
   if (typ === 'tel' && !/otp/i.test(blob)) return 'mobile';
   if (/e-?mail/i.test(lab)) return 'email';
   if (/\bgender\b|\bsex\b/i.test(lab) && !/transgender agency/i.test(lab)) return 'gender';
-  if (/date of birth|birth date|\bdob\b|date birth/i.test(lab) && !/year of passing|education board/i.test(lab)) return 'dob';
+  if (/date of birth|birth date|\bdob\b|date birth/i.test(lab) && !/year of passing|education board/i.test(lab) && !notDobBox(field)) return 'dob';
   if (/father/i.test(lab) && /name/i.test(lab)) return 'father_name';
   if (/mother/i.test(lab) && /name/i.test(lab)) return 'mother_name';
   if (/aadhaar|aadhar/i.test(lab) && typ !== 'checkbox' && typ !== 'checkbox-agreement') return 'aadhaar';
   if (ck === 'phone' || ck === 'mobile_number') return 'mobile';
-  if (ck === 'date_of_birth') return 'dob';
-  if (ATOM_GROUPS[ck]) return ck;
+  if (ck === 'date_of_birth') return notDobBox(field) ? null : 'dob';
+  if (ATOM_GROUPS[ck]) return ck === 'dob' && notDobBox(field) ? null : ck;
   return null;
+}
+
+/**
+ * A box that mentions date of birth but cannot hold one: a document choice ("Document for proof of
+ * Date of Birth" radio or dropdown, "I don't possess documents for proof of Date of Birth" text),
+ * a checkbox, or a month-year box ("mm-yyyy", ECI Form 6's "resident since") even when its name is
+ * "dob". Live test 9 Dec 2026, F22. Mirrors the extension extractor rule.
+ */
+export function notDobBox(
+  field: { label?: string | null; placeholder?: string | null; type?: string | null } | null | undefined,
+): boolean {
+  if (!field) return false;
+  const lab = String(field.label || '');
+  const ph = String(field.placeholder || '');
+  const typ = String(field.type || '').toLowerCase();
+  if (/proof|document|certificate|possess/i.test(lab)) return true;
+  if (typ === 'radio-group' || typ === 'checkbox' || typ === 'checkbox-group' || typ === 'checkbox-agreement' || typ === 'mat-radio') return true;
+  if (/^\s*mm\s*[/\-.]\s*yyyy\s*$/i.test(ph) || /^\s*mm\s*[/\-.]\s*yyyy\s*$/i.test(lab)) return true;
+  return false;
 }
 
 /** True when the planned profileKey can belong to this live field. */
@@ -104,6 +123,7 @@ export function profileKeyAgreesWithField(
 ): boolean {
   const pk = String(profileKey || '').toLowerCase().trim();
   if (!pk) return false;
+  if (ATOM_GROUPS.dob.includes(pk) && notDobBox(field)) return false;
   const hint = fieldAtomHint(field);
   if (!hint) return true;
   if (hint === 'otp') return false;

@@ -501,6 +501,13 @@ assert('Year of Passing', guessCanonicalKey('10. Year of Passing', '', 'ng-dd-10
 assert('Highest qualification', guessCanonicalKey('11. Highest Level of Education Qualification', '', 'ng-dd-10026', 'ng-dropdown', []), 'highest_education_qualification');
 assert('Date Of Birth → dob', guessCanonicalKey('Date Of Birth', 'effectiveDate', 'jquerryEffectiveDate', 'text', null, 'DD/MM/YYYY'), 'dob');
 assert('dateBirth id → dob', guessCanonicalKey('Re-type Date Of Birth *', 'dateBirth', 'dateBirth', 'text', null, 'DD/MM/YYYY'), 'dob');
+// ECI Form 6 (live test F22): only the real DOB box is dob.
+assert('Form 6 DOB date box → dob', guessCanonicalKey('Date of Birth', 'date', '', 'date', null, 'Date'), 'dob');
+assert('DOB day dropdown → dob', guessCanonicalKey('Date of Birth', 'dobDay', 'dobDay', 'dropdown', ['01', '02'], ''), 'dob');
+assert('proof-of-DOB radio is not dob', guessCanonicalKey('Document for proof of Date of Birth', 'ageDocument', 'ageDocument', 'radio-group', ['Document for proof of Date of Birth', 'Any other Document'], ''), null);
+assert('proof-of-DOB dropdown is not dob', guessCanonicalKey('Document for proof of Date of Birth', 'ageproof', '', 'dropdown', ['Birth Certificate', 'Aadhaar Card'], ''), null);
+assert('declaration mm-yyyy named dob is not dob', guessCanonicalKey('mm-yyyy', 'dob', '', 'text', null, 'mm-yyyy'), null);
+assert("no-documents declaration text is not dob", guessCanonicalKey("(iv) I don't possess any of the mentioned documents for proof of Date of Birth/Age.", 'declrBirthDocName', '', 'text', null, ''), null);
 assert('Mobile Number → mobile', guessCanonicalKey('Mobile Number', '', 'registrationFormControlInput2', 'tel', null), 'mobile');
 assert('type=tel with selector label → mobile', guessCanonicalKey('#registrationFormControlInput2', '', 'registrationFormControlInput2', 'tel', null), 'mobile');
 assert('mobileotp is not mobile', guessCanonicalKey('mobileotp', 'mobileotp', 'mobileotp', 'text', null), null);

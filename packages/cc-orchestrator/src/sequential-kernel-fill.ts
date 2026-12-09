@@ -445,6 +445,21 @@
         if (/dateBirth|effectiveDate|jquerryEffectiveDate/i.test(blob)) return true;
         return false;
       }
+      // Mirrors the extractor/server rule (live test F22): a box that mentions date of birth but
+      // cannot hold one never takes the DOB.
+      var notDobBoxK = function (f: any) {
+        if (!f) return false;
+        var l0 = String(f.label || '');
+        var p0 = String(f.placeholder || '');
+        var t0 = String(f.type || '').toLowerCase();
+        if (/proof|document|certificate|possess/i.test(l0)) return true;
+        if (t0 === 'radio-group' || t0 === 'checkbox' || t0 === 'checkbox-group' || t0 === 'checkbox-agreement' || t0 === 'mat-radio') return true;
+        return /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(p0) || /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(l0);
+      };
+      var isDobKey = function (pk: any) {
+        pk = String(pk || '').toLowerCase();
+        return pk === 'dob' || pk === 'date_of_birth' || pk.indexOf('dob__') === 0;
+      };
       if (!replanOnly) {
         for (var si = 0; si < (fields || []).length; si++) {
           var sf = fields[si];
@@ -467,6 +482,7 @@
           if (f.humanGate === 'otp' || f.humanGate === 'captcha') return false;
           if (/otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return false;
           if (pk === 'dob' || pk === 'date_of_birth' || pk.indexOf('dob__') === 0) {
+            if (notDobBoxK(f)) return false;
             if (/(mobile|phone|sampark)/i.test(lab) && !/otp/i.test(lab)) return false;
             if (typ === 'tel') return false;
             if (/e-?mail/i.test(lab) || /\bgender\b|\bsex\b/i.test(lab)) return false;
@@ -487,8 +503,11 @@
       var unmapped = replanOnly ? [] : fields.filter(function (f: any) { return !choiceCovered(f); });
       if (unmapped.length > 0 && typeof fuzzyMatch === 'function') {
         var fz = fuzzyMatch(unmapped, prof);
+        var bySelF: any = {};
+        for (var ui = 0; ui < unmapped.length; ui++) if (unmapped[ui] && unmapped[ui].selector) bySelF[unmapped[ui].selector] = unmapped[ui];
         for (var sel in (fz || {})) {
           if (mapping[sel]) continue;
+          if (fz[sel] && isDobKey(fz[sel].profileKey) && notDobBoxK(bySelF[sel])) continue;
           mapping[sel] = fz[sel];
           fbs[sel] = { label: (fz[sel] && fz[sel].label) || '', source: 'label-primary', profileKey: (fz[sel] && fz[sel].profileKey) || null };
         }
@@ -505,11 +524,23 @@
           if (!fbs[bf.selector].fieldId) fbs[bf.selector].fieldId = bent.fieldId;
         }
       }
+      // Two different fields can share a selector (ECI Form 6: two District selects are both
+      // #districtCd; the DOB box and a declaration date are both [name="date"]). A disabled or
+      // skipped twin must not delete the plan of the fillable one. Code boxes always win: a
+      // selector shared with an OTP/CAPTCHA/upload/submit control is never typed into.
+      var fillableSel: any = {};
+      for (var fi = 0; fi < (fields || []).length; fi++) {
+        var ff = fields[fi];
+        if (!ff || !ff.selector) continue;
+        var fg = ff.humanGate;
+        if (ff.fillMode !== 'skip' && fg !== 'captcha' && fg !== 'otp' && fg !== 'upload' && fg !== 'submit') fillableSel[ff.selector] = true;
+      }
       for (var di = 0; di < (fields || []).length; di++) {
         var df = fields[di];
         if (!df || !df.selector) continue;
         var gate = df.humanGate;
-        if (df.fillMode === 'skip' || gate === 'captcha' || gate === 'otp' || gate === 'upload' || gate === 'submit') {
+        var isGate = gate === 'captcha' || gate === 'otp' || gate === 'upload' || gate === 'submit';
+        if (isGate || (df.fillMode === 'skip' && !fillableSel[df.selector])) {
           delete mapping[df.selector];
           if (df.optionSelectors) {
             for (var oi = 0; oi < df.optionSelectors.length; oi++) delete mapping[df.optionSelectors[oi]];

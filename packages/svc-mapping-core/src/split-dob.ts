@@ -8,7 +8,7 @@
  */
 
 import type { FormField, Mapping, Profile } from './types.ts';
-import { profileKeyAgreesWithField } from './field-ident.ts';
+import { notDobBox, profileKeyAgreesWithField } from './field-ident.ts';
 
 export interface DobParts {
   day: string;
@@ -50,6 +50,7 @@ function locatorPlaceholder(field: FormField | null | undefined): string {
 
 export function isFullDateWidget(field: FormField | null | undefined): boolean {
   if (!field) return false;
+  if (notDobBox(field)) return false;
   const lab = String(field.label || '').trim();
   const ck = String(field.canonicalKey || '');
   if ((ck === 'dob' || ck === 'date_of_birth') && !/^dd$|^day$|^mm$|^month$|^yyyy$|^yyy$|^year$/i.test(lab)) {
@@ -68,6 +69,7 @@ export function isFullDateWidget(field: FormField | null | undefined): boolean {
 /** Gender / board / year-of-passing / generated ng-dd ids must never take a DOB day slice. */
 export function refusesDobSplit(field: FormField | null | undefined): boolean {
   if (!field) return true;
+  if (notDobBox(field)) return true;
   const ck = String(field.canonicalKey || '');
   if (ck && ck !== 'dob' && ck !== 'date_of_birth') return true;
   const blob = stripGeneratedWidgetIds(
