@@ -299,6 +299,10 @@ For a station box, a short value such as `SURAT` is what you type. The page may 
 
 Presses one control from the latest read. Visible links are type `link` and can be pressed by the same text, including the home “Dropdown” link on The Internet. A link that unloads the page still returns `ok: true` with `moved: true` and the new URL; `Frame with ID 0 was removed` was a false miss. Hover figures are type `hover` (captions on The Internet `/hovers`). Drag handles are type `drag` (`#column-a` on `/drag_and_drop`). Drop targets are type `drop` (DemoQA `#droppable`). Duplicate ids in hidden tab panes are omitted; the listed selector is scoped to the visible pane (`#droppableExample-tabpane-simple #droppable`).
 
+A click that opens a new tab or popup window (`target="_blank"`, `window.open`) returns it in `tabs` (`tabId`, `windowId`, `title`, `url`, `active`), and `ok` is true. Use that `tabId` next; do not click again, which opens another tab. The extension waits up to 0.7 s after the press for a late `window.open`.
+
+A `fill_form` radio group (`type` `radio-group`) is checked against the radio that is now selected and its visible label, so a "No" radio whose value attribute is "1" is reported `filled`.
+
 By visible text:
 
 ```json

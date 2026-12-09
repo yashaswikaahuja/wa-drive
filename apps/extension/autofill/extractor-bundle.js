@@ -677,7 +677,9 @@ if (typeof module !== "undefined" && module.exports) {
       if (t === "checkbox" || t === "checkbox-agreement" || t === "radio-group" || t === "mat-checkbox") return null;
       return "aadhaar_number";
     }
-    if ((/date of birth|\bbirth date\b|\bdob\b|dateBirth|effectiveDate/i.test(lab + " " + blob) || /dd\s*[\/\-.]\s*mm\s*[\/\-.]\s*yyyy/i.test(String(placeholder || "") + " " + lab)) && !/year of passing|education board|qualification/i.test(lab)) return "dob";
+    var dobLike = /date of birth|\bbirth date\b|\bdob\b|dateBirth|effectiveDate/i.test(lab + " " + blob) || /dd\s*[\/\-.]\s*mm\s*[\/\-.]\s*yyyy/i.test(String(placeholder || "") + " " + lab);
+    var dobNot = /year of passing|education board|qualification/i.test(lab) || /proof|document|certificate|possess/i.test(lab) || t === "radio-group" || t === "checkbox" || t === "checkbox-group" || t === "checkbox-agreement" || t === "mat-radio" || (/^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(String(placeholder || "")) || /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(String(label || "")));
+    if (dobLike && !dobNot) return "dob";
     if (/matriculation|10th\s*class|class\s*10|sslc/i.test(lab) && /board|education/i.test(lab) || /matriculation.*education board/i.test(lab)) return "board_10th";
     if (/year of passing/i.test(lab)) return "year_of_passing";
     if (/highest.+(education|qualification)/i.test(lab)) return "highest_education_qualification";

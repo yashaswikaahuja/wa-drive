@@ -158,5 +158,32 @@ const colorRun = await api.run(
 );
 assert('exact option chosen', colorRun.records[0].result, 'chosen');
 
+console.log('\nRadio group: the checked radio is read, not the first one (e-Shram EPFO, F4)');
+{
+  const doc: any = { radios: [] as any[], querySelectorAll() { return this.radios; } };
+  const mk = (value, label) => ({
+    type: 'radio', name: 'epfo', value, checked: false, tagName: 'INPUT', form: null,
+    ownerDocument: doc, labels: [{ textContent: label }], getAttribute() { return null; },
+  });
+  const yes = mk('1', 'Yes');
+  const no = mk('2', 'No');
+  doc.radios = [yes, no];
+  const radioDeps = {
+    resolve() { return yes; },
+    async fill(field) { const hit = doc.radios.find((r) => r.labels[0].textContent === field.value); doc.radios.forEach((r) => { r.checked = r === hit; }); },
+    open() {}, choose() { return { pressed: false }; }, press() { return { pressed: false }; },
+    async sleep() {}, url() { return 'https://register.eshram.gov.in/'; }, title() { return 'eShram'; },
+  };
+  const noRun = await api.run([{ selector: '[name="epfo"]', value: 'No', type: 'radio-group' }], {}, radioDeps);
+  assert('No reported filled', noRun.records[0].result, 'filled');
+  assert('actual value is the checked label', noRun.records[0].actualValue, 'No');
+  const missRun = await api.run([{ selector: '[name="epfo"]', value: 'Maybe', type: 'radio-group' }], {}, radioDeps);
+  assert('an option that does not exist is still a failure', missRun.records[0].result, 'failed');
+  no.labels = [{ textContent: 'Not applicable' }];
+  doc.radios.forEach((r) => { r.checked = r === no; });
+  const partRun = await api.run([{ selector: '[name="epfo"]', value: 'No', type: 'radio-group' }], {}, { ...radioDeps, async fill() {} });
+  assert('"No" does not match "Not applicable"', partRun.records[0].result, 'failed');
+}
+
 if (failed) { console.error('\n' + failed + ' failed'); process.exit(1); }
 console.log('\n' + passed + ' passed');

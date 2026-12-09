@@ -827,6 +827,19 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         if (/dateBirth|effectiveDate|jquerryEffectiveDate/i.test(blob)) return true;
         return false;
       }
+      var notDobBoxK = function(f2) {
+        if (!f2) return false;
+        var l0 = String(f2.label || "");
+        var p0 = String(f2.placeholder || "");
+        var t0 = String(f2.type || "").toLowerCase();
+        if (/proof|document|certificate|possess/i.test(l0)) return true;
+        if (t0 === "radio-group" || t0 === "checkbox" || t0 === "checkbox-group" || t0 === "checkbox-agreement" || t0 === "mat-radio") return true;
+        return /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(p0) || /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(l0);
+      };
+      var isDobKey = function(pk2) {
+        pk2 = String(pk2 || "").toLowerCase();
+        return pk2 === "dob" || pk2 === "date_of_birth" || pk2.indexOf("dob__") === 0;
+      };
       if (!replanOnly) {
         let profileKeyAgrees = function(f2, pk2) {
           pk2 = String(pk2 || "").toLowerCase();
@@ -837,6 +850,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           if (f2.humanGate === "otp" || f2.humanGate === "captcha") return false;
           if (/otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return false;
           if (pk2 === "dob" || pk2 === "date_of_birth" || pk2.indexOf("dob__") === 0) {
+            if (notDobBoxK(f2)) return false;
             if (/(mobile|phone|sampark)/i.test(lab) && !/otp/i.test(lab)) return false;
             if (typ === "tel") return false;
             if (/e-?mail/i.test(lab) || /\bgender\b|\bsex\b/i.test(lab)) return false;
@@ -870,8 +884,11 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       });
       if (unmapped.length > 0 && typeof fuzzyMatch === "function") {
         var fz = fuzzyMatch(unmapped, prof);
+        var bySelF = {};
+        for (var ui = 0; ui < unmapped.length; ui++) if (unmapped[ui] && unmapped[ui].selector) bySelF[unmapped[ui].selector] = unmapped[ui];
         for (var sel in fz || {}) {
           if (mapping[sel]) continue;
+          if (fz[sel] && isDobKey(fz[sel].profileKey) && notDobBoxK(bySelF[sel])) continue;
           mapping[sel] = fz[sel];
           fbs[sel] = { label: fz[sel] && fz[sel].label || "", source: "label-primary", profileKey: fz[sel] && fz[sel].profileKey || null };
         }
@@ -888,11 +905,19 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           if (!fbs[bf.selector].fieldId) fbs[bf.selector].fieldId = bent.fieldId;
         }
       }
+      var fillableSel = {};
+      for (var fi = 0; fi < (fields || []).length; fi++) {
+        var ff = fields[fi];
+        if (!ff || !ff.selector) continue;
+        var fg = ff.humanGate;
+        if (ff.fillMode !== "skip" && fg !== "captcha" && fg !== "otp" && fg !== "upload" && fg !== "submit") fillableSel[ff.selector] = true;
+      }
       for (var di2 = 0; di2 < (fields || []).length; di2++) {
         var df = fields[di2];
         if (!df || !df.selector) continue;
         var gate = df.humanGate;
-        if (df.fillMode === "skip" || gate === "captcha" || gate === "otp" || gate === "upload" || gate === "submit") {
+        var isGate = gate === "captcha" || gate === "otp" || gate === "upload" || gate === "submit";
+        if (isGate || df.fillMode === "skip" && !fillableSel[df.selector]) {
           delete mapping[df.selector];
           if (df.optionSelectors) {
             for (var oi = 0; oi < df.optionSelectors.length; oi++) delete mapping[df.optionSelectors[oi]];

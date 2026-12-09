@@ -70,7 +70,7 @@ const tools = [
   },
   {
     name: 'click',
-    description: 'Press a button, visible link, hover figure, or drag handle in the signed-in Chrome by visible text or by a control from read_form. Links have type "link". A link that navigates still returns ok with moved true even if the old page unloads. Hover figures have type "hover" and open captions without a click.',
+    description: 'Press a button, visible link, hover figure, or drag handle in the signed-in Chrome by visible text or by a control from read_form. Links have type "link". A link that navigates still returns ok with moved true even if the old page unloads. If the click opens a new tab or popup window, tabs lists it: use that tabId next and do not click again. Hover figures have type "hover" and open captions without a click.',
     inputSchema: {
       type: 'object',
       properties: {

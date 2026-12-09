@@ -288,6 +288,25 @@
     }
     var beforeUrl = tab.url || '';
     var want = (spec && spec.text) || '';
+    // A click can open a new tab or popup window (target=_blank, window.open). Report it so the
+    // caller does not click again and pile up tabs (live test, Passport Seva and SARAL).
+    var openedTabs: any[] = [];
+    var onOpened = function (t: any) {
+      if (t && t.id != null && t.openerTabId === tab.id) openedTabs.push(t);
+    };
+    try { chrome.tabs.onCreated.addListener(onOpened); } catch (eL) { /* no tabs events */ }
+    var reportOpened = async function () {
+      // window.open from a click handler can land a little after the script returns.
+      if (!openedTabs.length) await new Promise(function (r) { setTimeout(r, 700); });
+      try { chrome.tabs.onCreated.removeListener(onOpened); } catch (eR) { /* gone */ }
+      var out: any[] = [];
+      for (var oi = 0; oi < openedTabs.length && oi < 5; oi++) {
+        var ot = openedTabs[oi];
+        try { ot = await chrome.tabs.get(ot.id); } catch (eG) { /* closed again */ }
+        out.push({ tabId: ot.id, windowId: ot.windowId, title: ot.title || '', url: pageUrl(ot.pendingUrl || ot.url || ''), active: !!ot.active });
+      }
+      return out.length ? out : null;
+    };
     try {
       try { await chrome.tabs.update(tab.id, { active: true }); } catch (e0) { /* stay */ }
       // read_form returns iframe controls with a frameId. Preserve that frame
@@ -312,10 +331,11 @@
       } catch (e1) {
         var nav = await tabIfNavigated(tab, beforeUrl);
         if (nav) {
-          replyBrowserTask(taskId, Object.assign(nav, { clicked: want, label: want }));
+          replyBrowserTask(taskId, Object.assign(nav, { clicked: want, label: want, tabs: await reportOpened() }));
           return;
         }
         if (!isFrameGone(e1)) {
+          await reportOpened();
           replyBrowserTask(taskId, { ok: false, tabId: tab.id, error: (e1 && e1.message) || 'page_task_failed' });
           return;
         }
@@ -339,6 +359,7 @@
             label: (page && page.label) || want,
             reason: '',
             moved: true,
+            tabs: await reportOpened(),
           });
           return;
         }
@@ -346,7 +367,8 @@
         afterUrl = (after && after.url) || afterUrl;
         moved = pageUrl(afterUrl) !== pageUrl(beforeUrl);
       }
-      var ok = !!(page && page.ok) || moved;
+      var opened = await reportOpened();
+      var ok = !!(page && page.ok) || moved || !!opened;
       replyBrowserTask(taskId, {
         ok: ok,
         tabId: tab.id,
@@ -358,14 +380,16 @@
         label: (page && page.label) || want,
         reason: ok ? '' : ((page && page.reason) || (page && page.error) || 'not_found'),
         moved: moved || !!(page && page.moved),
+        tabs: opened,
       });
     } catch (e3) {
       var nav2 = await tabIfNavigated(tab, beforeUrl);
+      var opened3 = await reportOpened();
       if (nav2) {
-        replyBrowserTask(taskId, Object.assign(nav2, { clicked: want, label: want }));
+        replyBrowserTask(taskId, Object.assign(nav2, { clicked: want, label: want, tabs: opened3 }));
         return;
       }
-      replyBrowserTask(taskId, { ok: false, tabId: tab.id, error: (e3 && e3.message) || 'page_task_failed' });
+      replyBrowserTask(taskId, { ok: false, tabId: tab.id, error: (e3 && e3.message) || 'page_task_failed', tabs: opened3 });
     }
   }
 
