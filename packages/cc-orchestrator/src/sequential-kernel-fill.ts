@@ -516,7 +516,71 @@
           }
         }
       }
+      // Roadmap 2.3: pause the fill when a new, empty OTP/CAPTCHA box appears mid-fill. Boxes on
+      // screen before the fill started (a CAPTCHA at the end of the form) do not pause it.
+      try {
+        var w0: any = window;
+        w0.__ccFillPausedAt = null;
+        w0.__ccFillPausedGates = null;
+        var pTextBox = function (el: any) {
+          if (!el) return false;
+          if (el.tagName === 'TEXTAREA') return true;
+          if (el.tagName !== 'INPUT') return false;
+          var t = String(el.type || 'text').toLowerCase();
+          return t === 'text' || t === 'tel' || t === 'number' || t === 'password' || t === 'search';
+        };
+        var pVisible = function (el: any) {
+          if (!el || !el.isConnected || !el.getClientRects().length) return false;
+          var cs = getComputedStyle(el);
+          return cs.visibility !== 'hidden' && cs.display !== 'none' && !el.disabled;
+        };
+        var pKey = function (el: any) { return el.id ? '#' + el.id : (el.name ? '@' + el.name : ''); };
+        var gateKeys: any = {};
+        (fields || []).forEach(function (gf: any) {
+          if (!gf || (gf.humanGate !== 'otp' && gf.humanGate !== 'captcha')) return;
+          try { var ge = document.querySelector(gf.selector); if (ge) gateKeys[pKey(ge) || gf.selector] = gf.humanGate; } catch (e) { /* bad selector */ }
+        });
+        var gateKind = function (el: any) {
+          var k0 = pKey(el);
+          if (k0 && gateKeys[k0]) return gateKeys[k0];
+          var lab = '';
+          try { lab = el.labels && el.labels[0] ? String(el.labels[0].textContent || '') : ''; } catch (e) { lab = ''; }
+          var blob = [el.id, el.name, el.placeholder, el.getAttribute && el.getAttribute('aria-label'), lab].filter(Boolean).join(' ');
+          if (/captcha/i.test(blob)) return 'captcha';
+          if (/\botp\b|one[\s-]?time/i.test(blob) || /otp/i.test(String(el.id || '') + ' ' + String(el.name || ''))) return 'otp';
+          return '';
+        };
+        var startSeen = new WeakSet();
+        var startKeys: any = {};
+        Array.prototype.slice.call(document.querySelectorAll('input, textarea')).forEach(function (el: any) {
+          if (pVisible(el)) { startSeen.add(el); var sk = pKey(el); if (sk) startKeys[sk] = true; }
+        });
+        w0.__ccFillPauseCheck = function () {
+          var found: any[] = [];
+          Array.prototype.slice.call(document.querySelectorAll('input, textarea')).forEach(function (el: any) {
+            if (!pTextBox(el) || !pVisible(el) || String(el.value || '').trim()) return;
+            var kk = pKey(el);
+            if (startSeen.has(el) || (kk && startKeys[kk])) return;
+            var g = gateKind(el);
+            if (!g) return;
+            var sel = el.id ? '#' + CSS.escape(el.id) : (el.name ? el.tagName.toLowerCase() + '[name="' + CSS.escape(el.name) + '"]' : '');
+            if (!sel) return;
+            var lab2 = '';
+            try { lab2 = el.labels && el.labels[0] ? String(el.labels[0].textContent || '').trim() : ''; } catch (e) { lab2 = ''; }
+            found.push({ selector: sel, label: (lab2 || el.placeholder || '').slice(0, 80), gate: g });
+          });
+          if (found.length) w0.__ccFillPausedGates = found.slice(0, 5);
+          return found.length > 0;
+        };
+      } catch (pauseSetupErr) { /* fill runs without a pause check */ }
       var filledCount = await fillFormFieldsSequential(mapping, fbs, adapters || {}, fields);
+      var pausedAt = null, pausedGates = null;
+      try {
+        var w1: any = window;
+        pausedAt = w1.__ccFillPausedAt || null;
+        pausedGates = w1.__ccFillPausedGates || null;
+        w1.__ccFillPauseCheck = null;
+      } catch (e) { /* none */ }
       var records = [];
       try { var raw = document.body.getAttribute('data-cc-records'); if (raw) records = JSON.parse(raw); } catch (e) {}
       if (!records.length && Array.isArray(window.__ccFillRecords)) records = window.__ccFillRecords;
@@ -524,7 +588,7 @@
       var skipped = records.filter(function (rec: any) { return rec.result === 'skipped' || rec.result === 'waiting_human'; }).length;
       var filled  = records.filter(function (rec: any) { return rec.result === 'filled'; }).length || filledCount || 0;
       records = records.map(function (rec: any) { return Object.assign({}, rec, { hostname: rec.hostname || location.hostname, plannedValue: rec.plannedValue != null ? rec.plannedValue : rec.value, actualValue: rec.actualValue != null ? rec.actualValue : rec.actual, transport: fillTransport }); });
-      return { ok: true, filled: filled, failed: failed, skipped: skipped, fields: Object.keys(mapping).length, records: records, hostname: location.hostname, url: location.href, _mapping: mapping, _fbs: fbs, _fields: fields };
+      return { ok: true, filled: filled, failed: failed, skipped: skipped, fields: Object.keys(mapping).length, records: records, hostname: location.hostname, url: location.href, _mapping: mapping, _fbs: fbs, _fields: fields, paused: !!pausedAt, pausedGates: pausedGates };
     }
 
     // ── Stage 3: Execute in page ───────────────────────────────────────────────
@@ -546,7 +610,8 @@
     // drift stays skipped. Skip this when WSS already failed: another fill_request
     // would wait out the same 30s timeout.
     var reviewKeysFromReplan: any[] = [];
-    if (transport === 'wss') {
+    // Paused at an OTP/CAPTCHA: no re-plan now, the continuation fills the rest after the code.
+    if (transport === 'wss' && !r.paused) {
       var firstRecords = r.records || [];
       var driftSelectors: any = {};
       for (var di = 0; di < firstRecords.length; di++) {
@@ -682,6 +747,10 @@
     try {
       var gateFields = allPageFields.filter(function (gf: any) { return gf && gf.selector && (gf.humanGate === 'otp' || gf.humanGate === 'captcha'); })
         .map(function (gf: any) { return { selector: gf.selector, label: gf.visualLabel || gf.label || '', gate: gf.humanGate }; });
+      // Boxes that appeared mid-fill (the fill paused there) may not be in the first extraction.
+      var gateSel: any = {};
+      gateFields.forEach(function (g0: any) { gateSel[g0.selector] = true; });
+      (r.pausedGates || []).forEach(function (pg: any) { if (pg && pg.selector && !gateSel[pg.selector]) { gateSel[pg.selector] = true; gateFields.push(pg); } });
       var depth = continueFrom ? (Number(continueFrom.depth) || 0) : 0;
       var canArm = !!(profile && profile.id) && depth < 3 && !!(chrome.storage && chrome.storage.session);
       if (gateFields.length) {
@@ -693,8 +762,13 @@
         }
         var pauseKey = 'ccHumanPause:' + tabId;
         var seenCandidates: any = {};
-        allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
-        (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+        if (r.paused) {
+          // Paused mid-fill: only what was filled is done; the continuation fills the rest.
+          (r.records || []).forEach(function (rec: any) { if (rec && rec.selector && rec.result === 'filled') seenCandidates[rec.selector] = true; });
+        } else {
+          allPageFields.forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+          (r._fields || []).forEach(function (sf: any) { if (sf && sf.selector) seenCandidates[sf.selector] = true; });
+        }
         // One page function, called twice: first to read the waiting boxes and the usable controls,
         // then (after the state is stored) with the token to arm the watcher.
         var gateFn = function (gates: any[], token: string, candidates: string[]) {
@@ -737,8 +811,14 @@
             var beforeKeys: any = {};
             controls().forEach(function (el: any) { before.add(el); var k = keyOf(el); if (k) beforeKeys[k] = true; });
             var done = false, quiet: any = null, limit: any = null, mo: any = null;
-            // Every pending code box must be filled (or gone): a second challenge may gate the rest.
-            var gateDone = function () { return gateEls.every(function (el: any) { return !el.isConnected || String(el.value || '').trim().length > 0; }); };
+            // A box counts once the operator typed into it (a removed box with no code typed does not).
+            var hadValue = gateEls.map(function () { return false; });
+            var noteValues = function () { gateEls.forEach(function (el: any, gi: number) { if (el.isConnected && String(el.value || '').trim()) hadValue[gi] = true; }); };
+            // Every pending code box must be filled: a second challenge may gate the rest.
+            var gateDone = function () { noteValues(); return hadValue.every(Boolean); };
+            // An OTP dialog that closes after Validate adds no fields: a filled box that is now hidden
+            // or gone also counts as passed.
+            var gatesClosed = function () { return gateEls.every(function (el: any) { return !visible(el); }); };
             var newControls = function () { return controls().some(function (el: any) { var k = keyOf(el); return !before.has(el) && !(k && beforeKeys[k]); }); };
             var stop = function () {
               done = true;
@@ -755,8 +835,8 @@
             function check() {
               if (done) return;
               clearTimeout(quiet);
-              if (!gateDone() || !newControls()) return;
-              quiet = setTimeout(function () { if (!done && gateDone() && newControls()) fire(); }, 1500);
+              if (!gateDone() || !(newControls() || gatesClosed())) return;
+              quiet = setTimeout(function () { if (!done && gateDone() && (newControls() || gatesClosed())) fire(); }, 1500);
             }
             mo = new MutationObserver(check);
             mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden', 'disabled'] });
@@ -958,6 +1038,8 @@
       // Roadmap 2.3: OTP/CAPTCHA boxes the operator must fill; the fill continues after them.
       waitingHuman: waitingHuman,
       waitingHumanArmed: waitingHumanArmed,
+      // The fill stopped before the remaining fields because a code box appeared mid-fill.
+      pausedMidFill: !!r.paused,
       path: 'sequential-kernel',
       transport: transport,
     };

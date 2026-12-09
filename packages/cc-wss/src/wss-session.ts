@@ -623,6 +623,8 @@
       failed: (out && out.failed) || 0,
       skipped: (out && out.skipped) || 0,
       error: (out && out.error) || '',
+      // Roadmap 2.3: stopped at an OTP/CAPTCHA; the rest is filled after the operator enters it.
+      reason: out && out.pausedMidFill ? 'paused_for_code' : ((out && out.waitingHuman && out.waitingHuman.length) ? 'code_waiting' : ''),
       operatorMessage: (out && out.operatorMessage) || '',
       records: records.slice(0, 40).map(function (r) {
         return {
