@@ -180,7 +180,7 @@
     const tag = el.tagName.toLowerCase();
     const cls = el.className && typeof el.className === "string" ? el.className.toLowerCase() : "";
     let kind = "unknown";
-    if (tag === "select" || tag === "ng-select" || tag === "mat-select" || cls.includes("ng-select") || cls.includes("mat-select")) {
+    if (tag === "select" || tag === "ng-select" || tag === "mat-select" || cls.includes("ng-select") || cls.includes("mat-select") || cls.includes("v-select") || cls.includes("v-autocomplete") || cls.includes("v-combobox")) {
       kind = "dropdown";
     } else if (tag === "textarea") {
       kind = "text";
@@ -250,7 +250,7 @@
         if (args.kind === "button") sel = 'button, input[type="submit"], input[type="button"], [role="button"]';
         else if (args.kind === "link") sel = "a[href]";
         else if (args.kind === "input") sel = 'input:not([type="hidden"]), textarea';
-        else if (args.kind === "select") sel = "select, mat-select, .ng-select";
+        else if (args.kind === "select") sel = "select, mat-select, .ng-select, .v-select, .v-autocomplete, .v-combobox";
         else if (args.kind === "textarea") sel = "textarea";
         else if (args.kind === "checkbox") sel = 'input[type="checkbox"], mat-checkbox';
         else if (args.kind === "radio") sel = 'input[type="radio"], mat-radio-button';
@@ -306,7 +306,7 @@
       if (kinds.includes("button")) sels.push("button", 'input[type="submit"]', 'input[type="button"]', '[role="button"]');
       if (kinds.includes("link")) sels.push("a[href]");
       if (kinds.includes("select")) {
-        sels.push("select", "mat-select", "ng-select", ".ng-select", ".mat-select-trigger", "div.value-area", ".ng-select-container");
+        sels.push("select", "mat-select", "ng-select", ".ng-select", ".mat-select-trigger", "div.value-area", ".ng-select-container", ".v-select", ".v-autocomplete", ".v-combobox");
       }
       if (kinds.includes("checkbox")) sels.push('input[type="checkbox"]', "mat-checkbox");
       if (kinds.includes("radio")) sels.push('input[type="radio"]', "mat-radio-button");
@@ -487,7 +487,8 @@
       const cls = (el.className || "").toLowerCase();
       const isNg = tag === "ng-select" || cls.includes("ng-select") || el.closest(".ng-select");
       const isMat = tag === "mat-select" || cls.includes("mat-select") || el.closest("mat-select");
-      const isCustom = isNg || isMat;
+      const isVuetify = cls.includes("v-select") || cls.includes("v-autocomplete") || cls.includes("v-combobox") || !!el.closest(".v-select, .v-autocomplete, .v-combobox");
+      const isCustom = isNg || isMat || isVuetify;
       if (tag === "select" && !isCustom) {
         const r = fillNativeSelect(el, args.value);
         if (!r.ok) return r;
@@ -507,7 +508,7 @@
       }
       await new Promise((r) => setTimeout(r, 300));
       const v = String(args.value).toLowerCase();
-      const opts = Array.from(document.querySelectorAll('.ng-option, .mat-option, [role="option"]')).filter((o) => (o.textContent || "").trim().toLowerCase().includes(v));
+      const opts = Array.from(document.querySelectorAll('.ng-option, .mat-option, .v-list-item, [role="option"]')).filter((o) => (o.textContent || "").trim().toLowerCase().includes(v));
       if (opts[0]) {
         opts[0].click();
         return { strategy: "click-option", selectedText: opts[0].textContent.trim() };

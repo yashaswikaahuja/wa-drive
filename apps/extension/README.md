@@ -6,6 +6,8 @@ Workspace package: `cybercontrol-extension` (lives at `apps/extension`). It depe
 
 Rebuild bundles: `pnpm --filter cybercontrol-extension build` (or root `pnpm build:bundles`). Scripts under `scripts/` resolve `@cc/*` via `node_modules` and write path-stable `*-bundle.js` inject files here.
 
+The committed bundles must match their sources: a change to `packages/cc-*` ships only once its bundle is rebuilt and committed in the same pull request. CI check CHECK-013 (`node --experimental-strip-types tooling/check-extension-bundles.ts`) rebuilds all nine bundles and fails when one differs.
+
 ## Layout
 
 | Path | Role |
