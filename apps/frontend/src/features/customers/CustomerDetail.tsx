@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Plus, PencilSimple, FileText,
-  Sparkle, CheckCircle, X, FilePdf, UserPlus, UploadSimple, ShareNetwork, Export, CopySimple, Check
+  Sparkle, CheckCircle, X, FilePdf, UserPlus, UploadSimple, ShareNetwork, Export, CopySimple, Check, Trash
 } from '@phosphor-icons/react';
 import api from '../../shared/api';
 import { PROFILE_SCHEMA, getCompleteness, flattenProfileData, SECTION_FOR_DOCTYPE } from '../../shared/profileSchema';
@@ -135,6 +135,15 @@ export default function CustomerDetail() {
     if (!selectedPerson) return;
     try {
       await api.patch(`/customers/persons/${selectedPerson}`, { fields: { [key]: { value, source: 'manual', confidence: 1 } } });
+      await loadPerson(selectedPerson); loadReadiness();
+    } catch (e: any) { setError(e.message); }
+    setEditingField(null);
+  };
+  const deleteField = async (key: string) => {
+    if (!selectedPerson) return;
+    if (!confirm('Clear this field value?')) return;
+    try {
+      await api.patch(`/customers/persons/${selectedPerson}`, { fields: { [key]: { value: '', source: 'manual', confidence: 1 } } });
       await loadPerson(selectedPerson); loadReadiness();
     } catch (e: any) { setError(e.message); }
     setEditingField(null);
@@ -325,10 +334,16 @@ export default function CustomerDetail() {
                                 {f.label}{f.required && !val ? ' *' : ''}
                               </span>
                               {isEditing ? (
-                                <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
-                                  onBlur={() => { if (editValue !== (val || '')) saveField(f.key, editValue); else setEditingField(null); }}
-                                  onKeyDown={e => { if (e.key === 'Enter') saveField(f.key, editValue); if (e.key === 'Escape') setEditingField(null); }}
-                                  className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                                <div className="flex items-center gap-1">
+                                  <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
+                                    onBlur={() => { if (editValue !== (val || '')) saveField(f.key, editValue); else setEditingField(null); }}
+                                    onKeyDown={e => { if (e.key === 'Enter') saveField(f.key, editValue); if (e.key === 'Escape') setEditingField(null); }}
+                                    className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                                  <button onMouseDown={e => { e.preventDefault(); deleteField(f.key); }} title="Clear value"
+                                    className="shrink-0 p-1 rounded text-gray-600 hover:text-[#ff453a] hover:bg-[#ff453a]/10 transition-colors">
+                                    <Trash size={13} />
+                                  </button>
+                                </div>
                               ) : (
                                 <button onClick={() => { setEditingField(f.key); setEditValue(val || ''); }}
                                   className="flex items-center gap-1.5 group text-left">
@@ -347,10 +362,16 @@ export default function CustomerDetail() {
                             <div key={k} className="flex flex-col gap-0.5">
                               <span className="text-[10px] uppercase tracking-wide text-gray-500 capitalize">{k.replace(/_(10th|12th|grad)$/, '').replace(/_/g, ' ')}</span>
                               {isEditing ? (
-                                <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
-                                  onBlur={() => { if (editValue !== (val || '')) saveField(k, editValue); else setEditingField(null); }}
-                                  onKeyDown={e => { if (e.key === 'Enter') saveField(k, editValue); if (e.key === 'Escape') setEditingField(null); }}
-                                  className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                                <div className="flex items-center gap-1">
+                                  <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
+                                    onBlur={() => { if (editValue !== (val || '')) saveField(k, editValue); else setEditingField(null); }}
+                                    onKeyDown={e => { if (e.key === 'Enter') saveField(k, editValue); if (e.key === 'Escape') setEditingField(null); }}
+                                    className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                                  <button onMouseDown={e => { e.preventDefault(); deleteField(k); }} title="Clear value"
+                                    className="shrink-0 p-1 rounded text-gray-600 hover:text-[#ff453a] hover:bg-[#ff453a]/10 transition-colors">
+                                    <Trash size={13} />
+                                  </button>
+                                </div>
                               ) : (
                                 <button onClick={() => { setEditingField(k); setEditValue(val || ''); }} className="flex items-center gap-1.5 group text-left">
                                   <span className="text-sm text-gray-100 truncate" title={val || ''}>{val}</span>
@@ -407,10 +428,16 @@ export default function CustomerDetail() {
                           <div key={k} className="flex flex-col gap-0.5">
                             <span className="text-[10px] uppercase tracking-wide text-gray-500">{k.replace(/_/g, ' ')}</span>
                             {isEditing ? (
-                              <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
-                                onBlur={() => { if (editValue !== (val || '')) saveField(k, editValue); else setEditingField(null); }}
-                                onKeyDown={e => { if (e.key === 'Enter') saveField(k, editValue); if (e.key === 'Escape') setEditingField(null); }}
-                                className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                              <div className="flex items-center gap-1">
+                                <input autoFocus value={editValue} onChange={e => setEditValue(e.target.value)}
+                                  onBlur={() => { if (editValue !== (val || '')) saveField(k, editValue); else setEditingField(null); }}
+                                  onKeyDown={e => { if (e.key === 'Enter') saveField(k, editValue); if (e.key === 'Escape') setEditingField(null); }}
+                                  className="text-sm bg-[#0a84ff]/10 border border-[#0a84ff]/30 rounded-md px-2 py-1 text-white outline-none w-full" />
+                                <button onMouseDown={e => { e.preventDefault(); deleteField(k); }} title="Clear value"
+                                  className="shrink-0 p-1 rounded text-gray-600 hover:text-[#ff453a] hover:bg-[#ff453a]/10 transition-colors">
+                                  <Trash size={13} />
+                                </button>
+                              </div>
                             ) : (
                               <button onClick={() => { setEditingField(k); setEditValue(val || ''); }} className="flex items-center gap-1.5 group text-left">
                                 <span className="text-sm text-gray-100 truncate">{val}</span>
