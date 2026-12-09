@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, Plus, PencilSimple, FileText,
   Sparkle, CheckCircle, X, FilePdf, UserPlus, UploadSimple, ShareNetwork, Export, CopySimple, Check,
-  ChatCircle, FolderOpen,
+  ChatCircle, FolderOpen, Trash,
 } from '@phosphor-icons/react';
 import api from '../../shared/api';
 import { toast } from '../../shared/toast';
@@ -190,6 +190,15 @@ export default function CustomerDetail() {
     if (!selectedPerson) return;
     try {
       await api.patch(`/customers/persons/${selectedPerson}`, { fields: { [key]: { value, source: 'manual', confidence: 1 } } });
+      await loadPerson(selectedPerson); loadReadiness();
+    } catch (e: any) { setError(e.message); }
+    setEditingField(null);
+  };
+  const deleteField = async (key: string) => {
+    if (!selectedPerson) return;
+    if (!confirm('Clear this field value?')) return;
+    try {
+      await api.patch(`/customers/persons/${selectedPerson}`, { fields: { [key]: { value: '', source: 'manual', confidence: 1 } } });
       await loadPerson(selectedPerson); loadReadiness();
     } catch (e: any) { setError(e.message); }
     setEditingField(null);
@@ -591,19 +600,29 @@ export default function CustomerDetail() {
                                 onCancel={() => setEditingField(null)}
                               />
                             ) : isEditing ? (
-                              <input
-                                autoFocus
-                                value={editValue}
-                                onChange={(e) => setEditValue(e.target.value)}
-                                onBlur={() => { if (editValue !== (val || '')) saveField(f.key, editValue); else setEditingField(null); }}
-                                onKeyDown={(e) => { if (e.key === 'Enter') saveField(f.key, editValue); if (e.key === 'Escape') setEditingField(null); }}
-                                className="text-[15px] rounded-lg px-2.5 py-1.5 outline-none w-full"
-                                style={{
-                                  background: 'hsl(var(--marigold) / 0.1)',
-                                  border: '1px solid hsl(var(--marigold) / 0.4)',
-                                  color: 'hsl(var(--ink))',
-                                }}
-                              />
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  autoFocus
+                                  value={editValue}
+                                  onChange={(e) => setEditValue(e.target.value)}
+                                  onBlur={() => { if (editValue !== (val || '')) saveField(f.key, editValue); else setEditingField(null); }}
+                                  onKeyDown={(e) => { if (e.key === 'Enter') saveField(f.key, editValue); if (e.key === 'Escape') setEditingField(null); }}
+                                  className="text-[15px] rounded-lg px-2.5 py-1.5 outline-none flex-1"
+                                  style={{
+                                    background: 'hsl(var(--marigold) / 0.1)',
+                                    border: '1px solid hsl(var(--marigold) / 0.4)',
+                                    color: 'hsl(var(--ink))',
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => { e.preventDefault(); deleteField(f.key); }}
+                                  title="Clear value"
+                                  className="shrink-0 p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                                >
+                                  <Trash size={14} />
+                                </button>
+                              </div>
                             ) : (
                               <button
                                 type="button"
