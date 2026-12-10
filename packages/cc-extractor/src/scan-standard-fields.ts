@@ -28,6 +28,8 @@
     'input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="date"],' +
     // type=search included for OTA From/To widgets (#311)
     'input[type="search"],input[type="file"],input[type="radio"],input[type="checkbox"],input[type="range"],input[type="submit"],input:not([type]),textarea,select,' +
+    // masked ID-number boxes only (isMaskedIdBox); real passwords are dropped in the scan loop
+    'input[type="password"],' +
     // iframe bodies (TinyMCE on The Internet) — not added to FORM_FIELD_QUERY so form-field-N stays stable
     '[contenteditable="true"],[contenteditable=""]'
   );
@@ -82,6 +84,17 @@
       if (hits && hits.length === 1 && hits[0] === el) return sel;
     } catch (e) {}
     return null;
+  }
+
+  // type=password used only to mask an identity number: id/name/label says Aadhaar or VID, it has
+  // an id or name of its own, and nothing about it says password, PIN or login.
+  function isMaskedIdBox(el: any, label: any) {
+    if (!el || String(el.type || '').toLowerCase() !== 'password') return false;
+    if (!el.id && !el.name) return false;
+    var aria = el.getAttribute ? (el.getAttribute('aria-label') || '') : '';
+    var blob = [el.id, el.name, aria, el.placeholder, label].filter(Boolean).join(' ').toLowerCase();
+    if (/pass\s*word|passwd|pwd|\bpin\b|mpin|login|secret|security/.test(blob)) return false;
+    return /aadhaa?r|aadhar|\buid\b|\bvid\b|virtual\s*id/.test(blob);
   }
 
   function uniqueRangeSelector(el: any, doc: any) {
@@ -868,8 +881,11 @@
 
     inputs.forEach(function (el: any) {
       var t = el.type;
+      // A masked Aadhaar / VID box (e-Shram e-KYC: three type=password boxes with an eye toggle,
+      // live test F19) is a number box, not a password. Real passwords stay out.
+      var maskedId = t === 'password' && isMaskedIdBox(el, getLabel(el));
       if (t === 'hidden' || t === 'button' ||
-          t === 'password' || t === 'image' || t === 'reset') return;
+          (t === 'password' && !maskedId) || t === 'image' || t === 'reset') return;
       if (blocked(el)) return;
       if (isContentEditable(el)) {
         if (el.parentElement && isContentEditable(el.parentElement)) return;
@@ -1034,11 +1050,11 @@
       }
 
       // ── Text / email / tel / number / date / file / search / slider ──
-      var type = pageSearch ? 'search' : (t === 'range' ? 'slider' : (el.type || 'text'));
+      var type = pageSearch ? 'search' : (t === 'range' ? 'slider' : (maskedId ? 'text' : (el.type || 'text')));
       if (label) labelList.push(label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 15));
-      formFields.push(decorateField({ selector: selector, id: el.id, name: el.name, value: el.value,
+      formFields.push(decorateField({ selector: selector, id: el.id, name: el.name, value: maskedId ? '' : el.value,
         placeholder: el.placeholder || '', label: label, type: type, index: idx,
-        options: null, _el: el }, el, doc));
+        options: null, _el: el, masked: maskedId || undefined }, el, doc));
       idx++;
     });
 
