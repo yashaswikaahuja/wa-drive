@@ -109,6 +109,9 @@
           fillMode: f.fillMode || null,
           rules: f.rules || null,
           needsReview: !!f.needsReview,
+          disabled: !!f.disabled,
+          heading: f.heading || '',
+          domIndex: f.domIndex == null ? null : f.domIndex,
         };
       }),
     };

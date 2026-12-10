@@ -419,9 +419,34 @@ if (typeof module !== "undefined" && module.exports) {
     }
     return -1;
   }
+  function countAttr(doc, attr, value) {
+    if (!doc || typeof doc.querySelectorAll !== "function" || value == null || value === "") return 0;
+    try {
+      var hits = doc.querySelectorAll("[" + attr + '="' + String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]');
+      var n = 0;
+      for (var i = 0; i < hits.length; i++) {
+        var h = hits[i];
+        if (String(h.tagName || "").toUpperCase() === "INPUT" && String(h.type || "").toLowerCase() === "hidden") continue;
+        n++;
+      }
+      return n;
+    } catch (e) {
+      return 0;
+    }
+  }
   function makeSelector(el, doc) {
-    if (el.id) return el.id.match(/^\d/) ? '[id="' + el.id + '"]' : "#" + el.id;
-    if (el.name) return '[name="' + el.name + '"]';
+    var domIdx = -1;
+    if (el.id) {
+      var idSel = el.id.match(/^\d/) ? '[id="' + el.id + '"]' : "#" + el.id;
+      if (countAttr(doc, "id", el.id) <= 1) return idSel;
+      domIdx = domFieldIndex(doc, el);
+      return domIdx >= 0 ? "form-field-" + domIdx : idSel;
+    }
+    if (el.name) {
+      if (countAttr(doc, "name", el.name) <= 1) return '[name="' + el.name + '"]';
+      domIdx = domFieldIndex(doc, el);
+      return domIdx >= 0 ? "form-field-" + domIdx : '[name="' + el.name + '"]';
+    }
     var fcn = el.getAttribute && (el.getAttribute("formcontrolname") || el.getAttribute("ng-reflect-name"));
     if (fcn && doc && typeof doc.querySelectorAll === "function") {
       var fcnSel = '[formcontrolname="' + String(fcn).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"]';
@@ -767,7 +792,80 @@ if (typeof module !== "undefined" && module.exports) {
     var blob = [field.label, field.placeholder, field.id, field.name].filter(Boolean).join(" ");
     return /date of birth|\bdob\b|birth date|dd\s*[\/\-.]\s*mm/i.test(blob);
   }
+  var HEADING_SEL = 'h1,h2,h3,h4,h5,h6,legend,[role="heading"],.card-header,.panel-heading,.card-title,.panel-title,.section-title,.section-header,.form-section-title,.accordion-header,.accordion-button,mat-card-title,.mat-card-title,mat-panel-title,.mat-expansion-panel-header';
+  var CONTROL_SEL = 'input:not([type="hidden"]),select,textarea';
+  function cleanHeading(s) {
+    var t = String(s || "").replace(/\s+/g, " ").trim();
+    return t.length >= 2 && t.length <= 140 && /[A-Za-z0-9\u0900-\u097F]/.test(t) ? t : "";
+  }
+  function hasControls(node) {
+    try {
+      return !!(node.querySelector && node.querySelector(CONTROL_SEL));
+    } catch (e) {
+      return false;
+    }
+  }
+  function headingOf(node) {
+    if (!node || node.nodeType !== 1) return "";
+    var tag = String(node.tagName || "").toUpperCase();
+    if (tag === "LABEL" || tag === "BUTTON" || tag === "A" || tag === "SCRIPT" || tag === "STYLE") return "";
+    if (hasControls(node)) return "";
+    var text = cleanHeading(node.innerText != null ? node.innerText : node.textContent);
+    if (!text) return "";
+    try {
+      if (node.matches && node.matches(HEADING_SEL)) return text;
+    } catch (e) {
+    }
+    try {
+      var inner = node.querySelector && node.querySelector(HEADING_SEL);
+      if (inner) {
+        var it = cleanHeading(inner.innerText != null ? inner.innerText : inner.textContent);
+        if (it) return it;
+      }
+    } catch (e2) {
+    }
+    var win = node.ownerDocument && node.ownerDocument.defaultView;
+    if (win && typeof win.getComputedStyle === "function" && text.length <= 100) {
+      try {
+        var cs = win.getComputedStyle(node);
+        var bg = String(cs.backgroundColor || "");
+        var painted = bg && bg !== "transparent" && !/rgba\([^)]*,\s*0\)\s*$/.test(bg);
+        var weight = parseInt(String(cs.fontWeight || "400"), 10) || 400;
+        if (painted || weight >= 600) return text;
+      } catch (e3) {
+      }
+    }
+    return "";
+  }
+  function nearestHeading(el) {
+    var node = el;
+    for (var depth = 0; node && depth < 14; depth++) {
+      var sib = node.previousElementSibling;
+      for (var hops = 0; sib && hops < 10; hops++) {
+        var h = headingOf(sib);
+        if (h) return h;
+        sib = sib.previousElementSibling;
+      }
+      node = node.parentElement;
+      if (!node || String(node.tagName || "").toUpperCase() === "BODY") break;
+    }
+    return "";
+  }
+  function isDisabledControl(el) {
+    if (!el) return false;
+    try {
+      if (el.matches && el.matches(":disabled")) return true;
+    } catch (e) {
+    }
+    if (el.disabled === true) return true;
+    var a = el.getAttribute && el.getAttribute("disabled");
+    if (a != null && a !== "false") return true;
+    return !!(el.getAttribute && el.getAttribute("aria-disabled") === "true");
+  }
   function decorateField(field, el, doc) {
+    if (field.domIndex == null) field.domIndex = field.index;
+    field.disabled = isDisabledControl(el);
+    field.heading = el ? nearestHeading(el) : "";
     if ((!field.label || isNumericLabel(field.label)) && el) {
       var nearby = nearbyText(el);
       if (nearby && !isNumericLabel(nearby)) field.label = nearby;

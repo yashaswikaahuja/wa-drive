@@ -470,7 +470,11 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             transliterate: !!f2.transliterate,
             hidden: !!f2.hidden,
             showWhen: f2.showWhen || null,
-            relationHint: f2.relationHint || null
+            relationHint: f2.relationHint || null,
+            // Page structure (roadmap 2B.1): no values, structure only.
+            disabled: !!f2.disabled,
+            heading: f2.heading || "",
+            domIndex: f2.domIndex == null ? null : f2.domIndex
           };
         });
         return { ok: true, fields, profile: prof, formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId, meta: extracted2.meta || null };

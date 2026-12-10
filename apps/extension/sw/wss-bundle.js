@@ -802,7 +802,10 @@ scrollRoot.CcScrollPage = { scrollPage };
           humanGate: f.humanGate || null,
           fillMode: f.fillMode || null,
           rules: f.rules || null,
-          needsReview: !!f.needsReview
+          needsReview: !!f.needsReview,
+          disabled: !!f.disabled,
+          heading: f.heading || "",
+          domIndex: f.domIndex == null ? null : f.domIndex
         };
       })
     };
