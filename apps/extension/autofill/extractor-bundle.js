@@ -348,7 +348,7 @@ if (typeof module !== "undefined" && module.exports) {
 /* ==== scan-standard-fields.ts ==== */
 (function(root2) {
   "use strict";
-  var INPUT_SELECTOR = 'input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="date"],input[type="search"],input[type="file"],input[type="radio"],input[type="checkbox"],input[type="range"],input[type="submit"],input:not([type]),textarea,select,[contenteditable="true"],[contenteditable=""]';
+  var INPUT_SELECTOR = 'input[type="text"],input[type="email"],input[type="tel"],input[type="number"],input[type="date"],input[type="search"],input[type="file"],input[type="radio"],input[type="checkbox"],input[type="range"],input[type="submit"],input:not([type]),textarea,select,input[type="password"],[contenteditable="true"],[contenteditable=""]';
   var SKIP_META_HARD_RE = /token|csrf|recaptcha/i;
   var HUMAN_GATE_RE = /captcha|otp/i;
   var SKIP_META_SOFT_RE = /search|query|filter/i;
@@ -387,6 +387,14 @@ if (typeof module !== "undefined" && module.exports) {
     } catch (e) {
     }
     return null;
+  }
+  function isMaskedIdBox(el, label) {
+    if (!el || String(el.type || "").toLowerCase() !== "password") return false;
+    if (!el.id && !el.name) return false;
+    var aria = el.getAttribute ? el.getAttribute("aria-label") || "" : "";
+    var blob = [el.id, el.name, aria, el.placeholder, label].filter(Boolean).join(" ").toLowerCase();
+    if (/pass\s*word|passwd|pwd|\bpin\b|mpin|login|secret|security/.test(blob)) return false;
+    return /aadhaa?r|aadhar|\buid\b|\bvid\b|virtual\s*id/.test(blob);
   }
   function uniqueRangeSelector(el, doc) {
     if (!doc || typeof doc.querySelectorAll !== "function") return null;
@@ -1097,7 +1105,8 @@ if (typeof module !== "undefined" && module.exports) {
     var inputs = doc.querySelectorAll(INPUT_SELECTOR);
     inputs.forEach(function(el) {
       var t = el.type;
-      if (t === "hidden" || t === "button" || t === "password" || t === "image" || t === "reset") return;
+      var maskedId = t === "password" && isMaskedIdBox(el, getLabel(el));
+      if (t === "hidden" || t === "button" || t === "password" && !maskedId || t === "image" || t === "reset") return;
       if (blocked(el)) return;
       if (isContentEditable(el)) {
         if (el.parentElement && isContentEditable(el.parentElement)) return;
@@ -1270,19 +1279,20 @@ if (typeof module !== "undefined" && module.exports) {
         idx++;
         return;
       }
-      var type = pageSearch ? "search" : t === "range" ? "slider" : el.type || "text";
+      var type = pageSearch ? "search" : t === "range" ? "slider" : maskedId ? "text" : el.type || "text";
       if (label) labelList.push(label.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 15));
       formFields.push(decorateField({
         selector,
         id: el.id,
         name: el.name,
-        value: el.value,
+        value: maskedId ? "" : el.value,
         placeholder: el.placeholder || "",
         label,
         type,
         index: idx,
         options: null,
-        _el: el
+        _el: el,
+        masked: maskedId || void 0
       }, el, doc));
       idx++;
     });

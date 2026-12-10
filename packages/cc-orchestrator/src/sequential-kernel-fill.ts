@@ -565,6 +565,57 @@
           }
         }
       }
+      // One number split over several boxes (e-Shram e-KYC: Aadhaar as 4 + 4 + 4, live test F19).
+      // When boxes are planned the same digits and their max lengths add up to its length, each
+      // box gets its own part in page order. A digit value longer than its box is never written:
+      // the setter ignores maxlength, so the box would hold the whole number and look filled.
+      var partNorm = function (v: any) { return String(v == null ? '' : v).replace(/[\s-]/g, ''); };
+      var partMax = function (f: any) {
+        var m = f && f.rules && Number(f.rules.maxLength);
+        return isFinite(m) && m > 0 ? m : 0;
+      };
+      var partText = function (f: any) {
+        var t = String((f && f.type) || 'text').toLowerCase();
+        return t === 'text' || t === 'tel' || t === 'number' || t === 'password' || t === '';
+      };
+      var partGroups: any = {};
+      for (var pi = 0; pi < (fields || []).length; pi++) {
+        var pf = fields[pi];
+        if (!pf || !pf.selector || !mapping[pf.selector] || !partText(pf) || !partMax(pf)) continue;
+        var pv = partNorm(mapping[pf.selector].value);
+        if (!/^\d{4,}$/.test(pv)) continue;
+        (partGroups[pv] = partGroups[pv] || []).push(pf);
+      }
+      for (var pkv in partGroups) {
+        var parts = partGroups[pkv];
+        if (parts.length < 2) continue;
+        var total = 0;
+        for (var pj = 0; pj < parts.length; pj++) total += partMax(parts[pj]);
+        if (total !== pkv.length) continue;
+        parts.sort(function (a: any, b: any) {
+          var ai = a.domIndex != null ? a.domIndex : a.index;
+          var bi = b.domIndex != null ? b.domIndex : b.index;
+          return (ai || 0) - (bi || 0);
+        });
+        var at = 0;
+        for (var pk2 = 0; pk2 < parts.length; pk2++) {
+          var len = partMax(parts[pk2]);
+          mapping[parts[pk2].selector].value = pkv.slice(at, at + len);
+          mapping[parts[pk2].selector].matchBy = 'split-parts';
+          at += len;
+        }
+      }
+      var tooLong: any[] = [];
+      for (var oi2 = 0; oi2 < (fields || []).length; oi2++) {
+        var of2 = fields[oi2];
+        if (!of2 || !of2.selector || !mapping[of2.selector] || !partText(of2)) continue;
+        var omax = partMax(of2);
+        var ov = partNorm(mapping[of2.selector].value);
+        if (!omax || !/^\d+$/.test(ov) || ov.length <= omax) continue;
+        tooLong.push({ selector: of2.selector, label: of2.label || '', type: of2.type || 'text', profileKey: mapping[of2.selector].profileKey || null, maxLength: omax });
+        delete mapping[of2.selector];
+        delete fbs[of2.selector];
+      }
       // Roadmap 2.3: pause the fill when a new, empty OTP/CAPTCHA box appears mid-fill. Boxes on
       // screen before the fill started (a CAPTCHA at the end of the form) do not pause it.
       try {
@@ -633,6 +684,9 @@
       var records = [];
       try { var raw = document.body.getAttribute('data-cc-records'); if (raw) records = JSON.parse(raw); } catch (e) {}
       if (!records.length && Array.isArray(window.__ccFillRecords)) records = window.__ccFillRecords;
+      for (var tl = 0; tl < tooLong.length; tl++) {
+        records.push({ selector: tooLong[tl].selector, label: tooLong[tl].label, type: tooLong[tl].type, profileKey: tooLong[tl].profileKey, result: 'skipped', failReason: 'too_long', maxLength: tooLong[tl].maxLength, strategy: 'length-guard' });
+      }
       var failed  = records.filter(function (rec: any) { return (rec.result === 'failed' || rec.result === 'error') || (rec.failReason && rec.result !== 'skipped' && rec.result !== 'waiting_human' && rec.result !== 'filled'); }).length;
       var skipped = records.filter(function (rec: any) { return rec.result === 'skipped' || rec.result === 'waiting_human'; }).length;
       var filled  = records.filter(function (rec: any) { return rec.result === 'filled'; }).length || filledCount || 0;

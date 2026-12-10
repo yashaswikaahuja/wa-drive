@@ -860,26 +860,26 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         if (t0 === "radio-group" || t0 === "checkbox" || t0 === "checkbox-group" || t0 === "checkbox-agreement" || t0 === "mat-radio") return true;
         return /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(p0) || /^\s*mm\s*[\/\-.]\s*yyyy\s*$/i.test(l0);
       };
-      var isDobKey = function(pk2) {
-        pk2 = String(pk2 || "").toLowerCase();
-        return pk2 === "dob" || pk2 === "date_of_birth" || pk2.indexOf("dob__") === 0;
+      var isDobKey = function(pk3) {
+        pk3 = String(pk3 || "").toLowerCase();
+        return pk3 === "dob" || pk3 === "date_of_birth" || pk3.indexOf("dob__") === 0;
       };
       if (!replanOnly) {
-        let profileKeyAgrees = function(f2, pk2) {
-          pk2 = String(pk2 || "").toLowerCase();
-          if (!pk2 || !f2) return !pk2 ? false : true;
+        let profileKeyAgrees = function(f2, pk3) {
+          pk3 = String(pk3 || "").toLowerCase();
+          if (!pk3 || !f2) return !pk3 ? false : true;
           var lab = String(f2.label || "").toLowerCase();
           var typ = String(f2.type || "").toLowerCase();
           var blob = [f2.label, f2.id, f2.name, f2.placeholder, f2.type, f2.canonicalKey].filter(Boolean).join(" ").toLowerCase();
           if (f2.humanGate === "otp" || f2.humanGate === "captcha") return false;
           if (/otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return false;
-          if (pk2 === "dob" || pk2 === "date_of_birth" || pk2.indexOf("dob__") === 0) {
+          if (pk3 === "dob" || pk3 === "date_of_birth" || pk3.indexOf("dob__") === 0) {
             if (notDobBoxK(f2)) return false;
             if (/(mobile|phone|sampark)/i.test(lab) && !/otp/i.test(lab)) return false;
             if (typ === "tel") return false;
             if (/e-?mail/i.test(lab) || /\bgender\b|\bsex\b/i.test(lab)) return false;
           }
-          if ((pk2 === "mobile" || pk2 === "phone" || pk2 === "mobile_number") && /otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return false;
+          if ((pk3 === "mobile" || pk3 === "phone" || pk3 === "mobile_number") && /otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return false;
           return true;
         };
         for (var si2 = 0; si2 < (fields || []).length; si2++) {
@@ -947,6 +947,55 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             for (var oi = 0; oi < df.optionSelectors.length; oi++) delete mapping[df.optionSelectors[oi]];
           }
         }
+      }
+      var partNorm = function(v) {
+        return String(v == null ? "" : v).replace(/[\s-]/g, "");
+      };
+      var partMax = function(f2) {
+        var m = f2 && f2.rules && Number(f2.rules.maxLength);
+        return isFinite(m) && m > 0 ? m : 0;
+      };
+      var partText = function(f2) {
+        var t = String(f2 && f2.type || "text").toLowerCase();
+        return t === "text" || t === "tel" || t === "number" || t === "password" || t === "";
+      };
+      var partGroups = {};
+      for (var pi = 0; pi < (fields || []).length; pi++) {
+        var pf = fields[pi];
+        if (!pf || !pf.selector || !mapping[pf.selector] || !partText(pf) || !partMax(pf)) continue;
+        var pv = partNorm(mapping[pf.selector].value);
+        if (!/^\d{4,}$/.test(pv)) continue;
+        (partGroups[pv] = partGroups[pv] || []).push(pf);
+      }
+      for (var pkv in partGroups) {
+        var parts = partGroups[pkv];
+        if (parts.length < 2) continue;
+        var total = 0;
+        for (var pj = 0; pj < parts.length; pj++) total += partMax(parts[pj]);
+        if (total !== pkv.length) continue;
+        parts.sort(function(a, b) {
+          var ai2 = a.domIndex != null ? a.domIndex : a.index;
+          var bi = b.domIndex != null ? b.domIndex : b.index;
+          return (ai2 || 0) - (bi || 0);
+        });
+        var at = 0;
+        for (var pk2 = 0; pk2 < parts.length; pk2++) {
+          var len = partMax(parts[pk2]);
+          mapping[parts[pk2].selector].value = pkv.slice(at, at + len);
+          mapping[parts[pk2].selector].matchBy = "split-parts";
+          at += len;
+        }
+      }
+      var tooLong = [];
+      for (var oi2 = 0; oi2 < (fields || []).length; oi2++) {
+        var of2 = fields[oi2];
+        if (!of2 || !of2.selector || !mapping[of2.selector] || !partText(of2)) continue;
+        var omax = partMax(of2);
+        var ov = partNorm(mapping[of2.selector].value);
+        if (!omax || !/^\d+$/.test(ov) || ov.length <= omax) continue;
+        tooLong.push({ selector: of2.selector, label: of2.label || "", type: of2.type || "text", profileKey: mapping[of2.selector].profileKey || null, maxLength: omax });
+        delete mapping[of2.selector];
+        delete fbs[of2.selector];
       }
       try {
         var w0 = window;
@@ -1038,6 +1087,9 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       } catch (e) {
       }
       if (!records.length && Array.isArray(window.__ccFillRecords)) records = window.__ccFillRecords;
+      for (var tl = 0; tl < tooLong.length; tl++) {
+        records.push({ selector: tooLong[tl].selector, label: tooLong[tl].label, type: tooLong[tl].type, profileKey: tooLong[tl].profileKey, result: "skipped", failReason: "too_long", maxLength: tooLong[tl].maxLength, strategy: "length-guard" });
+      }
       var failed = records.filter(function(rec) {
         return rec.result === "failed" || rec.result === "error" || rec.failReason && rec.result !== "skipped" && rec.result !== "waiting_human" && rec.result !== "filled";
       }).length;
