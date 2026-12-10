@@ -211,10 +211,48 @@
       if (!visible(el)) continue;
       var label = labelOf(el);
       if (!label || (button && label.length > 80)) continue;
-      if (/captcha|otp/i.test(label)) continue;
       out.push(el);
     }
     return out;
+  }
+
+  // OTP and CAPTCHA controls are listed so the server knows they are there, but never pressed:
+  // the operator sends the code and solves the CAPTCHA.
+  function humanOnly(label: any) {
+    return /captcha|otp|ओटीपी/i.test(String(label || ''));
+  }
+
+  // What a button does, from its words (English and Hindi). The server decides whether to press;
+  // this is a hint only. Order matters: "Save & Next" is save_next, "Verify OTP" is verify.
+  var INTENTS: Array<[string, RegExp]> = [
+    ['send_otp', /\b(send|get|generate|resend|request)\b.*\botp\b|ओटीपी\s*(भेजें|प्राप्त)/i],
+    ['captcha', /captcha/i],
+    ['verify', /\b(verify|validate)\b|सत्यापित/i],
+    ['submit', /\bsubmit\b|सबमिट|जमा\s*करें/i],
+    ['preview', /\bpreview\b|पूर्वावलोकन/i],
+    ['save_next', /\bsave\b.*\b(next|continue|proceed)\b/i],
+    ['next', /\b(next|continue|proceed)\b|आगे|अगला/i],
+    ['previous', /\b(previous|prev|back)\b|पीछे|पिछला/i],
+    ['save', /\bsave\b|सहेजें/i],
+    ['search', /\b(search|find|fetch|get details)\b|खोजें/i],
+    ['upload', /\bupload\b|अपलोड/i],
+    ['reset', /\b(reset|clear)\b/i],
+    ['cancel', /\b(cancel|close)\b|रद्द/i],
+    ['login', /\b(login|log in|sign in)\b|लॉगिन/i],
+  ];
+
+  function intentOf(label: any) {
+    var text = String(label || '');
+    for (var i = 0; i < INTENTS.length; i++) {
+      if (INTENTS[i][1].test(text)) return INTENTS[i][0];
+    }
+    return 'other';
+  }
+
+  function headingFor(el: any) {
+    var api = root.CcScanStandardFields;
+    if (!api || typeof api.nearestHeading !== 'function') return '';
+    try { return String(api.nearestHeading(el) || ''); } catch (e) { return ''; }
   }
 
   function selectorFor(el: any, index: any, doc: any) {
@@ -251,13 +289,21 @@
       var asDrag = !asLink && !asHover && isDraggable(nodes[i]);
       var asDrop = !asLink && !asHover && !asDrag && isDroppable(nodes[i]);
       var kind = asLink ? 'link' : asHover ? 'hover' : asDrag ? 'drag' : asDrop ? 'drop' : 'button';
-      fields.push({
+      var entry: any = {
         selector: selectorFor(nodes[i], fields.length, doc),
         label: label,
         visualLabel: label,
         type: kind,
         role: kind,
-      });
+        enabled: !isDisabled(nodes[i]),
+      };
+      if (humanOnly(label)) entry.humanOnly = true;
+      // Page structure (roadmap 2B.1): which action a real button is, and which section it ends.
+      if (kind === 'button' && isButton(nodes[i])) {
+        entry.intent = intentOf(label);
+        entry.heading = headingFor(nodes[i]);
+      }
+      fields.push(entry);
     }
     return fields;
   }
@@ -462,6 +508,9 @@
     if (isDisabled(found.node)) {
       return { pressed: false, reason: 'disabled', clicked: textOf(found.node), selector: found.field.selector };
     }
+    if (found.field && found.field.humanOnly) {
+      return { pressed: false, reason: 'human_only', clicked: '', selector: found.field.selector };
+    }
     if (found.field && found.field.type === 'hover') {
       fireHover(found.node);
       return { pressed: true, reason: '', clicked: labelOf(found.node), selector: found.field.selector, hovered: true };
@@ -472,6 +521,8 @@
 
   function elementFor(selector: any, doc: any) {
     var found = findNode({ selector: selector }, doc);
+    // OTP and CAPTCHA controls are visible in list() but never handed to mouse_click or hover.
+    if (found && found.field && found.field.humanOnly) return null;
     return found && found.node ? found.node : null;
   }
 

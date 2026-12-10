@@ -15,6 +15,7 @@
  *   scan(doc, helpers) => { formFields, labelList }
  *   decorateField(field, el, doc) => field
  *   guessCanonicalKey(label, name, id, type, options, placeholder) => string|null
+ *   nearestHeading(el) => string (section title before el, '' when none; CcClickControl uses it)
  *
  * helpers: { isInSkipContext, getLabel, isGoodLabel }
  *
@@ -568,13 +569,15 @@
       if (inner) { var it = cleanHeading(inner.innerText != null ? inner.innerText : inner.textContent); if (it) return it; }
     } catch (e2) { /* ignore */ }
     var win = node.ownerDocument && node.ownerDocument.defaultView;
-    if (win && typeof win.getComputedStyle === 'function' && text.length <= 100) {
+    if (win && typeof win.getComputedStyle === 'function') {
       try {
         var cs = win.getComputedStyle(node);
         var bg = String(cs.backgroundColor || '');
         var painted = bg && bg !== 'transparent' && !/rgba\([^)]*,\s*0\)\s*$/.test(bg);
         var weight = parseInt(String(cs.fontWeight || '400'), 10) || 400;
-        if (painted || weight >= 600) return text;
+        // A painted strip may be a long title (Form 6 Section J is 134 characters); bold text alone
+        // stays short so a bold sentence in the form is not taken for a section title.
+        if (painted || (weight >= 600 && text.length <= 100)) return text;
       } catch (e3) { /* no style */ }
     }
     return '';
@@ -1086,6 +1089,7 @@
     markAjaxDropdowns: markAjaxDropdowns,
     decorateField: decorateField,
     guessCanonicalKey: guessCanonicalKey,
+    nearestHeading: nearestHeading,
   };
 
 })(typeof globalThis !== 'undefined' ? globalThis : this);

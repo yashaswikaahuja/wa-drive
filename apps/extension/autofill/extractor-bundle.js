@@ -825,13 +825,13 @@ if (typeof module !== "undefined" && module.exports) {
     } catch (e2) {
     }
     var win = node.ownerDocument && node.ownerDocument.defaultView;
-    if (win && typeof win.getComputedStyle === "function" && text.length <= 100) {
+    if (win && typeof win.getComputedStyle === "function") {
       try {
         var cs = win.getComputedStyle(node);
         var bg = String(cs.backgroundColor || "");
         var painted = bg && bg !== "transparent" && !/rgba\([^)]*,\s*0\)\s*$/.test(bg);
         var weight = parseInt(String(cs.fontWeight || "400"), 10) || 400;
-        if (painted || weight >= 600) return text;
+        if (painted || weight >= 600 && text.length <= 100) return text;
       } catch (e3) {
       }
     }
@@ -1346,7 +1346,8 @@ if (typeof module !== "undefined" && module.exports) {
     linkDependsOn,
     markAjaxDropdowns,
     decorateField,
-    guessCanonicalKey
+    guessCanonicalKey,
+    nearestHeading
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
 if (typeof module !== "undefined") module.exports = root.CcScanStandardFields;

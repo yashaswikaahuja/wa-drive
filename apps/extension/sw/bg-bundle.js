@@ -197,6 +197,7 @@ function handleWssMessage(msg, sendResponse, sender) {
           semanticFormKey: msg.semanticFormKey || msg.formKey,
           hostname: msg.hostname,
           fields: msg.fields || [],
+          buttons: Array.isArray(msg.buttons) ? msg.buttons : [],
           profile: msg.profile || {},
           profileId: msg.profileId || null,
           profileMeta: msg.profileMeta || null,

@@ -274,6 +274,13 @@ Each item has:
 - `heading` — the title of the part of the form the field sits in ("C. Name and Surname of any one of the relatives"). Use it to tell the applicant's "Name" from a relative's, or a 10th section from a 12th.
 - `domIndex` — the field's position in page order.
 
+Pressable controls also carry:
+
+- `enabled` — false when the control is `disabled` or `aria-disabled="true"` (Form 6's Next stays disabled until its section is complete). `click` on it answers `disabled`.
+- `intent` (buttons only) — what the button does, from its words in English or Hindi: `next`, `save_next`, `previous`, `verify`, `send_otp`, `submit`, `preview`, `save`, `search`, `upload`, `reset`, `cancel`, `login`, `captcha`, or `other`. A hint; read the label before pressing.
+- `heading` (buttons only) — the section the button belongs to, the same title its fields carry. Use it to pick the Next of the section you just filled.
+- `humanOnly: true` — an OTP or CAPTCHA control (Send OTP, Verify OTP, Refresh CAPTCHA). It is listed so you know it is there; `click` refuses it with `human_only`. Ask the operator to press it.
+
 An id or name used by more than one control on the page gets a positional selector (`form-field-N`) so each control has its own handle.
 
 Selectors such as `form-field-1` and `cc-button-6` are positions in that read. They change when the page changes. After navigation, a new dialog, or a click that rebuilds the card, call `read_form` again and use the new selectors.

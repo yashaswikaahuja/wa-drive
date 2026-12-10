@@ -1184,10 +1184,44 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
       if (!visible(el)) continue;
       var label = labelOf(el);
       if (!label || button && label.length > 80) continue;
-      if (/captcha|otp/i.test(label)) continue;
       out.push(el);
     }
     return out;
+  }
+  function humanOnly(label) {
+    return /captcha|otp|ओटीपी/i.test(String(label || ""));
+  }
+  var INTENTS = [
+    ["send_otp", /\b(send|get|generate|resend|request)\b.*\botp\b|ओटीपी\s*(भेजें|प्राप्त)/i],
+    ["captcha", /captcha/i],
+    ["verify", /\b(verify|validate)\b|सत्यापित/i],
+    ["submit", /\bsubmit\b|सबमिट|जमा\s*करें/i],
+    ["preview", /\bpreview\b|पूर्वावलोकन/i],
+    ["save_next", /\bsave\b.*\b(next|continue|proceed)\b/i],
+    ["next", /\b(next|continue|proceed)\b|आगे|अगला/i],
+    ["previous", /\b(previous|prev|back)\b|पीछे|पिछला/i],
+    ["save", /\bsave\b|सहेजें/i],
+    ["search", /\b(search|find|fetch|get details)\b|खोजें/i],
+    ["upload", /\bupload\b|अपलोड/i],
+    ["reset", /\b(reset|clear)\b/i],
+    ["cancel", /\b(cancel|close)\b|रद्द/i],
+    ["login", /\b(login|log in|sign in)\b|लॉगिन/i]
+  ];
+  function intentOf(label) {
+    var text = String(label || "");
+    for (var i = 0; i < INTENTS.length; i++) {
+      if (INTENTS[i][1].test(text)) return INTENTS[i][0];
+    }
+    return "other";
+  }
+  function headingFor(el) {
+    var api = root.CcScanStandardFields;
+    if (!api || typeof api.nearestHeading !== "function") return "";
+    try {
+      return String(api.nearestHeading(el) || "");
+    } catch (e) {
+      return "";
+    }
   }
   function selectorFor(el, index, doc) {
     if (el.id && /^[A-Za-z][\w:-]*$/.test(el.id)) {
@@ -1222,13 +1256,20 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
       var asDrag = !asLink && !asHover && isDraggable(nodes[i]);
       var asDrop = !asLink && !asHover && !asDrag && isDroppable(nodes[i]);
       var kind = asLink ? "link" : asHover ? "hover" : asDrag ? "drag" : asDrop ? "drop" : "button";
-      fields.push({
+      var entry = {
         selector: selectorFor(nodes[i], fields.length, doc),
         label,
         visualLabel: label,
         type: kind,
-        role: kind
-      });
+        role: kind,
+        enabled: !isDisabled(nodes[i])
+      };
+      if (humanOnly(label)) entry.humanOnly = true;
+      if (kind === "button" && isButton(nodes[i])) {
+        entry.intent = intentOf(label);
+        entry.heading = headingFor(nodes[i]);
+      }
+      fields.push(entry);
     }
     return fields;
   }
@@ -1441,6 +1482,9 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
     if (isDisabled(found.node)) {
       return { pressed: false, reason: "disabled", clicked: textOf(found.node), selector: found.field.selector };
     }
+    if (found.field && found.field.humanOnly) {
+      return { pressed: false, reason: "human_only", clicked: "", selector: found.field.selector };
+    }
     if (found.field && found.field.type === "hover") {
       fireHover(found.node);
       return { pressed: true, reason: "", clicked: labelOf(found.node), selector: found.field.selector, hovered: true };
@@ -1450,6 +1494,7 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
   }
   function elementFor(selector, doc) {
     var found = findNode({ selector }, doc);
+    if (found && found.field && found.field.humanOnly) return null;
     return found && found.node ? found.node : null;
   }
   root.CcClickControl = { list, press, chooseOption, norm, elementFor, findByText };

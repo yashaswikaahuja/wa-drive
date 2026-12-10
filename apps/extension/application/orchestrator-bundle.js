@@ -477,7 +477,26 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
             domIndex: f2.domIndex == null ? null : f2.domIndex
           };
         });
-        return { ok: true, fields, profile: prof, formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId, meta: extracted2.meta || null };
+        var buttons = [];
+        try {
+          var clickApi = globalThis.CcClickControl;
+          var listed = clickApi && typeof clickApi.list === "function" ? clickApi.list(document) : [];
+          for (var bi = 0; bi < listed.length && buttons.length < 60; bi++) {
+            var bt = listed[bi];
+            if (!bt || bt.type !== "button" || !bt.intent) continue;
+            buttons.push({
+              selector: bt.selector,
+              label: String(bt.label || "").slice(0, 80),
+              intent: bt.intent,
+              enabled: bt.enabled !== false,
+              humanOnly: !!bt.humanOnly,
+              heading: bt.heading || ""
+            });
+          }
+        } catch (btnErr) {
+          buttons = [];
+        }
+        return { ok: true, fields, buttons, profile: prof, formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId, meta: extracted2.meta || null };
       }
     });
     var extracted = extractResults && extractResults[0] && extractResults[0].result;
@@ -546,6 +565,7 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         semanticFormKey: extracted.semanticFormKey || extracted.formKey,
         hostname: extracted.hostname,
         fields,
+        buttons: extracted.buttons || [],
         profile: extracted.profile,
         profileId: profile && profile.id || null,
         profileMeta,

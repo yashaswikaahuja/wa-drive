@@ -113,7 +113,22 @@
             disabled: !!f.disabled, heading: f.heading || '', domIndex: f.domIndex == null ? null : f.domIndex,
           };
         });
-        return { ok: true, fields: fields, profile: prof, formKey: formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId: snapshotId, meta: extracted.meta || null };
+        // Roadmap 2B.1: the page's buttons (Next, Verify, Submit...) with enabled, intent and heading,
+        // so the server can plan section by section. Structure only; nothing is pressed here.
+        var buttons: any[] = [];
+        try {
+          var clickApi = (globalThis as any).CcClickControl;
+          var listed = clickApi && typeof clickApi.list === 'function' ? clickApi.list(document) : [];
+          for (var bi = 0; bi < listed.length && buttons.length < 60; bi++) {
+            var bt = listed[bi];
+            if (!bt || bt.type !== 'button' || !bt.intent) continue;
+            buttons.push({
+              selector: bt.selector, label: String(bt.label || '').slice(0, 80), intent: bt.intent,
+              enabled: bt.enabled !== false, humanOnly: !!bt.humanOnly, heading: bt.heading || '',
+            });
+          }
+        } catch (btnErr) { buttons = []; }
+        return { ok: true, fields: fields, buttons: buttons, profile: prof, formKey: formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId: snapshotId, meta: extracted.meta || null };
       },
     });
 
@@ -175,6 +190,7 @@
         semanticFormKey: extracted.semanticFormKey || extracted.formKey,
         hostname: extracted.hostname,
         fields: fields,
+        buttons: extracted.buttons || [],
         profile: extracted.profile,
         profileId: (profile && profile.id) || null,
         profileMeta: profileMeta,
