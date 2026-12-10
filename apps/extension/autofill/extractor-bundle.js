@@ -710,6 +710,11 @@ if (typeof module !== "undefined" && module.exports) {
     if (/highest.+(education|qualification)/i.test(lab)) return "highest_education_qualification";
     if (/\broll number\b|\broll no\b/i.test(lab)) return "roll_number";
     if (/pin\s*code|pincode|postal code/i.test(blob)) return "pincode";
+    var yesNoOnly = Array.isArray(options) && options.length > 0 && options.length <= 3 && options.every(function(o) {
+      var s = typeof o === "string" ? o : o && (o.text || o.labelEn || o.label || o.value) || "";
+      return /^\s*(yes|no|हाँ|हां|नहीं|ना)\s*$/i.test(String(s));
+    });
+    if (yesNoOnly) return null;
     if (/\bstate\b|राज्य/i.test(blob) && !/statement/i.test(blob)) return "state";
     if (/\bdistrict\b|जिला/i.test(blob)) return "district";
     if (/sub[\s-]*division|अनुमंडल/i.test(blob)) return "sub_division";
