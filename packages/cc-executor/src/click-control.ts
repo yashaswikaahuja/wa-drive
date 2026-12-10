@@ -252,7 +252,22 @@
   function headingFor(el: any) {
     var api = root.CcScanStandardFields;
     if (!api || typeof api.nearestHeading !== 'function') return '';
-    try { return String(api.nearestHeading(el) || ''); } catch (e) { return ''; }
+    try {
+      var own = String(api.nearestHeading(el) || '');
+      if (own) return own;
+      // Fallback: the section of the last form control before the button. Form 6's
+      // K. Declaration Next finds no title by walking up, but its Place and Date boxes do.
+      var doc = el.ownerDocument;
+      if (!doc || typeof doc.querySelectorAll !== 'function' || typeof el.compareDocumentPosition !== 'function') return '';
+      var controls = doc.querySelectorAll('input:not([type="hidden"]), select, textarea');
+      var before: any = null;
+      for (var i = 0; i < controls.length; i++) {
+        // 4 = DOCUMENT_POSITION_FOLLOWING: the button comes after this control.
+        if (controls[i].compareDocumentPosition(el) & 4) before = controls[i];
+        else break;
+      }
+      return before ? String(api.nearestHeading(before) || '') : '';
+    } catch (e) { return ''; }
   }
 
   function selectorFor(el: any, index: any, doc: any) {

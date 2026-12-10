@@ -1218,7 +1218,17 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
     var api = root.CcScanStandardFields;
     if (!api || typeof api.nearestHeading !== "function") return "";
     try {
-      return String(api.nearestHeading(el) || "");
+      var own = String(api.nearestHeading(el) || "");
+      if (own) return own;
+      var doc = el.ownerDocument;
+      if (!doc || typeof doc.querySelectorAll !== "function" || typeof el.compareDocumentPosition !== "function") return "";
+      var controls = doc.querySelectorAll('input:not([type="hidden"]), select, textarea');
+      var before = null;
+      for (var i = 0; i < controls.length; i++) {
+        if (controls[i].compareDocumentPosition(el) & 4) before = controls[i];
+        else break;
+      }
+      return before ? String(api.nearestHeading(before) || "") : "";
     } catch (e) {
       return "";
     }
