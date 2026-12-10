@@ -986,6 +986,43 @@ if (typeof module !== "undefined") module.exports = root.CcVerifyFillValue;
   function isDobish(s) {
     return /date of birth|birth date|\bdob\b|date birth/.test(String(s || ""));
   }
+  function groupLabelAgrees(el, expected) {
+    if (!el || !el.name || !expected) return false;
+    var t = String(el.type || "").toLowerCase();
+    if (t !== "radio" && t !== "checkbox") return false;
+    var doc = el.ownerDocument;
+    if (!doc || typeof doc.querySelectorAll !== "function") return false;
+    var group = [];
+    try {
+      group = Array.prototype.slice.call(doc.querySelectorAll('input[type="radio"], input[type="checkbox"]')).filter(function(r) {
+        return r.name === el.name;
+      });
+    } catch (e) {
+      return false;
+    }
+    var want = compact(expected);
+    var node = el.parentElement;
+    for (var depth = 0; node && depth < 6; depth++) {
+      var inside = [];
+      try {
+        inside = Array.prototype.slice.call(node.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
+      } catch (e2) {
+        return false;
+      }
+      if (inside.some(function(r) {
+        return r.name !== el.name;
+      })) return false;
+      var holdsAll = group.every(function(r) {
+        return node.contains(r);
+      });
+      if (holdsAll) {
+        var text = compact(node.innerText != null ? node.innerText : node.textContent);
+        if (want && text.indexOf(want) !== -1) return true;
+      }
+      node = node.parentElement;
+    }
+    return false;
+  }
   function matches(el, expectedLabel, readLabel) {
     var expected = norm(expectedLabel);
     if (!expected) return true;
@@ -996,6 +1033,7 @@ if (typeof module !== "undefined") module.exports = root.CcVerifyFillValue;
     if (compact(live) === compact(expected)) return true;
     if (isSectionHeading(liveRaw) && widgetAgrees(el, expected)) return true;
     if (isDobish(expected) && isDobish(live)) return true;
+    if (groupLabelAgrees(el, expected)) return true;
     return false;
   }
   root.CcLabelStillMatches = { matches, norm, read: readVisualLabel };
