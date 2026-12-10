@@ -579,6 +579,36 @@ assert('aadhaar checkbox is not aadhaar_number', guessCanonicalKey('1.1. Enter Y
   assert('carousel slide-dot skipped', formFields.length, 0);
 }
 
+// Roadmap 2B.1: repeated ids/names get a position selector; disabled and domIndex are reported.
+console.log('\nDuplicate ids and names (ECI Form 6, F20)');
+{
+  const mk = (props) => makeInput(props);
+  const d1 = mk({ tagName: 'SELECT', type: 'select-one', id: 'districtCd', _label: 'District', options: [], disabled: false });
+  const d2 = mk({ tagName: 'SELECT', type: 'select-one', id: 'districtCd', _label: 'District', options: [], disabled: true });
+  const dob = mk({ type: 'date', name: 'date', _label: 'Date of Birth', disabled: true });
+  const decl = mk({ type: 'date', name: 'date', _label: 'Date', disabled: true });
+  const solo = mk({ id: 'pinCode', _label: 'PIN Code' });
+  const all = [d1, d2, dob, decl, solo];
+  const doc = {
+    querySelectorAll(sel) {
+      const m = /^\[(id|name)="([^"]*)"\]$/.exec(sel);
+      if (m) return all.filter((e) => e[m[1]] === m[2]);
+      return all;
+    },
+  };
+  const { formFields } = scan(doc, helpers);
+  const sel = (f) => f.selector;
+  assert('five fields', formFields.length, 5);
+  assert('selectors are unique', new Set(formFields.map(sel)).size, 5);
+  assert('first district uses its position', sel(formFields[0]), 'form-field-0');
+  assert('second district uses its position', sel(formFields[1]), 'form-field-1');
+  assert('DOB date uses its position', sel(formFields[2]), 'form-field-2');
+  assert('unique id keeps #id', sel(formFields[4]), '#pinCode');
+  assert('enabled district not disabled', formFields[0].disabled, false);
+  assert('address district disabled', formFields[1].disabled, true);
+  assert('domIndex kept', formFields.map((f) => f.domIndex), [0, 1, 2, 3, 4]);
+}
+
 // ── Summary ───────────────────────────────────────────────────────────────────
 console.log(`\n${passed + failed} tests: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

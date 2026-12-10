@@ -109,6 +109,8 @@
             constantValue: f.constantValue || null,
             transliterate: !!f.transliterate, hidden: !!f.hidden,
             showWhen: f.showWhen || null, relationHint: f.relationHint || null,
+            // Page structure (roadmap 2B.1): no values, structure only.
+            disabled: !!f.disabled, heading: f.heading || '', domIndex: f.domIndex == null ? null : f.domIndex,
           };
         });
         return { ok: true, fields: fields, profile: prof, formKey: formKey, semanticFormKey: semanticFormKey || formKey, hostname: location.hostname, url: location.href, snapshotId: snapshotId, meta: extracted.meta || null };
