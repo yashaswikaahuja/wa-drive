@@ -99,6 +99,9 @@ app.use('/api/browser-task', browserTaskRouter);
 app.use('/api/mcp', mcpRouter);
 app.use('/api/privacy', privacyRouter);
 app.use('/api/pipeline', pipelineRouter);
+// Also under /api/browser-task, which the production nginx already forwards to this service
+// (with a 240 s timeout); /api/pipeline needs its own nginx location on the host.
+app.use('/api/browser-task/pipeline', pipelineRouter);
 app.use('/.well-known', discoveryRouter);
 
 // 404 fallthrough

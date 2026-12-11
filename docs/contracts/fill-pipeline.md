@@ -4,7 +4,10 @@ Decision: `docs/decisions/form-fill-pipeline.md`.
 
 ## HTTP
 
-`POST /api/pipeline/run` with an operator JWT.
+`POST /api/pipeline/run` with an operator JWT. The same route is served at
+`POST /api/browser-task/pipeline/run`, which the production nginx already forwards to the
+extension-service; `/api/pipeline` needs its own `location` in the host's nginx config
+(`deploy/compose/nginx-mvp.conf` on the AWS host, not in the repo) before it is reachable.
 
 ```json
 { "profileId": "<uuid>", "tabId": 123 }
