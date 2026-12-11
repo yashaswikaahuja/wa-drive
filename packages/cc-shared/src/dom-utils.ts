@@ -143,6 +143,42 @@
     return cleanLabelText(lbl.textContent);
   }
 
+  var CONTROL_SEL_LBL = 'input:not([type="hidden"]),select,textarea';
+
+  function countControls(node: any) {
+    try { return node.querySelectorAll(CONTROL_SEL_LBL).length; } catch (e) { return 0; }
+  }
+
+  // The last label-like element before el inside container, when no other control sits between
+  // them and it is not explicitly for another control. null when there is none.
+  function closestLabelBefore(container: any, el: any, labelSel: any) {
+    if (!container || !el || typeof el.compareDocumentPosition !== 'function') return null;
+    var labels: any[] = [];
+    var controls: any[] = [];
+    try {
+      labels = Array.prototype.slice.call(container.querySelectorAll(labelSel));
+      controls = Array.prototype.slice.call(container.querySelectorAll(CONTROL_SEL_LBL));
+    } catch (e) { return null; }
+    var best: any = null;
+    for (var i = 0; i < labels.length; i++) {
+      var l = labels[i];
+      if (l === el || (l.contains && l.contains(el))) continue;
+      if (!(l.compareDocumentPosition(el) & 4)) continue; // el must follow the label
+      var forId = l.getAttribute && l.getAttribute('for');
+      if (forId && forId !== el.id) continue;
+      if (l.querySelector && l.querySelector(CONTROL_SEL_LBL)) continue;
+      best = l;
+    }
+    if (!best) return null;
+    for (var j = 0; j < controls.length; j++) {
+      var c = controls[j];
+      if (c === el) continue;
+      // another control after the label and before el: the label is that control's
+      if ((best.compareDocumentPosition(c) & 4) && (c.compareDocumentPosition(el) & 4)) return null;
+    }
+    return best;
+  }
+
   /**
    * Resolve the human-readable label for a form element.
    *
@@ -223,11 +259,16 @@
       'dt', 'dd',
     ].join(','));
     if (container) {
-      var cLbl = container.querySelector([
+      var cLblSel = [
         'label', 'mat-label', '.mat-mdc-floating-label', '.mat-form-field-label',
         '.label', '.field-label', '.control-label', '.form-label',
         'legend', '[class*="label"]',
-      ].join(','));
+      ].join(',');
+      var cLbl = container.querySelector(cLblSel);
+      // A container holding several controls (PAN Protean: one div.row with 16) is not this
+      // field's label box: its first label belongs to another control (live test F32). Use the
+      // closest label before this control with no other control in between, or fall through.
+      if (countControls(container) > 1) cLbl = closestLabelBefore(container, el, cLblSel);
       var tCont = textFromLabelEl(cLbl);
       // Avoid grabbing the whole option list from a label-like class inside dropdowns
       if (isGoodLabel(tCont) && tCont.length < 120 && !legendMismatchesWidget(el, tCont)) return preferWidgetLabel(el, tCont);

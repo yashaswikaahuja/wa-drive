@@ -68,8 +68,20 @@
     return false;
   }
 
+  // Select2 hides the real <select> (class select2-hidden-accessible, 1 px, clipped) and draws its
+  // own box right after it. The real select is the control to read and fill, so it is present
+  // when that box is (PAN Protean, live test F35).
+  function select2Box(el: any) {
+    if (!el || String(el.tagName || '').toUpperCase() !== 'SELECT') return null;
+    if (!/\bselect2-hidden-accessible\b/.test(String(el.className || ''))) return null;
+    var next = el.nextElementSibling;
+    return next && /\bselect2(-container)?\b/.test(String(next.className || '')) ? next : null;
+  }
+
   function isVisuallyPresent(el: any, view?: any) {
     if (!el) return false;
+    var s2 = select2Box(el);
+    if (s2) return isVisuallyPresent(s2, view);
     if (typeof el.getBoundingClientRect !== 'function') return true;
     var box = el.getBoundingClientRect();
     if (!box || box.width < 2 || box.height < 2) return false;
