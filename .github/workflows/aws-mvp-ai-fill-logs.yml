@@ -15,6 +15,10 @@ on:
         description: "Log window for docker compose logs --since"
         required: false
         default: "48h"
+      hosts:
+        description: "Regex of hostnames whose saved form_mappings to summarise"
+        required: false
+        default: "ibps|upprpb|rrcweb|digialm|uksssc"
 
 jobs:
   logs:
@@ -26,12 +30,13 @@ jobs:
           HOST: ubuntu@44.219.62.198
           WS: ${{ github.event.inputs.workspace_prefix }}
           SINCE: ${{ github.event.inputs.since }}
+          HOSTS: ${{ github.event.inputs.hosts }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
           chmod 600 ~/.ssh/aws.pem
-          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' SINCE='$SINCE' bash -s" <<'REMOTE'
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' SINCE='$SINCE' HOSTS='$HOSTS' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/cybercontrol-docker
           mask() { sed -E 's/[0-9]{6,}/<digits>/g; s/(sk-or-[A-Za-z0-9-]{0,4})[A-Za-z0-9-]+/\1<key>/g; s/Bearer [A-Za-z0-9._-]+/Bearer <token>/g'; }
@@ -82,4 +87,23 @@ jobs:
               console.log("POST /chat/completions HTTP", b.status, "model=" + model, "ms=" + (Date.now() - t0), "reply=" + JSON.stringify(msg), "error=" + JSON.stringify(bj.error ? String(bj.error.message || "").slice(0, 200) : null));
             })().catch((e) => console.log("probe failed:", e.message));
           ' 2>&1 | mask || true
+
+          # Saved mappings decide whether Fill asks the AI at all: a formKey with any taught
+          # profileKey skips the AI. Prints form keys, field labels and profile key names only.
+          echo "=== saved form_mappings for hosts matching /$HOSTS/ ==="
+          docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -c \"SELECT data FROM ext_kv_store WHERE key='form_mappings';\"" </dev/null 2>/dev/null \
+            | docker compose exec -T -e HOSTS="$HOSTS" extension-service node -e '
+              const all = JSON.parse(require("fs").readFileSync(0, "utf8") || "{}");
+              const re = new RegExp(process.env.HOSTS || "^$", "i");
+              for (const [fk, entry] of Object.entries(all)) {
+                const meta = (entry && entry._meta) || {};
+                if (!re.test(String(meta.hostname || "")) && !re.test(fk)) continue;
+                const rows = Object.entries(entry).filter(([k]) => !k.startsWith("_"));
+                const taught = rows.filter(([, v]) => v && v.profileKey);
+                console.log("FORM " + fk.slice(0, 60) + " host=" + (meta.hostname || "-") + " updated=" + (meta.updatedAt || meta.updated_at || "-") + " rows=" + rows.length + " taught=" + taught.length + (taught.length ? "  -> AI SKIPPED on next Fill" : ""));
+                for (const [k, v] of taught.slice(0, 25)) {
+                  console.log("   " + k.slice(0, 50).padEnd(50) + " -> " + v.profileKey + (v.relation && v.relation.kind ? " (" + v.relation.kind + ")" : "") + (v.source ? " src=" + v.source : ""));
+                }
+              }
+            ' 2>&1 | mask || true
           REMOTE
