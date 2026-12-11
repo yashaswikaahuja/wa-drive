@@ -35,10 +35,12 @@ jobs:
           set -euo pipefail
           cd /opt/cybercontrol-docker
           mask() { sed -E 's/[0-9]{6,}/<digits>/g; s/(sk-or-[A-Za-z0-9-]{0,4})[A-Za-z0-9-]+/\1<key>/g; s/Bearer [A-Za-z0-9._-]+/Bearer <token>/g'; }
-          psql_q() { docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -F ' | ' -c \"$1\"" 2>&1 | mask || true; }
+          psql_q() { docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -F ' | ' -c \"$1\"" </dev/null 2>&1 | mask || true; }
+          # Every docker command below reads </dev/null: this script arrives on stdin (bash -s),
+          # and docker compose exec/logs would otherwise swallow the rest of it.
 
           echo "=== extension-service env: AI key present? (yes/no only) ==="
-          docker compose exec -T extension-service sh -c 'for v in OPENROUTER_API_KEY AI_API_KEY LLM_API_KEY; do eval "x=\${$v:-}"; [ -n "$x" ] && echo "$v=set" || echo "$v=not set"; done; echo "AI_MODEL=${AI_MODEL:-}"; echo "LLM_MODEL=${LLM_MODEL:-}"; echo "AI_PROVIDER=${AI_PROVIDER:-}"' || true
+          docker compose exec -T extension-service sh -c 'for v in OPENROUTER_API_KEY AI_API_KEY LLM_API_KEY; do eval "x=\${$v:-}"; [ -n "$x" ] && echo "$v=set" || echo "$v=not set"; done; echo "AI_MODEL=${AI_MODEL:-}"; echo "LLM_MODEL=${LLM_MODEL:-}"; echo "AI_PROVIDER=${AI_PROVIDER:-}"' </dev/null || true
 
           echo "=== workspace settings.ai (keys reported as set/not set) ==="
           psql_q "SELECT left(id::text,8), coalesce(settings->'ai'->>'textProvider','-'), coalesce(settings->'ai'->>'textModel','-'), CASE WHEN coalesce(settings->'ai'->>'openrouterKey','')<>'' THEN 'openrouterKey=set' ELSE 'openrouterKey=not set' END, CASE WHEN coalesce(settings->'ai'->>'llmKey',settings->'ai'->>'groqKey','')<>'' THEN 'llmKey=set' ELSE 'llmKey=not set' END FROM workspaces WHERE id::text LIKE '${WS}%';"
@@ -47,12 +49,12 @@ jobs:
           psql_q "SELECT date_trunc('day',created_at)::date, coalesce(scope_portal_id,'-'), count(*) FROM knowledge_records WHERE source_origin='ai_generated' AND created_at > now() - interval '7 days' GROUP BY 1,2 ORDER BY 1 DESC, 3 DESC LIMIT 40;"
 
           echo "=== extension-service log lines: semantic-map / AI calls (since $SINCE) ==="
-          docker compose logs --timestamps --since "$SINCE" extension-service 2>&1 \
+          docker compose logs --timestamps --since "$SINCE" extension-service </dev/null 2>&1 \
             | grep -E "semantic-map|semantic-mapper|ai-key-manager|AI API error|Workspace AI call failed|rate_limited|no_ai_key" \
             | tail -n 200 | mask || true
 
           echo "=== extension-service log lines: fill_request plans (since $SINCE, last 60) ==="
-          docker compose logs --timestamps --since "$SINCE" extension-service 2>&1 \
+          docker compose logs --timestamps --since "$SINCE" extension-service </dev/null 2>&1 \
             | grep -Ei "fill_request|buildFillMapping|preferMapsOnly|mappingSource" \
             | tail -n 60 | mask || true
           REMOTE
