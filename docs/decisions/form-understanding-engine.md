@@ -206,6 +206,70 @@ section, or the popup warns first, so the OTP SMS is not sent before the operato
 - It pauses at the OTP overlay. After Validate, the rest fills, leaving the bottom CAPTCHA.
 - The second address block (office) is filled from its own section, not from the first.
 
+## Addendum (11 December 2026): the AI maps the whole form, from the page structure and the screen
+
+### Why
+
+The owner's point after the e-Shram e-KYC test: a person looks at a form and sees at once what
+each box wants. The profile holds the Aadhaar as one 12-digit value; e-Shram asks for it in three
+4-digit boxes. A rule in the extension (#459, `split-parts`) now splits a number over boxes whose
+max lengths add up, but rules like that do not carry to the next portal. The understanding has to
+come from an AI that sees the form the way the operator does, once per form, and be saved.
+
+What the owner panel's Mappings page showed on 11 December 2026:
+
+- Each field already has a **source** (profile key) and a **relation** (`identity`, `first_n`,
+  `last_n`, `date_part`, `name_part`, `email_local`, `per_application`, `unknown`), editable under
+  Edit; choice fields have Rules (match field, constant, condition, skip).
+- The AI mapper (`svc-ai-mapper`) picks only the profile key, one field at a time, from the label.
+  It never sets a relation and never sees the screen. e-KYC "Aadhaar Number (Part 1)" and
+  "(Part 2)" are `aadhaar_number` with relation `unknown`; Part 3 is not mapped.
+- There is no relation for "a piece of a value", so the right answer cannot be stored today.
+- Test fills write straight into the one global mapping every cafe uses ("5 fills" on the PAN
+  form include test runs). Wrong labels learned in a test were saved: the PAN application-type
+  dropdown is stored under its chosen answer ("New PAN - Form No. 93 (Indian Citizen)"), twice
+  (custom wrapper and real select); the language dropdown is stored as "Select PAN Application
+  Type"; Category is stored as skip and hidden.
+- The same form appears more than once in the list (PAN, e-KYC, Self Registration).
+
+### Decisions proposed
+
+1. **Inputs to the AI pass (section 3, step 3).** The page tree from perception v2 (sections,
+   headings, labels, options, enabled state, buttons, DOM order) **plus screenshots of the empty
+   form**, one per section or screen. Screenshots are taken before anything is filled, so they show
+   no customer data. Profile values are never sent; only the list of profile keys the workspace
+   can fill.
+2. **Output: a role and a relation for every box.** For each field: profile key (or `operator`,
+   `skip`, `constant`), relation, and the group it belongs to. New relation
+   `{ kind: 'slice', start, length }` on the digits or characters of the value with spaces and
+   dashes removed ("Aadhaar, characters 5 to 8"). A group records that boxes belong together
+   ("these three boxes are one Aadhaar number"), so the planner can check the parts add up.
+3. **The fill follows the model.** The server applies the relation and sends each box its own
+   value. The extension does not split or guess. Its only rule stays: a value longer than the
+   box's max length is never typed and is reported `too_long`. The `split-parts` rule from #459 is
+   removed once the server sends `slice` values.
+4. **Labels are the question, never the answer.** A control is saved once, under its question
+   text, with its options. A custom dropdown and the native select behind it are one control.
+5. **Drafts, not live edits.** An AI result, and anything learned from a fill, is a `draft` used
+   only in its own workspace until it is confirmed in the owner panel or by clean fills in two
+   workspaces (section 5). Test fills never change the shared mapping.
+6. **The owner panel shows and corrects it.** Each field row shows the relation including
+   `slice(5–8)`; the form view shows the AI's screenshot next to the field list so the reviewer
+   sees what the AI saw. Confirming promotes the draft. Duplicate forms are merged into one row per
+   form key (section 6).
+7. **Cost.** One AI pass per new form (or per new version of a form), not per fill. The saved
+   model serves every later fill in every cafe.
+
+### Open questions for the owner
+
+- **When:** before the 1 January store launch, or the first work after it? The extension part
+  (send screenshots of the empty form with the page tree) is small; most of the work is on the
+  server and ships without a store review.
+- **The `split-parts` rule:** keep it in the extension until the server sends `slice` values, or
+  remove it now (e-Shram's Aadhaar boxes are then left to the operator)?
+- **Existing wrong rows:** fix or delete the wrong PAN rows in the owner panel now, or leave them
+  until the draft step exists?
+
 ## Rejected
 
 - **Hand-written adapters per site only.** They don't scale past the first few portals. A hand
