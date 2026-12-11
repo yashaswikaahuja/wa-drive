@@ -57,4 +57,29 @@ jobs:
           docker compose logs --timestamps --since "$SINCE" extension-service </dev/null 2>&1 \
             | grep -Ei "fill_request|buildFillMapping|preferMapsOnly|mappingSource" \
             | tail -n 60 | mask || true
+
+          # Live probe with the key Fill uses (workspace settings.ai, else the container env key).
+          # The key travels on stdin into node inside the container and is never printed.
+          echo "=== OpenRouter probe (key credits + one 16-token completion) ==="
+          WS_KEY=$(docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -c \"SELECT coalesce(settings->'ai'->>'openrouterKey','') FROM workspaces WHERE id::text LIKE '${WS}%' LIMIT 1;\"" </dev/null 2>/dev/null | tr -d '\r\n' || true)
+          WS_MODEL=$(docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -At -c \"SELECT coalesce(settings->'ai'->>'textModel','') FROM workspaces WHERE id::text LIKE '${WS}%' LIMIT 1;\"" </dev/null 2>/dev/null | tr -d '\r\n' || true)
+          if [ -n "$WS_KEY" ]; then echo "key source: workspace settings.ai"; else echo "key source: container env OPENROUTER_API_KEY"; fi
+          printf '%s' "$WS_KEY" | docker compose exec -T -e PROBE_MODEL="$WS_MODEL" extension-service node -e '
+            let k = require("fs").readFileSync(0, "utf8").trim() || process.env.OPENROUTER_API_KEY || "";
+            const model = process.env.PROBE_MODEL || process.env.AI_MODEL || "meta-llama/llama-3.3-70b-instruct";
+            if (!k) { console.log("no key"); process.exit(0); }
+            const h = { Authorization: "Bearer " + k, "Content-Type": "application/json" };
+            (async () => {
+              const a = await fetch("https://openrouter.ai/api/v1/key", { headers: h });
+              const kj = await a.json().catch(() => ({}));
+              const d = kj.data || {};
+              console.log("GET /key HTTP", a.status, "label=" + (d.label ? "set" : "-"), "limit=" + d.limit, "limit_remaining=" + d.limit_remaining, "usage=" + d.usage, "is_free_tier=" + d.is_free_tier);
+              const t0 = Date.now();
+              const b = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: h,
+                body: JSON.stringify({ model, max_tokens: 16, temperature: 0, messages: [{ role: "user", content: "Reply with the single word OK." }] }) });
+              const bj = await b.json().catch(() => ({}));
+              const msg = bj.choices && bj.choices[0] && bj.choices[0].message ? bj.choices[0].message.content : null;
+              console.log("POST /chat/completions HTTP", b.status, "model=" + model, "ms=" + (Date.now() - t0), "reply=" + JSON.stringify(msg), "error=" + JSON.stringify(bj.error ? String(bj.error.message || "").slice(0, 200) : null));
+            })().catch((e) => console.log("probe failed:", e.message));
+          ' 2>&1 | mask || true
           REMOTE
