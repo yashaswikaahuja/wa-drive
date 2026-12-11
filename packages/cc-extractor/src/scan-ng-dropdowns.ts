@@ -58,6 +58,11 @@
     // assuming every custom combobox is Angular Material.
     doc.querySelectorAll('[role="combobox"],[role="listbox"]').forEach(function (el: any) {
       if (el.tagName === 'INPUT' || el.tagName === 'SELECT' || blocked(el)) return;
+      // A Select2 box stands for the hidden native <select> before it. That select is the field
+      // (scanned with its own question); the box is named by its current answer (live test F34).
+      var s2 = el.closest && el.closest('.select2-container');
+      var s2Select = s2 && s2.previousElementSibling;
+      if (s2Select && String(s2Select.tagName || '').toUpperCase() === 'SELECT') return;
       if (isAlreadyCaptured(el, existingFields.concat(formFields))) return;
       var meta = ((el.id || '') + ' ' + (el.className || '')).toLowerCase();
       var label = getLabel(el) || el.getAttribute('aria-label') || '';

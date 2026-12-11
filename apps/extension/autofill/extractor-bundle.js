@@ -191,8 +191,16 @@ if (typeof module !== "undefined" && module.exports) {
     if (id && top.closest && top.closest('label[for="' + id + '"]')) return true;
     return false;
   }
+  function select2Box(el) {
+    if (!el || String(el.tagName || "").toUpperCase() !== "SELECT") return null;
+    if (!/\bselect2-hidden-accessible\b/.test(String(el.className || ""))) return null;
+    var next = el.nextElementSibling;
+    return next && /\bselect2(-container)?\b/.test(String(next.className || "")) ? next : null;
+  }
   function isVisuallyPresent(el, view) {
     if (!el) return false;
+    var s2 = select2Box(el);
+    if (s2) return isVisuallyPresent(s2, view);
     if (typeof el.getBoundingClientRect !== "function") return true;
     var box = el.getBoundingClientRect();
     if (!box || box.width < 2 || box.height < 2) return false;
@@ -1552,6 +1560,9 @@ if (typeof module !== "undefined") module.exports = root.CcScanMatWidgets;
     var JOURNEY_RE = /\b(from|to|source|destination|origin|depart|arriv|journey|travel|station|boarding|city|date)\b/i;
     doc.querySelectorAll('[role="combobox"],[role="listbox"]').forEach(function(el) {
       if (el.tagName === "INPUT" || el.tagName === "SELECT" || blocked(el)) return;
+      var s2 = el.closest && el.closest(".select2-container");
+      var s2Select = s2 && s2.previousElementSibling;
+      if (s2Select && String(s2Select.tagName || "").toUpperCase() === "SELECT") return;
       if (isAlreadyCaptured(el, existingFields.concat(formFields))) return;
       var meta = ((el.id || "") + " " + (el.className || "")).toLowerCase();
       var label = getLabel(el) || el.getAttribute("aria-label") || "";

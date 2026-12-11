@@ -142,6 +142,42 @@
     }
     return cleanLabelText(lbl.textContent);
   }
+  var CONTROL_SEL_LBL = 'input:not([type="hidden"]),select,textarea';
+  function countControls(node) {
+    try {
+      return node.querySelectorAll(CONTROL_SEL_LBL).length;
+    } catch (e) {
+      return 0;
+    }
+  }
+  function closestLabelBefore(container, el, labelSel) {
+    if (!container || !el || typeof el.compareDocumentPosition !== "function") return null;
+    var labels = [];
+    var controls = [];
+    try {
+      labels = Array.prototype.slice.call(container.querySelectorAll(labelSel));
+      controls = Array.prototype.slice.call(container.querySelectorAll(CONTROL_SEL_LBL));
+    } catch (e) {
+      return null;
+    }
+    var best = null;
+    for (var i = 0; i < labels.length; i++) {
+      var l = labels[i];
+      if (l === el || l.contains && l.contains(el)) continue;
+      if (!(l.compareDocumentPosition(el) & 4)) continue;
+      var forId = l.getAttribute && l.getAttribute("for");
+      if (forId && forId !== el.id) continue;
+      if (l.querySelector && l.querySelector(CONTROL_SEL_LBL)) continue;
+      best = l;
+    }
+    if (!best) return null;
+    for (var j = 0; j < controls.length; j++) {
+      var c = controls[j];
+      if (c === el) continue;
+      if (best.compareDocumentPosition(c) & 4 && c.compareDocumentPosition(el) & 4) return null;
+    }
+    return best;
+  }
   function getLabel(el) {
     if (!el) return "";
     if (el.id) {
@@ -205,7 +241,7 @@
       "dd"
     ].join(","));
     if (container) {
-      var cLbl = container.querySelector([
+      var cLblSel = [
         "label",
         "mat-label",
         ".mat-mdc-floating-label",
@@ -216,7 +252,9 @@
         ".form-label",
         "legend",
         '[class*="label"]'
-      ].join(","));
+      ].join(",");
+      var cLbl = container.querySelector(cLblSel);
+      if (countControls(container) > 1) cLbl = closestLabelBefore(container, el, cLblSel);
       var tCont = textFromLabelEl(cLbl);
       if (isGoodLabel(tCont) && tCont.length < 120 && !legendMismatchesWidget(el, tCont)) return preferWidgetLabel(el, tCont);
     }
