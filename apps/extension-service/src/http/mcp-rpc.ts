@@ -121,6 +121,19 @@ const tools = [
     },
   },
   {
+    name: 'fill_pipeline',
+    description: 'Fill the open form for one profile with the server pipeline: read the page, plan every box (saved plan for this form, else AI from labels, sections, options and value shapes; profile values are never sent to the AI), fill, read each box back, retry boxes that did not land once, and return what was filled plus questions for the operator. Values in the result are masked. Never clicks, never submits, never types OTP or CAPTCHA.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        profileId: { type: 'string' },
+        tabId: { type: 'number' },
+      },
+      required: ['profileId'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'snapshot',
     description: 'Photograph the open page so you can see the GUI. Omit scope for the visible screen. scope "page" stitches the whole page, capped at six screens. Pass selector (from read_form) or rect {x, y, width, height} in visible-screen CSS pixels to photograph one area. The JPEG may be smaller than the screen: width/height are JPEG pixels, cssWidth/cssHeight are CSS pixels, scaleX/scaleY convert JPEG coordinates to mouse_click CSS pixels (cssX = imageX * scaleX). Does not type or click.',
     inputSchema: {
@@ -341,7 +354,7 @@ function toolSnapshot(payload: any, isError: boolean) {
   return { content, isError: isError || !data };
 }
 
-export async function respondToMcp(message: any, workspaceId: string, run: (workspaceId: string, body: any) => Promise<{ status: number, payload: any }>, profiles?: { listProfiles?: (workspaceId: string) => Promise<any>; readProfile?: (profileId: string, fields: string[]) => Promise<any> }) {
+export async function respondToMcp(message: any, workspaceId: string, run: (workspaceId: string, body: any) => Promise<{ status: number, payload: any }>, profiles?: { listProfiles?: (workspaceId: string) => Promise<any>; readProfile?: (profileId: string, fields: string[]) => Promise<any>; runPipeline?: (workspaceId: string, profileId: string, tabId: number | null) => Promise<any> }) {
   if (!message || typeof message !== 'object' || Array.isArray(message)) {
     return { kind: 'json' as const, status: 200, body: rpcError(null, -32600, 'invalid request') };
   }
@@ -440,6 +453,12 @@ export async function respondToMcp(message: any, workspaceId: string, run: (work
       } catch (error: any) {
         return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText({ error: 'profile_read_failed' }, true)) };
       }
+    }
+    if (name === 'fill_pipeline') {
+      if (!args.profileId) return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText({ error: 'profileId required' }, true)) };
+      if (!profiles || !profiles.runPipeline) return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText({ error: 'pipeline_unavailable' }, true)) };
+      const out = await profiles.runPipeline(workspaceId, String(args.profileId).slice(0, 80), Number(args.tabId) || null);
+      return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText(out, !(out && out.ok))) };
     }
     if (name === 'fill') {
       if (!args.profileId) return { kind: 'json' as const, status: 200, body: rpcResult(id, toolText({ error: 'profileId required' }, true)) };
