@@ -99,3 +99,11 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
      `server_shutdown` and closes their sockets. Extensions go to Suspended and reconnect.
      Then the HTTP server and the pool close, and the service exits 0, within 8 s at most.
      Without a SIGTERM handler, `docker stop` waited 10 s and then killed the process.
+
+## Form-filling pipeline
+
+`src/pipeline/` runs the fill loop on the server (`docs/decisions/form-fill-pipeline.md`): `read_form`, plan each box (saved plan for this workspace and form, else AI, else rules), compute values from the profile on the server (`relations.ts`), guard (no OTP/CAPTCHA/upload/submit/locked boxes, no value longer than its box, choices must match an option), `fill_form`, check the read-back, repair failed boxes once with the AI, return questions, and save what worked in `form_pipeline_plans` (migration `006`, ensured at boot by `ensurePipelineSchema`).
+
+- Entry points: `POST /api/pipeline/run { profileId, tabId? }` and MCP tool `fill_pipeline`. Contract: `docs/contracts/fill-pipeline.md`.
+- The AI gets labels, sections, options, max lengths and the shape of each profile value ("12 digits"), never values. Screenshots are added only when `PIPELINE_VISION_MODEL` names a vision model.
+- Results carry masked values only. The pipeline never clicks or submits.

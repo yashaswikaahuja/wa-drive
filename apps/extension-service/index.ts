@@ -33,6 +33,8 @@ import fillRouter from './src/http/routes/fill.js';
 import browserTaskRouter from './src/http/routes/browser-task.js';
 import mcpRouter from './src/http/routes/mcp.js';
 import privacyRouter from './src/http/routes/privacy.js';
+import pipelineRouter from './src/http/routes/pipeline.js';
+import { ensurePipelineSchema } from './src/pipeline/plan-store.js';
 import { ensurePrivacySchema } from './src/privacy/service.js';
 import { discoveryRouter } from './src/http/mcp-oauth.js';
 import { ensureSchema } from './src/db/store.js';
@@ -96,6 +98,7 @@ app.use('/api', fillRouter);
 app.use('/api/browser-task', browserTaskRouter);
 app.use('/api/mcp', mcpRouter);
 app.use('/api/privacy', privacyRouter);
+app.use('/api/pipeline', pipelineRouter);
 app.use('/.well-known', discoveryRouter);
 
 // 404 fallthrough
@@ -156,5 +159,6 @@ server.listen(PORT, () => {
   console.log(`[extension-service] DATA_DIR: ${process.env.DATA_DIR || 'default ./data'}`);
   ensureSchema().catch((e) => console.error('[extension-service] ensureSchema on boot failed:', e.message));
   ensurePrivacySchema().catch((e) => console.error('[extension-service] ensurePrivacySchema on boot failed:', e.message));
+ensurePipelineSchema().catch((e) => console.error('[extension-service] ensurePipelineSchema on boot failed:', e.message));
   ensureKnowledgeSchema().catch((e) => console.error('[extension-service] knowledge schema on boot failed:', e.message));
 });

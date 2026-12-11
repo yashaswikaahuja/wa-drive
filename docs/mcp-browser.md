@@ -307,6 +307,16 @@ Every field needs `selector` and a non-empty `value`. Empty values are dropped. 
 
 For a station box, a short value such as `SURAT` is what you type. The page may then replace it with a longer station line. Read the page again and confirm the box before leaving that field.
 
+### `fill_pipeline`
+
+Fills the open form for one profile with the server pipeline (`docs/decisions/form-fill-pipeline.md`): read, plan every box (this workspace's saved plan for the form, else AI from labels, sections, options and value shapes, else rules), fill, read back, retry once, ask.
+
+```json
+{ "profileId": "1e698823-...", "tabId": 269224999 }
+```
+
+The result lists every box with `result` (`filled`, `failed`, `asked`, `skipped`), the profile key and relation used (`slice(5-8)` is characters 5 to 8 of the value), a masked `value`, and `questions` for the operator. Profile values are never sent to the AI and never returned unmasked. It never clicks, submits, or types OTP or CAPTCHA; press Next yourself and run it again for the next section. Contract: `docs/contracts/fill-pipeline.md`.
+
 ### `click`
 
 Presses one control from the latest read. Visible links are type `link` and can be pressed by the same text, including the home “Dropdown” link on The Internet. A link that unloads the page still returns `ok: true` with `moved: true` and the new URL; `Frame with ID 0 was removed` was a false miss. Hover figures are type `hover` (captions on The Internet `/hovers`). Drag handles are type `drag` (`#column-a` on `/drag_and_drop`). Drop targets are type `drop` (DemoQA `#droppable`). Duplicate ids in hidden tab panes are omitted; the listed selector is scoped to the visible pane (`#droppableExample-tabpane-simple #droppable`).

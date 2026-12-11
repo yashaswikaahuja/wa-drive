@@ -1,0 +1,292 @@
+/**
+ * Form-filling pipeline (docs/decisions/form-fill-pipeline.md).
+ *
+ *   look    read_form on the tab
+ *   plan    saved plan for this form -> AI for boxes it does not cover -> rules when no AI
+ *   value   apply each relation to the stored profile, on the server
+ *   guard   skip OTP / CAPTCHA / upload / submit / locked boxes; never type a value longer
+ *           than its box; a choice must match one of the box's options
+ *   fill    fill_form with the planned boxes
+ *   check   every box's read-back from the fill records
+ *   repair  boxes that did not land get one more AI plan with the failure reason
+ *   ask     everything the pipeline could not fill becomes a question for the operator
+ *   save    the steps that worked are saved for this workspace and form
+ *
+ * It never clicks, never submits, never touches OTP or CAPTCHA. Profile values never reach the
+ * AI, and results carry masked values only.
+ */
+import { applyRelation, maskValue, valueShape, type Relation } from './relations.js';
+import { planWithAi, type AiCall, type PageField, type PlanStep } from './planner.js';
+
+export type TaskRunner = (body: any) => Promise<{ status: number; payload: any }>;
+
+export type PipelineDeps = {
+  task: TaskRunner;
+  profile: () => Promise<{ fields: Record<string, string> } | null>;
+  ai: AiCall | null;
+  vision: boolean;
+  loadPlan: (formKey: string) => Promise<Record<string, PlanStep>>;
+  savePlan: (formKey: string, steps: Record<string, PlanStep>, clean: boolean) => Promise<void>;
+};
+
+const SECRET_KEY = /(password|passcode|otp|one.?time|captcha|payment|card.?number|cvv|security.?code|\bpin\b|secret|token)/i;
+const NOT_INPUT = new Set(['button', 'link', 'hover', 'drag', 'drop', 'submit']);
+const CHOICE = /^(dropdown|select|radio|radio-group|mat-select|ng-dropdown|mat-radio|checkbox-group)$/;
+
+function norm(s: any) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9\u0900-\u097f]+/g, ' ').trim();
+}
+
+/** Form identity: page address without query, plus the most common section heading. */
+export function formKeyOf(url: string, fields: PageField[]) {
+  let base = '';
+  try {
+    const u = new URL(url);
+    base = u.host + u.pathname + (u.hash || '');
+  } catch { base = String(url || '').split('?')[0]; }
+  const count = new Map<string, number>();
+  for (const f of fields) if (f.heading) count.set(norm(f.heading), (count.get(norm(f.heading)) || 0) + 1);
+  let top = '';
+  let best = 0;
+  for (const [h, n] of count) if (n > best) { top = h; best = n; }
+  return (base + (top ? '::' + top.slice(0, 80) : '')).slice(0, 300);
+}
+
+export function pageFields(raw: any[]): PageField[] {
+  const seen = new Map<string, number>();
+  const out: PageField[] = [];
+  for (const f of Array.isArray(raw) ? raw : []) {
+    if (!f || !f.selector || !f.fieldId) continue;
+    const type = String(f.type || 'text');
+    if (NOT_INPUT.has(type) || f.role) continue;
+    const label = String(f.visualLabel || f.label || '').trim();
+    const heading = String(f.heading || '').trim();
+    const base = `${norm(heading)}|${norm(label)}|${type}`;
+    const n = seen.get(base) || 0;
+    seen.set(base, n + 1);
+    const maxLength = f.rules && Number(f.rules.maxLength) > 0 ? Number(f.rules.maxLength) : null;
+    out.push({
+      i: out.length,
+      selector: String(f.selector),
+      label,
+      type,
+      heading,
+      options: Array.isArray(f.options) ? f.options.map((o: any) => String(typeof o === 'string' ? o : (o && (o.text || o.label || o.value)) || '')) : (f.options === 'dynamic' ? null : null),
+      maxLength,
+      placeholder: String(f.placeholder || ''),
+      disabled: !!f.disabled,
+      frameId: Number.isFinite(Number(f.frameId)) ? Number(f.frameId) : null,
+      humanGate: f.humanGate || null,
+      canonicalKey: f.canonicalKey || null,
+      fieldKey: base + '#' + n,
+    });
+  }
+  return out;
+}
+
+/** Boxes the pipeline must never fill, with the reason shown to the operator. */
+function hardSkip(f: PageField): string | null {
+  if (f.humanGate === 'captcha') return 'CAPTCHA: the operator types it';
+  if (f.humanGate === 'otp') return 'OTP: the operator types it';
+  if (f.humanGate === 'upload' || f.type === 'file') return 'file upload: use upload_file';
+  if (f.humanGate === 'submit') return 'submit control';
+  if (f.type === 'search' || f.type === 'password') return 'not part of the application';
+  if (f.disabled) return 'locked now; it opens later on the page';
+  return null;
+}
+
+function rulesStep(f: PageField, profile: Record<string, string>, canonical: string | null): PlanStep {
+  if (canonical && profile[canonical] != null) {
+    let relation: Relation = { kind: 'identity' };
+    if (canonical === 'dob') {
+      const fmt = `${f.placeholder} ${f.label}`.toUpperCase().match(/DD[\/\-.]MM[\/\-.]YYYY|YYYY-MM-DD/);
+      if (fmt) relation = { kind: 'date', format: fmt[0] };
+    }
+    return { fieldKey: f.fieldKey, action: 'fill', profileKey: canonical, relation, reason: 'field type rule', source: 'rules' };
+  }
+  return { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'no AI configured and no rule for this box', source: 'rules' };
+}
+
+/** A choice value must be one of the options; returns the option text or null. */
+export function matchOption(value: string, options: string[] | null): string | null {
+  if (!options) return value;
+  const v = norm(value);
+  if (!v) return null;
+  const opts = options.filter((o) => norm(o) && !/^-+\s*(please\s*)?select/i.test(o) && !/^select\b/i.test(o));
+  const exact = opts.find((o) => norm(o) === v);
+  if (exact) return exact;
+  const syn: Record<string, string[]> = { male: ['m', 'पुरुष'], female: ['f', 'महिला', 'स्त्री'] };
+  for (const o of opts) {
+    const on = norm(o);
+    if ((syn[on] || []).includes(v)) return o;
+  }
+  const contains = opts.filter((o) => norm(o).includes(v) || v.includes(norm(o)));
+  return contains.length === 1 ? contains[0] : null;
+}
+
+function relationText(r: Relation | null) {
+  if (!r) return '';
+  if (r.kind === 'slice') return `slice(${r.start + 1}-${r.start + r.length})`;
+  if (r.kind === 'first_n' || r.kind === 'last_n') return `${r.kind}(${r.n})`;
+  if (r.kind === 'date_part' || r.kind === 'name_part') return `${r.kind}(${r.part})`;
+  if (r.kind === 'date') return `date(${r.format})`;
+  if (r.kind === 'constant') return 'constant';
+  return 'whole';
+}
+
+type Planned = { f: PageField; step: PlanStep; value: string | null; note: string };
+
+function resolveValues(fields: PageField[], steps: Map<string, PlanStep>, profile: Record<string, string>): Planned[] {
+  const out: Planned[] = [];
+  for (const f of fields) {
+    const skip = hardSkip(f);
+    if (skip) { out.push({ f, step: { fieldKey: f.fieldKey, action: 'skip', profileKey: null, relation: null, reason: skip, source: 'rules' }, value: null, note: skip }); continue; }
+    if (f.humanGate === 'agree') { out.push({ f, step: { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'declaration: the operator reads and ticks it', source: 'rules' }, value: null, note: '' }); continue; }
+    const step = steps.get(f.fieldKey);
+    if (!step) { out.push({ f, step: { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'not planned', source: 'rules' }, value: null, note: '' }); continue; }
+    if (step.action !== 'fill' || !step.relation) { out.push({ f, step, value: null, note: step.reason }); continue; }
+    let value = applyRelation(step.profileKey ? profile[step.profileKey] : null, step.relation);
+    if (value == null) { out.push({ f, step, value: null, note: step.profileKey && profile[step.profileKey] == null ? `profile has no ${step.profileKey}` : 'profile value does not fit this box' }); continue; }
+    if (CHOICE.test(f.type) || Array.isArray(f.options)) {
+      const opt = matchOption(value, f.options);
+      if (opt == null) { out.push({ f, step, value: null, note: 'profile value matches none of the options' }); continue; }
+      value = opt;
+    }
+    if (f.maxLength && value.length > f.maxLength) { out.push({ f, step, value: null, note: `value longer than the box (${value.length} > ${f.maxLength})` }); continue; }
+    out.push({ f, step, value, note: '' });
+  }
+  return out;
+}
+
+async function fillPlanned(task: TaskRunner, tabId: number | null, planned: Planned[]) {
+  const toFill = planned.filter((p) => p.value != null).slice(0, 80);
+  if (!toFill.length) return new Map<string, any>();
+  const out = await task({
+    task: 'fill_form',
+    tabId,
+    fields: toFill.map((p) => ({ selector: p.f.selector, value: p.value, type: p.f.type, label: p.f.label, visualLabel: p.f.label, frameId: p.f.frameId })),
+  });
+  const records = (out && out.payload && out.payload.result && out.payload.result.records) || [];
+  const bySel = new Map<string, any>();
+  for (const r of records) if (r && r.selector) bySel.set(String(r.selector), r);
+  if (out.status >= 400 || !(out.payload && out.payload.result)) {
+    const err = (out.payload && out.payload.error) || 'fill_failed';
+    for (const p of toFill) if (!bySel.has(p.f.selector)) bySel.set(p.f.selector, { result: 'failed', failReason: err });
+  }
+  return bySel;
+}
+
+const LANDED = new Set(['filled', 'chosen']);
+
+export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | null }) {
+  const tabId = args.tabId || null;
+  const notes: string[] = [];
+
+  // look
+  const read = await deps.task({ task: 'read_form', tabId });
+  const page = read.payload && read.payload.result;
+  if (read.status >= 400 || !page || page.ok === false) {
+    return { ok: false, error: (read.payload && read.payload.error) || (page && page.error) || 'read_form_failed' };
+  }
+  const fields = pageFields(page.fields);
+  if (!fields.length) return { ok: false, error: 'no_fields', url: page.url };
+  const formKey = formKeyOf(page.url || '', fields);
+  const host = (() => { try { return new URL(page.url).host; } catch { return ''; } })();
+
+  const prof = await deps.profile();
+  if (!prof) return { ok: false, error: 'profile_not_found' };
+  const profile: Record<string, string> = {};
+  for (const [k, v] of Object.entries(prof.fields || {})) if (!SECRET_KEY.test(k) && v != null && String(v).trim()) profile[k] = String(v);
+  const shapes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(profile)) shapes[k] = valueShape(v);
+
+  // plan: saved steps first, AI for the rest, rules when there is no AI
+  const saved = await deps.loadPlan(formKey).catch(() => ({} as Record<string, PlanStep>));
+  const steps = new Map<string, PlanStep>();
+  for (const f of fields) {
+    const s = saved[f.fieldKey];
+    if (s && s.action !== ('replan' as any)) steps.set(f.fieldKey, { ...s, source: 'saved' });
+  }
+  const open = fields.filter((f) => !steps.has(f.fieldKey) && !hardSkip(f) && f.humanGate !== 'agree');
+  let model: string | null = null;
+  if (open.length && deps.ai) {
+    let image: string | null = null;
+    if (deps.vision) {
+      const snap = await deps.task({ task: 'snapshot', tabId, scope: 'viewport' });
+      const img = snap.payload && snap.payload.result && snap.payload.result.image;
+      if (typeof img === 'string' && img) image = img.startsWith('data:') ? img : 'data:image/jpeg;base64,' + img;
+    }
+    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, open, shapes, image);
+    model = ai.model;
+    if (ai.error) notes.push('AI planner unavailable: ' + ai.error);
+    for (const [k, s] of ai.steps) steps.set(k, s);
+  } else if (open.length) {
+    notes.push('No AI key: rule-based plan only.');
+  }
+  for (const f of open) {
+    if (!steps.has(f.fieldKey)) steps.set(f.fieldKey, rulesStep(f, profile, f.canonicalKey || null));
+  }
+
+  // value + guard, fill, check
+  let planned = resolveValues(fields, steps, profile);
+  let records = await fillPlanned(deps.task, tabId, planned);
+
+  // repair: one more AI plan for boxes that did not land, and for planned boxes the guard refused
+  // (value longer than the box, no matching option, profile value missing for that key)
+  const failed = planned.filter((p) => p.step.action === 'fill' && p.step.source !== 'rules'
+    && (p.value == null || !LANDED.has(String((records.get(p.f.selector) || {}).result))));
+  if (failed.length && deps.ai) {
+    const why = (p: Planned) => p.value == null ? p.note : ((records.get(p.f.selector) || {}).failReason || 'not filled');
+    const note = 'These boxes could not use the first plan. ' + failed.map((p) => `box ${p.f.i}: tried ${p.step.profileKey || 'constant'} ${relationText(p.step.relation)}, result: ${why(p)}`).join('; ') + '. Choose another key, relation or option, or ask.';
+    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, failed.map((p) => p.f), shapes, null, note);
+    if (ai.steps.size) {
+      for (const [k, s] of ai.steps) steps.set(k, s);
+      const retry = resolveValues(failed.map((p) => p.f), steps, profile);
+      const changed = retry.filter((r) => {
+        const before = failed.find((x) => x.f.fieldKey === r.f.fieldKey);
+        return r.value == null || !before || r.value !== before.value;
+      });
+      const again = await fillPlanned(deps.task, tabId, changed);
+      for (const [sel, r] of again) records.set(sel, r);
+      planned = planned.map((p) => changed.find((r) => r.f.fieldKey === p.f.fieldKey) || p);
+    }
+  }
+
+  // results, questions, save
+  const rows: any[] = [];
+  const questions: any[] = [];
+  const keep: Record<string, PlanStep> = {};
+  let filled = 0, failedCount = 0;
+  for (const p of planned) {
+    const rec = records.get(p.f.selector);
+    const landed = rec && LANDED.has(String(rec.result));
+    let result = p.step.action === 'skip' ? 'skipped' : p.value == null ? 'asked' : landed ? 'filled' : 'failed';
+    if (result === 'filled') filled++;
+    if (result === 'failed') failedCount++;
+    rows.push({
+      label: p.f.label, section: p.f.heading || undefined, selector: p.f.selector,
+      result, profileKey: p.step.profileKey, relation: relationText(p.step.relation) || undefined,
+      value: p.value != null ? maskValue(p.value) : undefined,
+      reason: result === 'failed' ? ((rec && rec.failReason) || 'did not land') : (p.note || p.step.reason || undefined),
+      source: p.step.source, review: p.step.review || undefined,
+    });
+    if (result === 'asked' || result === 'failed') questions.push({ label: p.f.label, section: p.f.heading || undefined, selector: p.f.selector, why: result === 'failed' ? 'did not take the value; please fill it' : (p.note || p.step.reason) });
+    if (result === 'filled' && p.step.source !== 'rules') keep[p.f.fieldKey] = { ...p.step, source: p.step.source === 'saved' ? 'ai' : p.step.source };
+    else if (result === 'skipped' && p.step.source === 'ai') keep[p.f.fieldKey] = p.step;
+    else if (result === 'failed' && p.step.source === 'saved') keep[p.f.fieldKey] = { ...p.step, action: 'replan' as any };
+  }
+  try { await deps.savePlan(formKey, keep, failedCount === 0); } catch (e: any) { notes.push('plan not saved: ' + (e && e.message)); }
+
+  return {
+    ok: true,
+    url: page.url,
+    formKey,
+    model,
+    filled,
+    failed: failedCount,
+    asked: questions.length - failedCount,
+    fields: rows,
+    questions,
+    notes,
+  };
+}

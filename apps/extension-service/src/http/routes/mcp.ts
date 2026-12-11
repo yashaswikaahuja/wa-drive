@@ -8,6 +8,7 @@ import { Router } from 'express';
 import { userFromAuthorization } from '../auth.js';
 import { executeBrowserTask } from './browser-task.js';
 import { listWorkspaceProfiles, readWorkspaceProfile } from './profiles.js';
+import { runFormPipeline } from '../../pipeline/service.js';
 import {
   getWorkspaceProfilePolicy, listMcpProfileSessions, createProfileReadRequest,
   issueAuthorization, consumeAuthorization,
@@ -31,6 +32,7 @@ router.post('/', async (req: any, res: any) => {
   }
   const outcome = await respondToMcp(req.body, parsed.user.workspaceId, executeBrowserTask, {
     listProfiles: listWorkspaceProfiles,
+    runPipeline: runFormPipeline,
     readProfile: async (profileId: string, requestedFields: string[]) => {
       const { workspaceId, userId, mcpClientId, mcpClientName, mcpSessionId } = parsed.user as any;
       if (!mcpClientId || !mcpSessionId) return { error: 'mcp_client_session_required' };
