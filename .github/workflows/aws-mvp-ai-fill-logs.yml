@@ -60,7 +60,7 @@ jobs:
 
           echo "=== extension-service log lines: fill_request plans (since $SINCE, last 60) ==="
           docker compose logs --timestamps --since "$SINCE" extension-service </dev/null 2>&1 \
-            | grep -Ei "fill_request|buildFillMapping|preferMapsOnly|mappingSource" \
+            | grep -Ei "fill_request|\[wss-fill\]|buildFillMapping|preferMapsOnly|mappingSource" \
             | tail -n 60 | mask || true
 
           # Live probe with the key Fill uses (workspace settings.ai, else the container env key).
