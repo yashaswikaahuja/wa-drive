@@ -27,6 +27,10 @@ on:
         description: "Postgres interval for the sessions window"
         required: false
         default: "3 days"
+      profile_id:
+        description: "Profile id whose field NAMES (never values) to list; empty to skip"
+        required: false
+        default: ""
 
 jobs:
   logs:
@@ -41,12 +45,13 @@ jobs:
           HOSTS: ${{ github.event.inputs.hosts }}
           FORMS: ${{ github.event.inputs.forms }}
           SINCE_SQL: ${{ github.event.inputs.since_sql }}
+          PROFILE_ID: ${{ github.event.inputs.profile_id }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
           chmod 600 ~/.ssh/aws.pem
-          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' SINCE='$SINCE' HOSTS='$HOSTS' FORMS='$FORMS' SINCE_SQL='$SINCE_SQL' bash -s" <<'REMOTE'
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' SINCE='$SINCE' HOSTS='$HOSTS' FORMS='$FORMS' SINCE_SQL='$SINCE_SQL' PROFILE_ID='$PROFILE_ID' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/cybercontrol-docker
           mask() { sed -E 's/[0-9]{6,}/<digits>/g; s/(sk-or-[A-Za-z0-9-]{0,4})[A-Za-z0-9-]+/\1<key>/g; s/Bearer [A-Za-z0-9._-]+/Bearer <token>/g'; }
@@ -140,4 +145,15 @@ jobs:
               }
               console.log("record fields present: " + [...keysSeen].sort().join(","));
             ' 2>&1 | mask || true
+
+          # Field NAMES of one profile that have a non-empty stored value. Values are never printed.
+          # The pipeline also adds derived keys at read time (deriveProfile), so this is a lower bound.
+          if [ -n "$PROFILE_ID" ]; then
+            if printf '%s' "$PROFILE_ID" | grep -Eq '^[0-9a-f-]{36}$'; then
+              echo "=== profile $PROFILE_ID: stored keys with a value (names only) ==="
+              psql_q "SELECT string_agg(e.key, ', ' ORDER BY e.key) FROM profiles p, jsonb_each(p.data) e WHERE p.id::text = '${PROFILE_ID}' AND p.workspace_id::text LIKE '${WS}%' AND e.value NOT IN ('null'::jsonb, '\"\"'::jsonb, '{}'::jsonb);"
+            else
+              echo "profile_id must be a uuid"
+            fi
+          fi
           REMOTE
