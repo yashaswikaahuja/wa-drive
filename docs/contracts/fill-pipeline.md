@@ -48,6 +48,8 @@ Tool `fill_pipeline` with the same arguments; the result is the same JSON.
 - Plan steps carry `concept` (what the box asks for) and, for `ask`, `askKind`: `no_profile_concept`
   or `ambiguous` (#466).
 
+- `context` (#466): how much of the form the AI saw and answered: `{ boxesOnPage, assessed, batches, aiCalls, retried, notAssessed, longOptionLists }`, or `null` when no AI ran. A box the AI never answered is `asked` with reason "the AI gave no answer for this box".
+
 ## Browser tasks used
 
 `read_form`, `fill_form`, and `snapshot` (viewport) when `PIPELINE_VISION_MODEL` is set. No new

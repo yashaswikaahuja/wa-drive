@@ -2,12 +2,15 @@
  * AI planner: decides, for every box of a form, which profile key fills it and how
  * (relation), or that the operator must answer it.
  *
- * What the AI sees: page title, host, each box's label, type, options, section heading,
- * max length, placeholder and locked state; the names of the profile keys with the SHAPE of
- * each value ("12 digits", "date"); optionally a screenshot of the form taken before this run
- * typed anything. It never sees profile values.
+ * What the AI sees (form-context.ts, #466 S3-S6): the whole form every time (every box with its
+ * section and what is already decided), and for the boxes to decide all evidence the extractor
+ * found (labels, nearby text, id/name, required, rules, extractor guess, dependsOn, options);
+ * the page's sections and navigation; the names of the profile keys with the SHAPE of each value
+ * ("12 digits", "date"); optionally a screenshot taken before this run typed anything. It never
+ * sees profile values.
  */
 import { normalizeRelation, type Relation } from './relations.js';
+import { batchesOf, boxDetail, formLine, maxTokensFor, sectionsOf, type PageInfo } from './form-context.js';
 
 export type PageField = {
   i: number;
@@ -23,6 +26,13 @@ export type PageField = {
   humanGate: string | null;
   canonicalKey?: string | null;
   fieldKey: string;
+  /** Other labels the extractor saw for this box: nearby text, aria label, placeholder. */
+  alsoCalled?: string[];
+  idAttr?: string;
+  nameAttr?: string;
+  required?: boolean;
+  rules?: Record<string, any> | null;
+  dependsOn?: string | null;
 };
 
 export type PlanStep = {
@@ -36,7 +46,7 @@ export type PlanStep = {
   /** What the box means ("gender", "applicant_type"), named by the planner for every step. */
   concept?: string | null;
   /** For ask: the profile really lacks the data, or the evidence is not enough to decide. */
-  askKind?: 'no_profile_concept' | 'ambiguous' | null;
+  askKind?: 'no_profile_concept' | 'ambiguous' | 'not_assessed' | null;
 };
 
 /**
@@ -47,11 +57,13 @@ export type PlanStep = {
 export const FORM_DERIVED_CONCEPTS = new Set(['applicant_type', 'entity_type', 'applying_for', 'application_mode']);
 const PERSON_WORDS = /citizen|nationality|category|caste|religion|nativity|domicile|gender|marital|minority|disab|ex.?serviceman|birth|name|father|mother|spouse|husband|address|district|mobile|phone|e-?mail|aadha+r|income|qualification|\b(sex|dob|age|pan|state)\b/i;
 
-export type AiCall = (req: { system: string; user: string; image?: string | null }) => Promise<{ ok: boolean; content: string | null; error?: string | null; model?: string }>;
+export type AiCall = (req: { system: string; user: string; image?: string | null; maxTokens?: number }) => Promise<{ ok: boolean; content: string | null; error?: string | null; model?: string }>;
 
 const SYSTEM = [
   'You map the boxes of one Indian government or service web form to a customer profile, the way an experienced cyber cafe operator reads the form on screen.',
-  'For every box return one step. Rules:',
+  'The request has "form": every box on the page in order, for context (boxes with "decided" are already settled; do not return steps for them), and "boxes": the boxes to decide now, with all the evidence found for each. Return exactly one step for every box in "boxes". Rules:',
+  '- Read the whole form before deciding: the order of boxes, the sections and the neighbours tell you what a box means (a "Name" right after "Father\'s Details" is the father\'s name).',
+  '- Use every piece of evidence: "alsoCalled" (other labels seen near the box), "id"/"name" of the control (txtFatherName, mobile_no), "required", "rules", "placeholder" and "extractorGuess" (a hint, not a decision).',
   '- profileKey must be one of the listed profile keys, or null.',
   '- relation says how the profile value fits the box:',
   '  {"kind":"identity"} whole value;',
@@ -76,23 +88,36 @@ const SYSTEM = [
 /** An earlier proposal for a box, sent as context only: the AI decides again (#466 S33). */
 export type PlanHint = { profileKey: string | null; relation: Relation | null; concept?: string | null };
 
-export function buildPlanPrompt(page: { title: string; host: string }, fields: PageField[], profileShapes: Record<string, string>, note?: string, hints?: Record<string, PlanHint>) {
-  const boxes = fields.map((f) => ({
-    i: f.i,
-    label: f.label.slice(0, 160),
-    type: f.type,
-    section: f.heading ? f.heading.slice(0, 140) : '',
-    options: Array.isArray(f.options) ? f.options.slice(0, 25).map((o) => String(o).slice(0, 80)) : (f.options === null ? undefined : 'loaded later'),
-    maxLength: f.maxLength || undefined,
-    placeholder: f.placeholder ? f.placeholder.slice(0, 60) : undefined,
-    locked: f.disabled || undefined,
-    previous: hints && hints[f.fieldKey] ? { profileKey: hints[f.fieldKey].profileKey, relation: hints[f.fieldKey].relation, concept: hints[f.fieldKey].concept || undefined } : undefined,
-  }));
+/** What the planner is asked in one request. */
+export type PlanRequest = {
+  page: PageInfo;
+  /** Every box on the page, in order: the form as context. */
+  form: PageField[];
+  /** The boxes to decide in this request. */
+  assess: PageField[];
+  /** Boxes already settled, by fieldKey: "confirmed: father_name", "skip: CAPTCHA". */
+  decided?: Record<string, string>;
+  profileShapes: Record<string, string>;
+  note?: string;
+  hints?: Record<string, PlanHint>;
+};
+
+export function buildPlanPrompt(req: PlanRequest) {
+  const assessKeys = new Set(req.assess.map((f) => f.fieldKey));
+  const decided = req.decided || {};
   const user = JSON.stringify({
-    page: { title: page.title.slice(0, 120), host: page.host },
-    profileKeys: profileShapes,
-    boxes,
-    note: note || undefined,
+    page: {
+      title: String(req.page.title || '').slice(0, 160),
+      host: req.page.host,
+      path: req.page.path ? String(req.page.path).slice(0, 160) : undefined,
+      sections: sectionsOf(req.form),
+      navigation: req.page.navigation && req.page.navigation.length ? req.page.navigation.slice(0, 20).map((s) => String(s).slice(0, 60)) : undefined,
+      boxesOnPage: req.form.length,
+    },
+    profileKeys: req.profileShapes,
+    form: req.form.map((f) => formLine(f, assessKeys.has(f.fieldKey) ? undefined : (decided[f.fieldKey] || 'not asked now'))),
+    boxes: req.assess.map((f) => boxDetail(f, req.hints && req.hints[f.fieldKey])),
+    note: req.note || undefined,
   });
   return { system: SYSTEM, user };
 }
@@ -143,10 +168,56 @@ export function parsePlan(content: string | null, fields: PageField[], profileKe
   return out;
 }
 
-export async function planWithAi(ai: AiCall, page: { title: string; host: string }, fields: PageField[], profileShapes: Record<string, string>, image: string | null, note?: string, hints?: Record<string, PlanHint>) {
-  if (!fields.length) return { steps: new Map<string, PlanStep>(), model: null, error: null };
-  const prompt = buildPlanPrompt(page, fields, profileShapes, note, hints);
-  const res = await ai({ system: prompt.system, user: prompt.user, image });
-  if (!res || !res.ok) return { steps: new Map<string, PlanStep>(), model: res && res.model || null, error: (res && res.error) || 'ai_unavailable' };
-  return { steps: parsePlan(res.content, fields, new Set(Object.keys(profileShapes))), model: res.model || null, error: null };
+export type PlanContextStats = {
+  boxesOnPage: number;
+  assessed: number;
+  batches: number;
+  aiCalls: number;
+  retried: number;
+  notAssessed: number;
+  longOptionLists: number;
+};
+
+/**
+ * Plan the boxes in `req.assess` with the whole form as context. Large forms go in batches by
+ * section; every batch carries the full `form` list. A box the AI did not answer is asked once
+ * more; if it is still missing it becomes an `ask` with askKind `not_assessed` (#466 S4, S6).
+ */
+export async function planWithAi(ai: AiCall, req: PlanRequest, image: string | null) {
+  const steps = new Map<string, PlanStep>();
+  const stats: PlanContextStats = {
+    boxesOnPage: req.form.length, assessed: req.assess.length, batches: 0, aiCalls: 0, retried: 0, notAssessed: 0,
+    longOptionLists: req.assess.filter((f) => Array.isArray(f.options) && f.options.length > 60).length,
+  };
+  if (!req.assess.length) return { steps, model: null as string | null, error: null as string | null, stats };
+  const keys = new Set(Object.keys(req.profileShapes));
+  let model: string | null = null;
+  let error: string | null = null;
+  const batches = batchesOf(req.assess);
+  stats.batches = batches.length;
+  for (let b = 0; b < batches.length; b++) {
+    const batch = batches[b];
+    const prompt = buildPlanPrompt({ ...req, assess: batch });
+    stats.aiCalls++;
+    const res = await ai({ system: prompt.system, user: prompt.user, image: b === 0 ? image : null, maxTokens: maxTokensFor(batch.length) });
+    if (!res || !res.ok) { error = (res && res.error) || 'ai_unavailable'; model = (res && res.model) || model; break; }
+    model = res.model || model;
+    for (const [k, s] of parsePlan(res.content, batch, keys)) steps.set(k, s);
+    const missing = batch.filter((f) => !steps.has(f.fieldKey));
+    if (missing.length) {
+      stats.retried += missing.length;
+      const again = buildPlanPrompt({ ...req, assess: missing, note: [req.note, 'Your last answer had no step for these boxes. Return one step for each of them.'].filter(Boolean).join(' ') });
+      stats.aiCalls++;
+      const res2 = await ai({ system: again.system, user: again.user, image: null, maxTokens: maxTokensFor(missing.length) });
+      if (res2 && res2.ok) for (const [k, s] of parsePlan(res2.content, missing, keys)) steps.set(k, s);
+    }
+  }
+  if (!error) {
+    for (const f of req.assess) {
+      if (steps.has(f.fieldKey)) continue;
+      stats.notAssessed++;
+      steps.set(f.fieldKey, { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'the AI gave no answer for this box', source: 'ai', askKind: 'not_assessed' });
+    }
+  }
+  return { steps, model, error, stats };
 }
