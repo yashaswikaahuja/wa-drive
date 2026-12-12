@@ -104,6 +104,22 @@
                 _flushRecords();
                 continue;
               }
+              // One action boundary for every fill route (popup Fill, MCP fill_form): the live
+              // element decides, not the caller's field description (#466 S19).
+              const _guard = root.CcActionGuard && typeof root.CcActionGuard.fillBlock === 'function'
+                ? root.CcActionGuard.fillBlock(el, fieldData.visualLabel || fieldData.label || filledBySource?.[selector]?.label || '')
+                : null;
+              if (_guard) {
+                _ccRecords.push(_buildFillRecord({
+                  selector, value: '', type,
+                  label: fieldData.label || filledBySource?.[selector]?.label || selector,
+                  result: 'skipped',
+                  failReason: 'human_gate:' + _guard.gate,
+                  strategy: 'action-guard',
+                }, { rv: RUNTIME_VERSION }));
+                _flushRecords();
+                continue;
+              }
               el.scrollIntoView({ behavior: 'smooth', block: 'center' });
               await new Promise(r => setTimeout(r, 300));
             }

@@ -34,7 +34,7 @@
         const el = resolveEl(selector);
         if (!el) return 0;
         const elType = detectElType(el, type);
-        console.log('[CC] fillOne:', selector, 'elType:', elType, 'value:', value);
+        console.log('[CC] fillOne:', selector, 'elType:', elType);
         const handlers = k.fillOneHandlers || [];
         for (let i = 0; i < handlers.length; i++) {
           const r = handlers[i].try(el, selector, value, type, elType);

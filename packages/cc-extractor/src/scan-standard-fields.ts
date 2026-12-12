@@ -41,6 +41,8 @@
   var SKIP_META_SOFT_RE = /search|query|filter/i;
   var JOURNEY_RE = /\b(from|to|source|destination|origin|depart|arriv|journey|travel|station|boarding|onward|return|leaving|going|city|date)\b/i;
   var AGREEMENT_RE = /\b(i\s+)?(agree|accept|confirm|declare|certify|consent|terms|self.declaration)\b/i;
+  // A checkbox the customer must read and tick: never filled by the extension (#466 F41).
+  var DECLARATION_RE = /\b(i\s+)?(hereby|declare|declaration|certify|undertake|undertaking|consent|agree|accept|affirm|verified)\b|terms\s*(and|&)\s*conditions|घोषणा|सहमत|प्रमाणित/i;
 
   function isJourneyMeta(meta: any, label: any) {
     return JOURNEY_RE.test(String(meta || '') + ' ' + String(label || ''));
@@ -512,10 +514,14 @@
     var blob = [el && el.id, el && el.name, el && el.className, label, type].filter(Boolean).join(' ');
     if (isCarouselChrome(el, label)) return null;
     if (/captcha/i.test(blob)) return 'captcha';
+    // IBPS "Security Code", "Enter the word in the textbox as in the image" (#466 F40).
+    if (/security\s*code|verification\s*code|image\s*code|enter\s+(the\s+)?(word|text|characters|letters|code)\b[^.]{0,40}\b(image|shown|displayed|above|below|picture)|कैप्चा|सुरक्षा\s*कोड/i.test(String(label || ''))) return 'captcha';
     if (/otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return 'otp';
     if (type === 'file') return 'upload';
     if (type === 'submit') return 'submit';
     if (type === 'checkbox-agreement') return 'agree';
+    // UKSSSC "I have verified ... and wish to submit" is a plain checkbox (#466 F41).
+    if (type === 'checkbox' && DECLARATION_RE.test(String(label || ''))) return 'agree';
     return null;
   }
 
@@ -656,7 +662,10 @@
     var readOnly = hasReadonly || hasDisabled;
     if (field.type === 'search') {
       field.fillMode = 'skip';
-    } else if (field.humanGate === 'captcha' || field.humanGate === 'otp' || field.humanGate === 'upload' || field.humanGate === 'submit') {
+    } else if (field.type === 'password' || /^\W*(confirm\s+|re-?\s*enter\s+|retype\s+|new\s+)?password\b|पासवर्ड/i.test(String(field.label || ''))) {
+      // Passwords are the operator's to choose and type, even in a type="text" box (#466 F42).
+      field.fillMode = 'skip';
+    } else if (field.humanGate === 'captcha' || field.humanGate === 'otp' || field.humanGate === 'upload' || field.humanGate === 'submit' || field.humanGate === 'agree') {
       field.fillMode = 'skip';
     } else if (transliterate) {
       field.fillMode = 'auto';

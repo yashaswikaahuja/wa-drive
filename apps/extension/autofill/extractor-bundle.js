@@ -362,6 +362,7 @@ if (typeof module !== "undefined" && module.exports) {
   var SKIP_META_SOFT_RE = /search|query|filter/i;
   var JOURNEY_RE = /\b(from|to|source|destination|origin|depart|arriv|journey|travel|station|boarding|onward|return|leaving|going|city|date)\b/i;
   var AGREEMENT_RE = /\b(i\s+)?(agree|accept|confirm|declare|certify|consent|terms|self.declaration)\b/i;
+  var DECLARATION_RE = /\b(i\s+)?(hereby|declare|declaration|certify|undertake|undertaking|consent|agree|accept|affirm|verified)\b|terms\s*(and|&)\s*conditions|घोषणा|सहमत|प्रमाणित/i;
   function isJourneyMeta(meta, label) {
     return JOURNEY_RE.test(String(meta || "") + " " + String(label || ""));
   }
@@ -771,10 +772,12 @@ if (typeof module !== "undefined" && module.exports) {
     var blob = [el && el.id, el && el.name, el && el.className, label, type].filter(Boolean).join(" ");
     if (isCarouselChrome(el, label)) return null;
     if (/captcha/i.test(blob)) return "captcha";
+    if (/security\s*code|verification\s*code|image\s*code|enter\s+(the\s+)?(word|text|characters|letters|code)\b[^.]{0,40}\b(image|shown|displayed|above|below|picture)|कैप्चा|सुरक्षा\s*कोड/i.test(String(label || ""))) return "captcha";
     if (/otp/i.test(blob) && !/slide[-_]?dot/i.test(blob)) return "otp";
     if (type === "file") return "upload";
     if (type === "submit") return "submit";
     if (type === "checkbox-agreement") return "agree";
+    if (type === "checkbox" && DECLARATION_RE.test(String(label || ""))) return "agree";
     return null;
   }
   function readRules(el, label, type) {
@@ -908,7 +911,9 @@ if (typeof module !== "undefined" && module.exports) {
     var readOnly = hasReadonly || hasDisabled;
     if (field.type === "search") {
       field.fillMode = "skip";
-    } else if (field.humanGate === "captcha" || field.humanGate === "otp" || field.humanGate === "upload" || field.humanGate === "submit") {
+    } else if (field.type === "password" || /^\W*(confirm\s+|re-?\s*enter\s+|retype\s+|new\s+)?password\b|पासवर्ड/i.test(String(field.label || ""))) {
+      field.fillMode = "skip";
+    } else if (field.humanGate === "captcha" || field.humanGate === "otp" || field.humanGate === "upload" || field.humanGate === "submit" || field.humanGate === "agree") {
       field.fillMode = "skip";
     } else if (transliterate) {
       field.fillMode = "auto";
