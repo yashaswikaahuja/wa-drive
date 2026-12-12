@@ -151,7 +151,7 @@ jobs:
           if [ -n "$PROFILE_ID" ]; then
             if printf '%s' "$PROFILE_ID" | grep -Eq '^[0-9a-f-]{36}$'; then
               echo "=== profile $PROFILE_ID: stored keys with a value (names only) ==="
-              psql_q "SELECT string_agg(e.key, ', ' ORDER BY e.key) FROM profiles p, jsonb_each(p.data) e WHERE p.id::text = '${PROFILE_ID}' AND p.workspace_id::text LIKE '${WS}%' AND e.value NOT IN ('null'::jsonb, '\"\"'::jsonb, '{}'::jsonb);"
+              psql_q "SELECT string_agg(e.key, ', ' ORDER BY e.key) FROM profiles p, jsonb_each(p.data) e WHERE p.id::text = '${PROFILE_ID}' AND p.workspace_id::text LIKE '${WS}%' AND coalesce(e.value #>> '{}', '') NOT IN ('', '{}', '[]');"
             else
               echo "profile_id must be a uuid"
             fi
