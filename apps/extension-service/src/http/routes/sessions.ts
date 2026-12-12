@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pool } from '../../db/db.js';
 import { authMiddleware } from '../auth.js';
+import { redactRecords, shapeOf } from '../../privacy/redact.js';
 
 const router = Router();
 
@@ -37,7 +38,7 @@ router.post('/', authMiddleware, async ( req: any, res: any) => {
     const filled = totalFilled || 0;
     const failed = totalFailed || 0;
     // Honest totals live on records JSON; columns keep filled/failed for compat
-    const recs = Array.isArray(records) ? records : [];
+    const recs = redactRecords(Array.isArray(records) ? records : [], shapeOf);
     const enriched = {
       _metrics: {
         filled,

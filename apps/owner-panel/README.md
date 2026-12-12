@@ -15,6 +15,10 @@ owner API that runs on a cybercontrol-app VM, bound to its **tailscale IP** — 
   Cafe Hub keeps Operators only so owners can invite employees without the learning clutter.
 - **Forms editor** (`src/components/FormsPanel.tsx`): "Photo is taken live in the portal's own form"
   sets `photo_capture` (`'live'` or null). Form Directory then shows that instead of a photo spec.
+- **Fill Sessions** (`src/components/SessionsPanel.tsx`, #466 F55 S10):
+  - Planned and actual values are shown as their shape (`99/99/9999`), never in clear. That includes older sessions stored before the server started masking them.
+  - Mismatch compares shapes exactly, or uses the record's `failReason`.
+  - The source pill reads `source`, then `matchBy` (`label`, `wss-saved`, `server-ai` …). Before this change every field showed `unknown`.
 
 ## Run
 ```bash
