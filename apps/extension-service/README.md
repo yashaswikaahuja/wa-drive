@@ -107,7 +107,15 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
 
 ## Form-filling pipeline
 
-`src/pipeline/` runs the fill loop on the server (`docs/decisions/form-fill-pipeline.md`): `read_form`, plan each box (saved plan for this workspace and form, else AI, else rules), compute values from the profile on the server (`relations.ts`), guard (no OTP/CAPTCHA/upload/submit/locked boxes, no value longer than its box, choices must match an option), `fill_form`, check the read-back, repair failed boxes once with the AI, return questions, and save what worked in `form_pipeline_plans` (migration `006`, ensured at boot by `ensurePipelineSchema`).
+`src/pipeline/` runs the fill loop on the server (`docs/decisions/form-fill-pipeline.md`): `read_form`, plan each box (a confirmed saved step for this workspace and form, else AI with the earlier unconfirmed proposal as a hint, else rules), compute values from the profile on the server (`relations.ts`), guard (no OTP/CAPTCHA/upload/submit/locked boxes, no value longer than its box, choices must match an option), `fill_form`, check the read-back, repair failed boxes once with the AI, return questions, and save what worked in `form_pipeline_plans` (migration `006`, ensured at boot by `ensurePipelineSchema`) as unconfirmed proposals.
+
+- #466 rules in `planner.ts` `parsePlan` and `run.ts`:
+  - A run never confirms its own steps, and stored skips are never reused (S33, S34).
+  - A `constant` needs a form-derived `concept`. Anything about the person becomes `ask` (S28).
+  - Dropdowns about the customer use the profile key with `identity` (S29, S36).
+  - Native date boxes get `YYYY-MM-DD` (F64).
+  - Every step names a `concept`. An `ask` carries an `askKind`.
+  - Tests: `src/pipeline/pipeline.test.ts`.
 
 - Entry points: `POST /api/pipeline/run { profileId, tabId? }` (also at `/api/browser-task/pipeline/run`, which production nginx already forwards) and MCP tool `fill_pipeline`. Contract: `docs/contracts/fill-pipeline.md`.
 - The AI gets labels, sections, options, max lengths and the shape of each profile value ("12 digits"), never values. Screenshots are added only when `PIPELINE_VISION_MODEL` names a vision model.

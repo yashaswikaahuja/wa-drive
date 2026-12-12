@@ -15,8 +15,15 @@ the memory live in `apps/extension-service`, so they improve without a Chrome We
 ## The loop (`apps/extension-service/src/pipeline/run.ts`)
 
 1. **Look.** `read_form` on the tab. Input boxes only; buttons are not used.
-2. **Plan.** For each box, in order: the saved plan of this workspace for this form; else the AI;
-   else a rule from the extractor's `canonicalKey`. A plan step is a profile key plus a
+2. **Plan.** For each box, in order: a **confirmed** saved step of this workspace for this form;
+   else the AI, which also gets the box's earlier unconfirmed proposal as `previous` (a hint,
+   #466 S33); else a rule from the extractor's `canonicalKey`. Every AI step names a `concept`,
+   and an `ask` says whether the profile lacks the data (`no_profile_concept`) or the evidence
+   is not enough (`ambiguous`). A `constant` is allowed only for form-derived concepts
+   (`applicant_type`, `entity_type`, `applying_for`, `application_mode`) on a box whose label is
+   not about the person; anything else becomes `ask` (default deny, #466 S28). Dropdowns about
+   the customer take the profile key with `identity` and the server matches the option (S29,
+   S36). A native `type="date"` box always gets `YYYY-MM-DD` (F64). A plan step is a profile key plus a
    relation (`identity`, `slice`, `first_n`, `last_n`, `date_part`, `date`, `name_part`,
    `constant`), or `ask`, or `skip`.
 3. **Value.** The server applies the relation to the stored profile (`relations.ts`). Profile
@@ -30,8 +37,11 @@ the memory live in `apps/extension-service`, so they improve without a Chrome We
    once with the reason ("value longer than the box", "value_mismatch"). Changed values are
    filled again.
 8. **Ask.** Everything still open becomes a question with the box's label, section and reason.
-9. **Save.** Steps that landed (and AI skips) are saved for this workspace and form in
-   `form_pipeline_plans` (migration 006). A saved step that fails is marked for re-planning.
+9. **Save.** AI steps that landed are saved for this workspace and form in
+   `form_pipeline_plans` (migration 006) as unconfirmed proposals (`confirmed: false`, source
+   `ai`). A run never confirms its own steps; only a human confirmation (owner decision D2, not
+   built yet) sets `confirmed`. Skips are not saved (S34). A confirmed step that fails is marked
+   for re-planning.
    Nothing is written to the shared `form_mappings` document.
 
 It never clicks, never submits, never types OTP or CAPTCHA.

@@ -43,8 +43,10 @@ Tool `fill_pipeline` with the same arguments; the result is the same JSON.
 - `result`: `filled`, `failed` (typed but did not land after one repair), `asked` (no value or
   the guard refused it), `skipped` (never filled by the pipeline).
 - `value` is always masked. Full values are never returned.
-- `source`: `saved` (this workspace's plan for the form), `ai`, `rules`. `review: true` marks an
-  AI choice that follows from the form, not the profile.
+- `source`: `saved` (a **confirmed** step of this workspace's plan for the form), `ai`, `rules`.
+  `review: true` marks an AI choice that follows from the form, not the profile.
+- Plan steps carry `concept` (what the box asks for) and, for `ask`, `askKind`: `no_profile_concept`
+  or `ambiguous` (#466).
 
 ## Browser tasks used
 
@@ -54,4 +56,6 @@ extension task; works with extension 5.93.x.
 ## Storage
 
 Table `form_pipeline_plans (workspace_id, form_key, steps jsonb, status, version, runs,
-clean_runs, updated_at)`, migration `006_form_pipeline_plans.sql`, also ensured at boot.
+clean_runs, updated_at)`, migration `006_form_pipeline_plans.sql`, also ensured at boot. Each
+step in `steps` carries `confirmed` (boolean). Runs write `confirmed: false` only; an
+unconfirmed step is sent back to the AI as `previous`, never reused as is (#466 S33).

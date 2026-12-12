@@ -16,7 +16,7 @@
  * AI, and results carry masked values only.
  */
 import { applyRelation, maskValue, valueShape, type Relation } from './relations.js';
-import { planWithAi, type AiCall, type PageField, type PlanStep } from './planner.js';
+import { planWithAi, type AiCall, type PageField, type PlanHint, type PlanStep } from './planner.js';
 
 export type TaskRunner = (body: any) => Promise<{ status: number; payload: any }>;
 
@@ -145,7 +145,9 @@ function resolveValues(fields: PageField[], steps: Map<string, PlanStep>, profil
     const step = steps.get(f.fieldKey);
     if (!step) { out.push({ f, step: { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'not planned', source: 'rules' }, value: null, note: '' }); continue; }
     if (step.action !== 'fill' || !step.relation) { out.push({ f, step, value: null, note: step.reason }); continue; }
-    let value = applyRelation(step.profileKey ? profile[step.profileKey] : null, step.relation);
+    // A native date box only takes YYYY-MM-DD, whatever format the plan named (#466 F64).
+    const relation: Relation = f.type === 'date' && (step.relation.kind === 'date' || step.relation.kind === 'identity') ? { kind: 'date', format: 'YYYY-MM-DD' } : step.relation;
+    let value = applyRelation(step.profileKey ? profile[step.profileKey] : null, relation);
     if (value == null) { out.push({ f, step, value: null, note: step.profileKey && profile[step.profileKey] == null ? `profile has no ${step.profileKey}` : 'profile value does not fit this box' }); continue; }
     if (CHOICE.test(f.type) || Array.isArray(f.options)) {
       const opt = matchOption(value, f.options);
@@ -200,12 +202,17 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
   const shapes: Record<string, string> = {};
   for (const [k, v] of Object.entries(profile)) shapes[k] = valueShape(v);
 
-  // plan: saved steps first, AI for the rest, rules when there is no AI
+  // plan: confirmed steps are reused; every other box goes to the AI, with its earlier
+  // proposal sent as a hint only (#466 S33). Nothing a run wrote itself is trusted on the next
+  // run: only a human confirmation (D2) sets `confirmed`. Stored skips are never reused (S34).
   const saved = await deps.loadPlan(formKey).catch(() => ({} as Record<string, PlanStep>));
   const steps = new Map<string, PlanStep>();
+  const hints: Record<string, PlanHint> = {};
   for (const f of fields) {
-    const s = saved[f.fieldKey];
-    if (s && s.action !== ('replan' as any)) steps.set(f.fieldKey, { ...s, source: 'saved' });
+    const s: any = saved[f.fieldKey];
+    if (!s || s.action === 'replan') continue;
+    if (s.confirmed === true && s.action === 'fill') steps.set(f.fieldKey, { ...s, source: 'saved' });
+    else if (s.action === 'fill') hints[f.fieldKey] = { profileKey: s.profileKey || null, relation: s.relation || null, concept: s.concept || null };
   }
   const open = fields.filter((f) => !steps.has(f.fieldKey) && !hardSkip(f) && f.humanGate !== 'agree');
   let model: string | null = null;
@@ -216,7 +223,7 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
       const img = snap.payload && snap.payload.result && snap.payload.result.image;
       if (typeof img === 'string' && img) image = img.startsWith('data:') ? img : 'data:image/jpeg;base64,' + img;
     }
-    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, open, shapes, image);
+    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, open, shapes, image, undefined, hints);
     model = ai.model;
     if (ai.error) notes.push('AI planner unavailable: ' + ai.error);
     for (const [k, s] of ai.steps) steps.set(k, s);
@@ -271,9 +278,10 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
       source: p.step.source, review: p.step.review || undefined,
     });
     if (result === 'asked' || result === 'failed') questions.push({ label: p.f.label, section: p.f.heading || undefined, selector: p.f.selector, why: result === 'failed' ? 'did not take the value; please fill it' : (p.note || p.step.reason) });
-    if (result === 'filled' && p.step.source !== 'rules') keep[p.f.fieldKey] = { ...p.step, source: p.step.source === 'saved' ? 'ai' : p.step.source };
-    else if (result === 'skipped' && p.step.source === 'ai') keep[p.f.fieldKey] = p.step;
-    else if (result === 'failed' && p.step.source === 'saved') keep[p.f.fieldKey] = { ...p.step, action: 'replan' as any };
+    // Stored as an unconfirmed proposal with its real source; a replayed confirmed step keeps
+    // `saved`. Skips are not stored (S34). A confirmed step that failed is sent back to replan.
+    if (result === 'filled' && p.step.source === 'ai') keep[p.f.fieldKey] = { ...p.step, confirmed: false } as any;
+    else if (result === 'failed' && p.step.source === 'saved') keep[p.f.fieldKey] = { ...p.step, action: 'replan' as any, confirmed: false } as any;
   }
   try { await deps.savePlan(formKey, keep, failedCount === 0); } catch (e: any) { notes.push('plan not saved: ' + (e && e.message)); }
 
