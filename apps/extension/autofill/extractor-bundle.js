@@ -758,6 +758,18 @@ if (typeof module !== "undefined" && module.exports) {
     var en = (raw.match(/[A-Za-z]/g) || []).length;
     return hi >= 4 && en < 3;
   }
+  function isMaterializeSelectBox(el) {
+    if (!el || String(el.tagName || "").toUpperCase() !== "INPUT") return false;
+    var cls = typeof el.className === "string" ? el.className : "";
+    if (!/\bselect-dropdown\b/.test(cls)) return false;
+    var wrap = el.closest ? el.closest(".select-wrapper") : null;
+    var scope = wrap || el.parentElement;
+    try {
+      return !!(scope && scope.querySelector && scope.querySelector("select"));
+    } catch (e) {
+      return false;
+    }
+  }
   function isCarouselChrome(el, label) {
     var blob = [
       label,
@@ -833,6 +845,9 @@ if (typeof module !== "undefined" && module.exports) {
     if (!node || node.nodeType !== 1) return "";
     var tag = String(node.tagName || "").toUpperCase();
     if (tag === "LABEL" || tag === "BUTTON" || tag === "A" || tag === "SCRIPT" || tag === "STYLE") return "";
+    if (tag === "UL" || tag === "OL" || tag === "SELECT" || tag === "OPTION" || tag === "DATALIST") return "";
+    var cls = typeof node.className === "string" ? node.className : "";
+    if (/\b(select-dropdown|dropdown-content|select-wrapper|select2|chosen-|choices|caret)\b/.test(cls)) return "";
     if (hasControls(node)) return "";
     var text = cleanHeading(node.innerText != null ? node.innerText : node.textContent);
     if (!text) return "";
@@ -1151,6 +1166,7 @@ if (typeof module !== "undefined" && module.exports) {
       if (SKIP_META_SOFT_RE.test(meta) && !pageSearch && !HUMAN_GATE_RE.test(meta) && !isJourneyMeta(meta, getLabel(el) || el.placeholder || "")) return;
       if (t === "radio" && el.closest && el.closest("mat-radio-button")) return;
       if (t === "checkbox" && el.closest && el.closest("mat-checkbox")) return;
+      if (isMaterializeSelectBox(el)) return;
       if (t === "radio" && el.name) {
         if (!radioGroups[el.name]) {
           radioGroups[el.name] = {

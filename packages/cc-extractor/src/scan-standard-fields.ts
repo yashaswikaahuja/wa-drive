@@ -499,6 +499,15 @@
     return hi >= 4 && en < 3;
   }
 
+  function isMaterializeSelectBox(el: any) {
+    if (!el || String(el.tagName || '').toUpperCase() !== 'INPUT') return false;
+    var cls = typeof el.className === 'string' ? el.className : '';
+    if (!/\bselect-dropdown\b/.test(cls)) return false;
+    var wrap = el.closest ? el.closest('.select-wrapper') : null;
+    var scope = wrap || el.parentElement;
+    try { return !!(scope && scope.querySelector && scope.querySelector('select')); } catch (e) { return false; }
+  }
+
   function isCarouselChrome(el: any, label: any) {
     var blob = [
       label,
@@ -586,6 +595,11 @@
     if (!node || node.nodeType !== 1) return '';
     var tag = String(node.tagName || '').toUpperCase();
     if (tag === 'LABEL' || tag === 'BUTTON' || tag === 'A' || tag === 'SCRIPT' || tag === 'STYLE') return '';
+    // A drawn option list (Materialize "ul.select-dropdown", Select2, Chosen) is not a section
+    // title; its text is the options glued together ("SelectFemaleMaleTransgender", #466 F62).
+    if (tag === 'UL' || tag === 'OL' || tag === 'SELECT' || tag === 'OPTION' || tag === 'DATALIST') return '';
+    var cls = typeof node.className === 'string' ? node.className : '';
+    if (/\b(select-dropdown|dropdown-content|select-wrapper|select2|chosen-|choices|caret)\b/.test(cls)) return '';
     if (hasControls(node)) return '';
     var text = cleanHeading(node.innerText != null ? node.innerText : node.textContent);
     if (!text) return '';
@@ -930,6 +944,11 @@
       // the nested native input as a second independent field.
       if (t === 'radio' && el.closest && el.closest('mat-radio-button')) return;
       if (t === 'checkbox' && el.closest && el.closest('mat-checkbox')) return;
+
+      // Materialize draws a read-only text box ("input.select-dropdown") over each real <select>.
+      // The <select> is the control; the drawn box is chrome and would ask every question twice
+      // (#466 F61, Kerala HC).
+      if (isMaterializeSelectBox(el)) return;
 
       // ── Radio ──
       if (t === 'radio' && el.name) {

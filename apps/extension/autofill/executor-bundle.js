@@ -1218,7 +1218,18 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
     if (tag === "label") {
       if (el.closest && el.closest("mat-checkbox, mat-radio-button")) return false;
       if (/custom-control-label|form-check-label|rct-text/.test(cls)) return true;
-      if (el.getAttribute && el.getAttribute("for")) return true;
+      if (el.getAttribute && el.getAttribute("for")) {
+        var target = null;
+        try {
+          target = el.ownerDocument && el.ownerDocument.getElementById(el.getAttribute("for"));
+        } catch (eFor) {
+          target = null;
+        }
+        if (!target) return true;
+        var ttag = String(target.tagName || "").toLowerCase();
+        var ttype = String(target.type || target.getAttribute && target.getAttribute("type") || "").toLowerCase();
+        return ttag === "input" && (ttype === "checkbox" || ttype === "radio");
+      }
       if (el.querySelector && el.querySelector('input[type="radio"], input[type="checkbox"], .rct-checkbox')) return true;
     }
     if (/\brct-checkbox\b|\brct-title\b|\bcustom-control-label\b/.test(cls)) return true;

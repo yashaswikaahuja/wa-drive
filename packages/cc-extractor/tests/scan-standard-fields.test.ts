@@ -97,6 +97,26 @@ console.log('\nLive-test gates (#466)');
   assert("Father's Name still fillable", formFields[0] && formFields[0].fillMode, 'fill');
 }
 
+// ── #466 F61 F62: Materialize selects (Kerala HC) ──────────────────────────────
+console.log('\nMaterialize selects (#466)');
+{
+  const wrap: any = { querySelector: (s: string) => (s === 'select' ? { tagName: 'SELECT' } : null) };
+  const fake = makeInput({ id: '', name: '', className: 'select-dropdown dropdown-trigger', readOnly: true, _label: 'Gender',
+    closest: (s: string) => (s === '.select-wrapper' ? wrap : null) });
+  const real = makeInput({ id: 'firstname', name: 'firstname', _label: 'Full Name' });
+  const { formFields } = scan(makeDoc([fake, real]), helpers);
+  assert('drawn select box is not a field (F61)', formFields.map((f: any) => f.label), ['Full Name']);
+}
+{
+  const { nearestHeading } = root.CcScanStandardFields;
+  const optionList: any = { nodeType: 1, tagName: 'UL', className: 'dropdown-content select-dropdown', innerText: 'SelectFemaleMaleTransgender',
+    previousElementSibling: null, querySelector: () => null, matches: () => false,
+    // Painted like a strip, which made the old code take it for a section title.
+    ownerDocument: { defaultView: { getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)', fontWeight: '400' }) } } };
+  const sel: any = { nodeType: 1, tagName: 'SELECT', previousElementSibling: optionList, parentElement: null };
+  assert('option list is never a section heading (F62)', nearestHeading(sel), '');
+}
+
 // ── Not on screen ──────────────────────────────────────────────────────────────
 console.log('\nNot on screen');
 {
