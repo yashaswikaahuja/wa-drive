@@ -105,6 +105,13 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
    - The server pipeline calls the browser runner directly, because it needs real read-back values to verify a fill. It masks its own results.
    - Sessions stored before this change keep clear values in the database. The owner panel shows them as shapes. A one-off backfill needs owner approval.
 
+9. **Fills never teach themselves** (`src/mapping-trust.ts`, #466 S7 S8 S11 S21 S26):
+   - `form_mappings` rows are trusted for planning only when a person set them (`source` `manual` from the owner panel PATCH, or `confirmed`).
+   - Rows the runtime sync writes after a fill are stored as `agent` proposals. The sync can no longer set `manual` or `confirmed`.
+   - `resolveSavedMappings` (`ws/fill.ts`) and `/api/semantic-map` ignore proposals. Confirmed rows are reused field by field, and the AI still sees every other field. `preferMapsOnly` and the whole-form `taught-form` skip are gone.
+   - Borrowing from a sibling form needs both entries to carry the same `_meta.hostname` (S21).
+   - The wrong rows already saved (IBPS `s_kpqbpc`, UKSSSC `s_43isit`) are `agent` rows, so they no longer affect fills. They stay visible for the owner.
+   - `/api/semantic-map` logs every finished call (`sent`, `of`, `mapped`, `ms`, no values, S32).
 ## Form-filling pipeline
 
 `src/pipeline/` runs the fill loop on the server (`docs/decisions/form-fill-pipeline.md`): `read_form`, plan each box (a confirmed saved step for this workspace and form, else AI with the earlier unconfirmed proposal as a hint, else rules), compute values from the profile on the server (`relations.ts`), guard (no OTP/CAPTCHA/upload/submit/locked boxes, no value longer than its box, choices must match an option), `fill_form`, check the read-back, repair failed boxes once with the AI, return questions, and save what worked in `form_pipeline_plans` (migration `006`, ensured at boot by `ensurePipelineSchema`) as unconfirmed proposals.

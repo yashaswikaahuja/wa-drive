@@ -3,6 +3,7 @@
  * Builds a sequential-kernel mapping from taught form maps + profile + conditionals.
  */
 import { loadDoc, KEYS } from '../db/store.js';
+import { trustedMappings, sameHost } from '../mapping-trust.js';
 import { pool } from '../db/db.js';
 import { applySplitDob, parseDobParts, isFullDateWidget } from '@cybercontrol/svc-mapping-core/split-dob';
 import {
@@ -62,7 +63,10 @@ function countMapped( saved: any) {
  * Prefer exact formKey; if empty (formKey drift), pick same-hostname map with
  * the most overlapping taught labels — restores GCP-style reuse of prior maps.
  */
-function resolveSavedMappings( allMappings: any, formKey: any, hostname: any, fields: any) {
+function resolveSavedMappings( rawMappings: any, formKey: any, hostname: any, fields: any) {
+  // Only rows a person set (manual / confirmed) are reused; sync-written guesses are proposals
+  // and never plan a value (#466 S7 S9 S11 S26).
+  const allMappings = trustedMappings(rawMappings);
   const exact = (formKey && allMappings[formKey]) || {};
   const exactTaught = countMapped(exact);
   if (exactTaught > 0) {
@@ -71,8 +75,8 @@ function resolveSavedMappings( allMappings: any, formKey: any, hostname: any, fi
       via: 'exact',
       resolvedFormKey: formKey,
       exactTaughtCount: exactTaught,
-      // Exact formKey trained → fill from maps only (no AI cold-start).
-      preferMapsOnly: true,
+      // Confirmed rows are reused field by field; the AI still plans every other field (#466 S8).
+      preferMapsOnly: false,
     };
   }
 
@@ -95,8 +99,8 @@ function resolveSavedMappings( allMappings: any, formKey: any, hostname: any, fi
   let bestScore = 0;
   for (const [fk, entry] of Object.entries(allMappings || {}) as any) {
     if (!entry || typeof entry !== 'object') continue;
-    const metaHost = entry._meta?.hostname || '';
-    if (hostname && metaHost && metaHost !== hostname) continue;
+    // Never borrow from another website, or from an entry that does not say which site it is (#466 S21).
+    if (!sameHost(entry, hostname)) continue;
     let score = 0;
     for (const [lk, lv] of Object.entries(entry) as any) {
       if (lk.startsWith('_') || !lv?.profileKey) continue;
