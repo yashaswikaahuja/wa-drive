@@ -315,7 +315,8 @@ router.post('/:formKey', async ( req: any, res: any) => {
             existing.options = mappingOptionsToStore(info, existing);
           }
           if (selector && !locked) existing.selector = String(selector).slice(0, 300);
-          if (source === 'manual' || source === 'confirmed') existing.source = source;
+          // A sync never confirms a row: only the owner panel (PATCH) sets manual/confirmed (#466 S7).
+          void source;
           existing.lastSeen = today;
         } else {
           mappings[formKey][semanticKey] = {
@@ -344,7 +345,8 @@ router.post('/:formKey', async ( req: any, res: any) => {
             fills: delta.fills || 0,
             corrections: delta.corrections || 0,
             lastSeen: today,
-            source: source === 'manual' || source === 'confirmed' ? source : (profileKey ? 'agent' : 'seed'),
+            // 'agent' = a proposal from a fill; never trusted for planning (src/mapping-trust.ts).
+            source: profileKey ? 'agent' : 'seed',
           };
         }
       }

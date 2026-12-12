@@ -366,7 +366,10 @@ router.post('/semantic-map', authMiddleware, async ( req: any, res: any) => {
     let exactTaughtCount = 0;
     try {
       const { loadDoc, KEYS } = await import('../../db/store.js');
-      const allMappings = await loadDoc(KEYS.MAPPINGS);
+      const { trustedMappings, sameHost } = await import('../../mapping-trust.js');
+      // Only rows a person set (manual / confirmed) count as taught; sync-written guesses never
+      // switch the AI off (#466 S7 S8 S11). Taught fields are skipped one by one, never the form.
+      const allMappings = trustedMappings(await loadDoc(KEYS.MAPPINGS));
       const formKeyResolved = scope.form_key || '';
       let saved = (formKeyResolved && allMappings[formKeyResolved]) || {};
       const countTaught = (entry) =>
@@ -374,29 +377,12 @@ router.post('/semantic-map', authMiddleware, async ( req: any, res: any) => {
       exactTaughtCount = countTaught(saved);
       formTaughtCount = exactTaughtCount;
 
-      if (exactTaughtCount > 0) {
-        console.log(`[semantic-map] exact form ${formKeyResolved} has ${exactTaughtCount} taught key(s) — AI skipped`);
-        return res.json({
-          ok: true,
-          strategy: 'taught-form',
-          mappings: [],
-          excluded: [],
-          diagnostics: {
-            taught_form_keys: exactTaughtCount,
-            exact: true,
-            latencyMs: Date.now() - startTime,
-            note: 'Exact formKey already trained — AI cold-start skipped',
-          },
-        });
-      }
-
-      // Soft reuse: pull taught labels from same hostname for field-level skip only.
-      // Does NOT block AI for the whole request (new page on known host still gets AI).
+      // Soft reuse: confirmed labels from the same website, for field-level skip only (#466 S21).
       const host = hostname || scope.portal_id || '';
       if (host) {
         for (const entry of Object.values(allMappings || {})) {
           if (!entry || typeof entry !== 'object') continue;
-          if ((entry as any)._meta?.hostname && (entry as any)._meta.hostname !== host) continue;
+          if (!sameHost(entry, host)) continue;
           for (const [lk, lv] of Object.entries(entry) as any) {
             if (lk.startsWith('_') || !lv?.profileKey) continue;
             if (!saved[lk]) saved = { ...saved, [lk]: lv };
@@ -472,6 +458,8 @@ router.post('/semantic-map', authMiddleware, async ( req: any, res: any) => {
         };
       });
 
+    // Success is logged too, so the diagnostics workflow can tell the AI ran (#466 S32). No values.
+    console.log(`[semantic-map] form=${scope.form_key || '-'} host=${scope.portal_id || '-'} ok=${!!mapResult.ok} strategy=${mapResult.strategy || '-'} sent=${pseudoNodes.length} of=${fields.length} taughtSkipped=${taughtSkipped} mapped=${mappings.length} excluded=${(mapResult.excluded || []).length} ms=${Date.now() - startTime}`);
     return res.json({
       ok: mapResult.ok,
       strategy: mapResult.strategy,

@@ -237,6 +237,15 @@
         var saved = {};
         var mr = await fetch(backendUrl + '/mappings/' + encodeURIComponent(pk), { headers: headers });
         if (mr.ok) saved = await mr.json();
+        // Only rows a person set are reused; fill-written proposals are not (#466 S7 S8).
+        try {
+          var trustedOnly = {};
+          for (var tk in saved) {
+            var tv = saved[tk];
+            if (tk.charAt(0) === '_' || (tv && (tv.source === 'manual' || tv.source === 'confirmed'))) trustedOnly[tk] = tv;
+          }
+          saved = trustedOnly;
+        } catch (eTrust) { saved = {}; }
         var adapters = {};
         try {
           var ar = await fetch(backendUrl + '/adapters/' + encodeURIComponent(extracted.hostname), { headers: headers });

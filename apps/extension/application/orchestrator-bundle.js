@@ -614,6 +614,16 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
         var saved = {};
         var mr = await fetch(backendUrl + "/mappings/" + encodeURIComponent(pk), { headers });
         if (mr.ok) saved = await mr.json();
+        try {
+          var trustedOnly = {};
+          for (var tk in saved) {
+            var tv = saved[tk];
+            if (tk.charAt(0) === "_" || tv && (tv.source === "manual" || tv.source === "confirmed")) trustedOnly[tk] = tv;
+          }
+          saved = trustedOnly;
+        } catch (eTrust) {
+          saved = {};
+        }
         var adapters = {};
         try {
           var ar = await fetch(backendUrl + "/adapters/" + encodeURIComponent(extracted.hostname), { headers });
