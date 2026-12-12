@@ -19,15 +19,27 @@ const resultColor = (r: string) => {
   return 'hsl(var(--danger))';
 };
 
+// Older sessions were stored with clear values; show only their shape (#466 F55).
+// New sessions are stored as shapes by the extension-service already.
+function shapeOf(v: unknown): string {
+  const s = String(v == null ? '' : v);
+  return s.slice(0, 120).replace(/[0-9]/g, '9').replace(/[A-Z]/g, 'A').replace(/[a-z]/g, 'a').replace(/[^\s9Aa\-./:,@()_+#&]/g, '*');
+}
+
+// Where a field's value came from. Sessions record it as matchBy (#466 S10).
+function sourceOf(r: any): string {
+  return String(r?.source || r?.matchBy || r?.mappingSource || r?.via || '') || 'unknown';
+}
+
 function plannedOf(r: any): string {
-  if (r?.value != null && String(r.value) !== '') return String(r.value);
-  if (r?.plannedValue != null && String(r.plannedValue) !== '') return String(r.plannedValue);
+  if (r?.value != null && String(r.value) !== '') return shapeOf(r.value);
+  if (r?.plannedValue != null && String(r.plannedValue) !== '') return shapeOf(r.plannedValue);
   return '';
 }
 
 function actualOf(r: any): string | null {
-  if (r?.actualValue != null) return String(r.actualValue);
-  if (r?.actual_value != null) return String(r.actual_value);
+  if (r?.actualValue != null) return shapeOf(r.actualValue);
+  if (r?.actual_value != null) return shapeOf(r.actual_value);
   return null;
 }
 
@@ -107,7 +119,7 @@ export function SessionsPanel({ cfg }: { cfg: Config }) {
     const failedCount = records.filter((r: any) => r.result && !['filled', 'skipped', 'unmapped'].includes(r.result)).length;
     const bySrc: Record<string, number> = {};
     records.forEach((r: any) => {
-      if (r.result === 'filled') bySrc[r.source || 'unknown'] = (bySrc[r.source || 'unknown'] || 0) + 1;
+      if (r.result === 'filled') bySrc[sourceOf(r)] = (bySrc[sourceOf(r)] || 0) + 1;
     });
 
     return (
@@ -178,13 +190,15 @@ export function SessionsPanel({ cfg }: { cfg: Config }) {
               const actual = actualOf(r);
               const label = fieldLabel(r, i);
               const actualMissing = r.result === 'filled' && (actual === null || actual === undefined);
-              const mismatch =
+              // Values are shapes now (99/99/9999), so compare them exactly: a format change shows.
+              const mismatch = /mismatch/.test(String(r.failReason || '')) ||
                 !!planned
                 && actual != null
                 && actual !== ''
-                && planned.toLowerCase().replace(/[^a-z0-9]/g, '') !== actual.toLowerCase().replace(/[^a-z0-9]/g, '')
+                && planned !== actual
                 && !actual.toLowerCase().includes(planned.toLowerCase().slice(0, 6));
-              const src = r.source ? sourceStyle(r.source) : null;
+              const srcName = sourceOf(r);
+              const src = srcName !== 'unknown' ? sourceStyle(srcName) : null;
 
               return (
                 <div
@@ -245,7 +259,7 @@ export function SessionsPanel({ cfg }: { cfg: Config }) {
                     )}
                     {src && (
                       <span className="pill" style={{ background: src.bg, color: src.color, fontSize: 10, marginTop: 2, display: 'inline-block' }}>
-                        {r.source}
+                        {srcName}
                       </span>
                     )}
                     <div className="muted num" style={{ fontSize: 10, marginTop: 2 }}>{r.durationMs ?? 0}ms</div>

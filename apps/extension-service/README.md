@@ -99,6 +99,11 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
      `server_shutdown` and closes their sockets. Extensions go to Suspended and reconnect.
      Then the HTTP server and the pool close, and the service exits 0, within 8 s at most.
      Without a SIGTERM handler, `docker stop` waited 10 s and then killed the process.
+8. **Customer values never leave in clear** (`src/privacy/redact.ts`, #466 F30 F55 S20):
+   - `POST /api/sessions` stores `plannedValue`, `actualValue`, `value` and `typedValue` as their shape. Digits become `9` and letters `A`/`a`, so `15/08/1990` is stored as `99/99/9999`. A format or length mismatch can still be debugged.
+   - MCP `fill` and `fill_form` results are masked (`XXXXXXXX1234`, `R****`) by `redactingRun` in `routes/mcp.ts`.
+   - The server pipeline calls the browser runner directly, because it needs real read-back values to verify a fill. It masks its own results.
+   - Sessions stored before this change keep clear values in the database. The owner panel shows them as shapes. A one-off backfill needs owner approval.
 
 ## Form-filling pipeline
 

@@ -14,6 +14,7 @@ import {
   issueAuthorization, consumeAuthorization,
 } from '../../privacy/service.js';
 import { respondToMcp } from '../mcp-rpc.js';
+import { redactingRun } from '../../privacy/redact.js';
 import { mountOAuth, unauthorized } from '../mcp-oauth.js';
 
 const router = Router();
@@ -30,7 +31,8 @@ router.post('/', async (req: any, res: any) => {
   if (accept && !accept.includes('application/json') && !accept.includes('text/event-stream') && !accept.includes('*/*')) {
     return res.status(406).json({ error: 'accept must include application/json or text/event-stream' });
   }
-  const outcome = await respondToMcp(req.body, parsed.user.workspaceId, executeBrowserTask, {
+  // fill and fill_form results are masked before they reach the agent (#466 F30).
+  const outcome = await respondToMcp(req.body, parsed.user.workspaceId, redactingRun(executeBrowserTask), {
     listProfiles: listWorkspaceProfiles,
     runPipeline: runFormPipeline,
     readProfile: async (profileId: string, requestedFields: string[]) => {
