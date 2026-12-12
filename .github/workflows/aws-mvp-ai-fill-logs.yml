@@ -146,12 +146,13 @@ jobs:
               console.log("record fields present: " + [...keysSeen].sort().join(","));
             ' 2>&1 | mask || true
 
-          # Field NAMES of one profile that have a non-empty stored value. Values are never printed.
+          # Field NAMES of one profile that have a non-empty stored value, with the JSON kind (string,
+          # obj.value = {value: ...} that the pipeline reads, obj.no-value = object it drops). Values are never printed.
           # The pipeline also adds derived keys at read time (deriveProfile), so this is a lower bound.
           if [ -n "$PROFILE_ID" ]; then
             if printf '%s' "$PROFILE_ID" | grep -Eq '^[0-9a-f-]{36}$'; then
               echo "=== profile $PROFILE_ID: stored keys with a value (names only) ==="
-              psql_q "SELECT string_agg(e.key, ', ' ORDER BY e.key) FROM profiles p, jsonb_each(p.data) e WHERE p.id::text = '${PROFILE_ID}' AND p.workspace_id::text LIKE '${WS}%' AND coalesce(e.value #>> '{}', '') NOT IN ('', '{}', '[]');"
+              psql_q "SELECT string_agg(e.key || ':' || CASE WHEN jsonb_typeof(e.value) = 'object' THEN CASE WHEN coalesce(e.value->>'value', '') <> '' THEN 'obj.value' ELSE 'obj.no-value' END ELSE jsonb_typeof(e.value) END, ', ' ORDER BY e.key) FROM profiles p, jsonb_each(p.data) e WHERE p.id::text = '${PROFILE_ID}' AND p.workspace_id::text LIKE '${WS}%' AND coalesce(e.value #>> '{}', '') NOT IN ('', '{}', '[]');"
             else
               echo "profile_id must be a uuid"
             fi
