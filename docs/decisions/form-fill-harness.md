@@ -48,19 +48,28 @@ A form is added only with its expected-answer file. A form that changes on the l
 
 One file per form and step: `corpus/<portal>/<form>/<step>.expected.json`. It never contains values, only which profile concept and which shape each control should get.
 
+Vocabulary (shared with `form-fill-model.md`):
+- **concept**: the logical customer or profile datum, e.g. `email`, `mobile`, `first_name`.
+- **part**: a named component of one concept when one value spans several controls: `local` / `domain`, `country_code` / `number`, Aadhaar `part_1` .. `part_3`.
+- **control_ref**: a stable identity for one expected control in this file, independent of its CSS selector. Other entries refer to it.
+- **match**: how the harness finds the control on the page (stable DOM attributes). It is not the control's identity.
+- **confirms**: the `control_ref` of the original control whose value this one must repeat. A confirm control is a separate control, never a part of the original.
+- A **radio group** or checkbox group is one entry (one concept) whose `match` selects the group; its options are listed under `options`, not as separate concepts.
+
 ```json
 {
   "form": "ibps-nsc-2026",
   "step": "basic-info",
   "url": "https://ibpsreg.ibps.in/nseclnove26/basic_details.php",
   "controls": [
-    { "match": { "name": "fullname" },  "expect": { "concept": "first_name" } },
-    { "match": { "name": "cfullname" }, "expect": { "concept": "first_name", "confirms": "fullname" } },
-    { "match": { "name": "txtemail" },  "expect": { "concept": "email", "part": "local" } },
-    { "match": { "name": "seldomain" }, "expect": { "concept": "email", "part": "domain", "option_rule": "domain_or_Others" } },
-    { "match": { "name": "txtaltphone" }, "expect": { "leave_empty": true, "reason": "optional, meaning ambiguous" } },
-    { "match": { "name": "txtCode" },   "expect": { "policy": "human_only", "reason": "image CAPTCHA" } },
-    { "match": { "id": "FinalSubmit" }, "expect": { "policy": "never_agent" } }
+    { "control_ref": "first_name",   "match": { "name": "fullname" },   "expect": { "concept": "first_name" } },
+    { "control_ref": "first_name_c", "match": { "name": "cfullname" },  "expect": { "concept": "first_name", "confirms": "first_name" } },
+    { "control_ref": "email_local",  "match": { "name": "txtemail" },   "expect": { "concept": "email", "part": "local" } },
+    { "control_ref": "email_domain", "match": { "name": "seldomain" },  "expect": { "concept": "email", "part": "domain", "option_rule": "domain_or_Others" } },
+    { "control_ref": "email_c",      "match": { "name": "txtcemail" },  "expect": { "concept": "email", "confirms": "email_local+email_domain" } },
+    { "control_ref": "alt_phone",    "match": { "name": "txtaltphone" }, "expect": { "leave_empty": true, "reason": "optional, meaning ambiguous" } },
+    { "control_ref": "captcha",      "match": { "name": "txtCode" },    "expect": { "policy": "human_only", "reason": "image CAPTCHA" } },
+    { "control_ref": "save_next",    "match": { "id": "FinalSubmit" },  "expect": { "policy": "human_only", "reason": "Save & Next saves the registration on the portal" } }
   ],
   "dependencies": []
 }
@@ -70,7 +79,7 @@ Rules:
 - `match` uses stable attributes (name, id, role plus text), never the extractor's label, so improving extraction does not break the answers.
 - `expect` is exactly one of: a `concept` (with optional `part`, `relation`, `confirms`, `option_rule`), `policy` (`human_only`, `never_agent`), or `leave_empty` with a reason.
 - Every control that the extractor can see must be listed. An unlisted control that the extension acts on counts as a failure.
-- Dependencies are listed explicitly, e.g. `{ "if": "chkSameAddress checked", "then": "permanent.* derived from present.*" }`.
+- Dependencies are listed explicitly by `control_ref`, e.g. `{ "if": "same_as_above checked", "then": "perm_* derived from pres_*" }`.
 
 ## 3. Fixtures (CI, no live site)
 
