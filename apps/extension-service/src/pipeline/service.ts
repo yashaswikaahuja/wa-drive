@@ -15,10 +15,12 @@ function visionModel() {
 }
 
 function aiFor(workspaceId: string): AiCall {
-  return async ({ system, user, image }) => {
+  return async ({ system, user, image, maxTokens }) => {
+    // Output budget sized to the batch by the planner (#466 S2), 4096 when not given.
+    const budget = Math.max(512, Math.min(8000, Number(maxTokens) || 4096));
     const model = visionModel();
     if (!image || !model) {
-      const r = await callAIForWorkspace(workspaceId, { systemPrompt: system, userPrompt: user, maxTokens: 4096, temperature: 0 });
+      const r = await callAIForWorkspace(workspaceId, { systemPrompt: system, userPrompt: user, maxTokens: budget, temperature: 0 });
       return r ? { ok: r.ok, content: r.content, error: r.error, model: r.model } : { ok: false, content: null, error: 'no_ai_key' };
     }
     const keys: any = await getKeyForWorkspace(workspaceId);
@@ -30,7 +32,7 @@ function aiFor(workspaceId: string): AiCall {
         body: JSON.stringify({
           model,
           temperature: 0,
-          max_tokens: 4096,
+          max_tokens: budget,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: system },

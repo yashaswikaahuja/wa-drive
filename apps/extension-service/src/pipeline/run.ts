@@ -16,7 +16,7 @@
  * AI, and results carry masked values only.
  */
 import { applyRelation, maskValue, valueShape, type Relation } from './relations.js';
-import { planWithAi, type AiCall, type PageField, type PlanHint, type PlanStep } from './planner.js';
+import { planWithAi, type AiCall, type PageField, type PlanContextStats, type PlanHint, type PlanStep } from './planner.js';
 
 export type TaskRunner = (body: any) => Promise<{ status: number; payload: any }>;
 
@@ -79,7 +79,52 @@ export function pageFields(raw: any[]): PageField[] {
       humanGate: f.humanGate || null,
       canonicalKey: f.canonicalKey || null,
       fieldKey: base + '#' + n,
+      ...evidenceOf(f, label),
     });
+  }
+  return out;
+}
+
+/**
+ * Everything the extractor saw about a box besides its main label, for the AI (#466 S3):
+ * other labels (nearby text, aria, placeholder, Hindi label), the control's id and name, the
+ * required mark, rules and what the box depends on.
+ */
+function evidenceOf(f: any, label: string) {
+  const locs: any[] = Array.isArray(f.locators) ? f.locators : [];
+  const loc = (type: string) => {
+    const hit = locs.find((l) => l && l.type === type && l.value);
+    return hit ? String(hit.value) : '';
+  };
+  const idAttr = loc('id').replace(/^#/, '');
+  const nameAttr = (loc('name').match(/\[name="([^"]+)"\]/) || [])[1] || '';
+  const seen = new Set<string>([norm(label)]);
+  const alsoCalled: string[] = [];
+  for (const s of [f.label, f.visualLabel, loc('label-en'), loc('label-hi'), loc('nearby'), loc('aria-label'), f.placeholder]) {
+    const v = String(s || '').replace(/\s+/g, ' ').trim();
+    if (!v || seen.has(norm(v))) continue;
+    seen.add(norm(v));
+    alsoCalled.push(v.slice(0, 120));
+  }
+  const rules = f.rules && typeof f.rules === 'object' ? f.rules : null;
+  return {
+    alsoCalled,
+    idAttr: idAttr.slice(0, 80),
+    nameAttr: nameAttr.slice(0, 80),
+    required: !!(rules && rules.required),
+    rules,
+    dependsOn: f.dependsOn ? String(f.dependsOn).slice(0, 120) : null,
+  };
+}
+
+/** Visible buttons and step links: where the form sits in its flow ("Basic Information", "Save & Next"). */
+function navigationOf(raw: any[]): string[] {
+  const out: string[] = [];
+  for (const f of Array.isArray(raw) ? raw : []) {
+    if (!f || !f.role) continue;
+    const t = String(f.visualLabel || f.label || '').replace(/\s+/g, ' ').trim();
+    if (t && t.length >= 2 && !out.includes(t)) out.push(t.slice(0, 60));
+    if (out.length >= 20) break;
   }
   return out;
 }
@@ -215,6 +260,19 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
     else if (s.action === 'fill') hints[f.fieldKey] = { profileKey: s.profileKey || null, relation: s.relation || null, concept: s.concept || null };
   }
   const open = fields.filter((f) => !steps.has(f.fieldKey) && !hardSkip(f) && f.humanGate !== 'agree');
+  // The whole form goes to the AI every time; boxes it is not asked about carry what was decided.
+  const decided: Record<string, string> = {};
+  for (const f of fields) {
+    const skip = hardSkip(f);
+    const s = steps.get(f.fieldKey);
+    if (skip) decided[f.fieldKey] = 'skip: ' + skip;
+    else if (f.humanGate === 'agree') decided[f.fieldKey] = 'declaration: the customer ticks it';
+    else if (s) decided[f.fieldKey] = 'confirmed: ' + (s.profileKey || s.concept || 'value');
+  }
+  let path = '';
+  try { const u = new URL(page.url); path = u.pathname + (u.hash || ''); } catch { /* keep empty */ }
+  const planReq = { page: { title: page.title || '', host, path, navigation: navigationOf(page.fields) }, form: fields, decided, profileShapes: shapes, hints };
+  let context: PlanContextStats | null = null;
   let model: string | null = null;
   if (open.length && deps.ai) {
     let image: string | null = null;
@@ -223,8 +281,10 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
       const img = snap.payload && snap.payload.result && snap.payload.result.image;
       if (typeof img === 'string' && img) image = img.startsWith('data:') ? img : 'data:image/jpeg;base64,' + img;
     }
-    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, open, shapes, image, undefined, hints);
+    const ai = await planWithAi(deps.ai, { ...planReq, assess: open }, image);
     model = ai.model;
+    context = ai.stats;
+    if (ai.stats.notAssessed) notes.push(ai.stats.notAssessed + ' box(es) got no AI answer and are asked instead.');
     if (ai.error) notes.push('AI planner unavailable: ' + ai.error);
     for (const [k, s] of ai.steps) steps.set(k, s);
   } else if (open.length) {
@@ -245,7 +305,7 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
   if (failed.length && deps.ai) {
     const why = (p: Planned) => p.value == null ? p.note : ((records.get(p.f.selector) || {}).failReason || 'not filled');
     const note = 'These boxes could not use the first plan. ' + failed.map((p) => `box ${p.f.i}: tried ${p.step.profileKey || 'constant'} ${relationText(p.step.relation)}, result: ${why(p)}`).join('; ') + '. Choose another key, relation or option, or ask.';
-    const ai = await planWithAi(deps.ai, { title: page.title || '', host }, failed.map((p) => p.f), shapes, null, note);
+    const ai = await planWithAi(deps.ai, { ...planReq, assess: failed.map((p) => p.f), note }, null);
     if (ai.steps.size) {
       for (const [k, s] of ai.steps) steps.set(k, s);
       const retry = resolveValues(failed.map((p) => p.f), steps, profile);
@@ -290,6 +350,8 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
     url: page.url,
     formKey,
     model,
+    // How much of the form the AI saw and answered (#466 S4 S6).
+    context,
     filled,
     failed: failedCount,
     asked: questions.length - failedCount,

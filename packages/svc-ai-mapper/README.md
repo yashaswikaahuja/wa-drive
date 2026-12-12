@@ -15,6 +15,7 @@
 
 Maps form fields the planner could not map to profile keys. Server only; the extension never calls an AI.
 
+- `callAIForWorkspace` (#466 S2): the provider request has a timeout (`AI_TIMEOUT_MS`, default 60 s), so a stuck provider fails visibly. The result carries `finishReason`, where `length` means the answer was cut at `max_tokens`. Callers pass `maxTokens`; the server pipeline sizes it per batch.
 `mapUnknownFields(request)`:
 
 1. **Semantic memory first** (`src/semantic-recall.ts`, #367), when `SEMANTIC_MEMORY_ENABLED=1`. Eligible fields are looked up with `resolveFieldMappings` from svc-knowledge. An exact signature hit becomes an `auto_accept` candidate. A similar (vector) hit becomes `needs_confirmation`, unless `SEMANTIC_AUTO_ACCEPT=1`. Hits carry `knowledgeRecordId: semantic:<uuid>`.

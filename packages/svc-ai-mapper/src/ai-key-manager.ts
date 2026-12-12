@@ -398,10 +398,12 @@ export async function callAIForWorkspace(workspaceId: any, {
       headers['X-Title'] = process.env.OPENROUTER_APP_TITLE || process.env.BRAND_NAME || 'CyberControl';
     }
 
+    // Bounded wait: a stuck provider must fail visibly, not hang the fill (#466 S2).
     const res = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Number(process.env.AI_TIMEOUT_MS) || 60000),
     });
 
     if (!res.ok) {
@@ -424,6 +426,8 @@ export async function callAIForWorkspace(workspaceId: any, {
       error: null,
       model: keys.model,
       latencyMs,
+      // 'length' means the answer was cut off at max_tokens; callers re-ask the missing part.
+      finishReason: choice.finish_reason || null,
     };
   } catch (err) {
     const latencyMs = Date.now() - startTime;

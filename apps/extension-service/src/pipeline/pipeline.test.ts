@@ -17,7 +17,7 @@ const out = join(dir, 'bundle.mjs');
 await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
 const mod: any = await import(pathToFileURL(out).href);
 rmSync(dir, { recursive: true, force: true });
-const { runPipeline, parsePlan, buildPlanPrompt } = mod;
+const { runPipeline, parsePlan, buildPlanPrompt, planWithAi } = mod;
 
 // ── parsePlan: constants are default-deny (S28) ──
 const fields = [
@@ -36,7 +36,7 @@ plan = parsePlan(JSON.stringify({ steps: [{ i: 1, action: 'fill', profileKey: nu
 assert.equal(plan.get('k1').action, 'ask', 'constant without a concept is denied');
 
 // ── prompt tells the AI about dropdown identity, native dates and hints (S29 S36 F64 S33) ──
-const prompt = buildPlanPrompt({ title: 't', host: 'h' }, fields, { gender: 'one word' }, undefined, { k0: { profileKey: 'gender', relation: { kind: 'identity' }, concept: 'gender' } });
+const prompt = buildPlanPrompt({ page: { title: 't', host: 'h' }, form: fields, assess: fields, profileShapes: { gender: 'one word' }, hints: { k0: { profileKey: 'gender', relation: { kind: 'identity' }, concept: 'gender' } } });
 assert.match(prompt.system, /dropdown or radio about the customer/);
 assert.match(prompt.system, /YYYY-MM-DD/);
 assert.equal(JSON.parse(prompt.user).boxes[0].previous.profileKey, 'gender');
@@ -102,4 +102,47 @@ await runPipeline(d3, { tabId: 1 });
 const boxes3 = d3.prompts.length ? JSON.parse(d3.prompts[0].user).boxes : [];
 assert.ok(!boxes3.some((b: any) => b.label === 'Gender'), 'confirmed Gender not re-asked');
 
+// ── Complete context (#466 S3-S6) ──
+{
+  const mk = (i: number, extra: any = {}) => ({ i, selector: '#f' + i, label: 'Box ' + i, type: 'text', heading: i < 50 ? 'Personal Details' : 'Address', options: null, maxLength: null, placeholder: '', disabled: false, frameId: 0, humanGate: null, fieldKey: 'f' + i, ...extra });
+  const form = [
+    mk(0, { label: 'Name', heading: "Father's Details", idAttr: 'txtFatherName', alsoCalled: ['पिता का नाम'], required: true }),
+    mk(1, { label: 'Security Code', humanGate: 'captcha' }),
+    mk(2, { label: 'State', type: 'dropdown', options: Array.from({ length: 37 }, (_, k) => 'State ' + k) }),
+    mk(3, { label: 'District', type: 'dropdown', options: Array.from({ length: 75 }, (_, k) => 'District ' + k) }),
+  ];
+  const p = buildPlanPrompt({ page: { title: 'Form', host: 'h', path: '/apply', navigation: ['Basic Information', 'Save & Next'] }, form, assess: [form[0], form[2], form[3]], decided: { f1: 'skip: CAPTCHA' }, profileShapes: { father_name: '2 words' } });
+  const u = JSON.parse(p.user);
+  assert.equal(u.form.length, 4, 'every box on the page is sent as context');
+  assert.equal(u.form[1].decided, 'skip: CAPTCHA', 'decided boxes say what was decided');
+  assert.equal(u.boxes.length, 3);
+  assert.equal(u.boxes[0].id, 'txtFatherName', 'control id is evidence');
+  assert.deepEqual(u.boxes[0].alsoCalled, ['पिता का नाम'], 'other labels are evidence');
+  assert.equal(u.boxes[0].required, true);
+  assert.equal(u.boxes[0].section, "Father's Details");
+  assert.equal(u.boxes[1].options.length, 37, 'a 37-option list is sent in full');
+  assert.equal(u.boxes[2].options.count, 75, 'a long list is summarised, not cut silently');
+  assert.deepEqual(u.page.navigation, ['Basic Information', 'Save & Next']);
+  assert.equal(u.page.sections[0].name, "Father's Details");
+
+  // 90 boxes: batches of at most 40, each with the whole form; a box the AI skips is re-asked once, then not_assessed.
+  const big = Array.from({ length: 90 }, (_, i) => mk(i));
+  const calls: any[] = [];
+  const ai = async (req: any) => {
+    calls.push(req);
+    const u2 = JSON.parse(req.user);
+    // Answer every box except #7, never.
+    const steps = u2.boxes.filter((b: any) => b.i !== 7).map((b: any) => ({ i: b.i, action: 'ask', concept: 'x', askKind: 'ambiguous', reason: 'r' }));
+    return { ok: true, content: JSON.stringify({ steps }), model: 'm' };
+  };
+  const r = await planWithAi(ai, { page: { title: 't', host: 'h' }, form: big, assess: big, profileShapes: {} }, null);
+  assert.equal(r.stats.batches, 3);
+  assert.ok(calls.every((c) => JSON.parse(c.user).form.length === 90), 'every batch carries the whole form');
+  assert.ok(calls.every((c) => JSON.parse(c.user).boxes.length <= 40));
+  assert.ok(calls.every((c) => c.maxTokens >= 1024 && c.maxTokens <= 8000), 'output budget sized per batch');
+  assert.equal(r.stats.retried, 1, 'the missing box is asked again');
+  assert.equal(r.stats.notAssessed, 1);
+  assert.equal(r.steps.get('f7').askKind, 'not_assessed');
+  assert.equal(r.steps.size, 90, 'every box has a step');
+}
 console.log('pipeline.test.ts passed');

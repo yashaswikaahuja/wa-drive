@@ -46,15 +46,33 @@ the memory live in `apps/extension-service`, so they improve without a Chrome We
 
 It never clicks, never submits, never types OTP or CAPTCHA.
 
-## What the AI sees
+## What the AI sees (#466 S3-S6: complete context)
 
-Page title and host; for each box its label, type, section heading, options (25 at most), max
-length, placeholder and locked state; the names of the profile keys with the shape of each value
-("12 digits", "date", "2 words", "email"), never the value; keys that look like passwords, OTPs,
-PINs or card data are left out. With `PIPELINE_VISION_MODEL` set, a screenshot of the visible
-form is added. The screenshot is taken before this run types anything, but it shows whatever the
-operator already typed, so vision is off unless that variable is set.
+Built by `src/pipeline/form-context.ts`. Every request has two parts.
 
+**`form`** lists every box on the page in order, with its number, label, section and type. A box the AI is not asked about now carries what was decided, for example `confirmed: father_name`, `skip: CAPTCHA` or `declaration: the customer ticks it`. So the AI always reads the whole form, including boxes that were settled without it.
+
+**`boxes`** lists the boxes to decide now, each with all the evidence the extractor found:
+- the main label, plus `alsoCalled` (nearby text, the Hindi label, aria label, placeholder);
+- the control's `id` and `name`, such as `txtFatherName`;
+- the section and `required`;
+- `rules` (max length, digits, pattern);
+- the extractor's own `canonicalKey` as `extractorGuess`;
+- `dependsOn`;
+- the earlier unconfirmed proposal as `previous`;
+- the options.
+
+The request also carries:
+- **Page:** the title, host and path, the ordered `sections` with how many boxes each holds, and `navigation` (visible step links and buttons, such as "Basic Information … Payment" and "Save & Next").
+- **Profile keys:** the names of the profile keys with the shape of each value ("12 digits", "date", "2 words", "email"), never the value. Keys that look like passwords, OTPs, PINs or card data are left out.
+- **Screenshot:** only with `PIPELINE_VISION_MODEL` set, a screenshot of the visible form. It is taken before this run types anything, but it shows whatever the operator already typed, so vision is off unless that variable is set.
+
+Nothing is cut silently:
+- **Options.** Lists of up to 60 options go in full. A longer list (districts) goes as its count, the first 20 and last 5 options, and a note that the filler matches the profile value itself.
+- **Batches.** Forms with more than 40 boxes to decide are split into batches by section. Every batch carries the full `form` list.
+- **Output budget.** It is sized per batch (`300 + 90 × boxes`, 1024 to 8000 tokens), and the AI call has a 60 s timeout (`AI_TIMEOUT_MS`).
+- **Missing answers.** Every box in `boxes` must come back with a step. Boxes the AI skipped are asked once more. A box still missing after that becomes `ask` with `askKind: not_assessed`, so the operator sees it.
+- **Coverage report.** The result carries `context`: `boxesOnPage`, `assessed`, `batches`, `aiCalls`, `retried`, `notAssessed` and `longOptionLists`.
 AI keys are the workspace's keys (`getKeyForWorkspace`); text calls go through
 `callAIForWorkspace` and its quota.
 
