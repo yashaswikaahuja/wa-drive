@@ -946,6 +946,103 @@ if (typeof module !== "undefined") module.exports = root.CcSortFieldsByDomOrder;
 })(typeof globalThis !== "undefined" ? globalThis : this);
 if (typeof module !== "undefined") module.exports = root.CcVerifyFillValue;
 
+/* ==== action-guard.ts ==== */
+(function(root) {
+  "use strict";
+  var CAPTCHA = /captcha|security\s*code|verification\s*code|image\s*code|enter\s+(the\s+)?(word|text|characters|letters|code)\b[^.]{0,40}\b(image|shown|displayed|above|below|picture)|कैप्चा|सुरक्षा\s*कोड/i;
+  var OTP = /(?<![a-z])otp|otp(?![a-z])|one[\s-]?time[\s-]?pass|ओटीपी/i;
+  var CONTACT = /mobile|phone|e-?mail|मोबाइल|ईमेल/i;
+  var PASSWORD = /^\W*(confirm\s+|re-?\s*enter\s+|retype\s+|new\s+)?password\b|पासवर्ड/i;
+  var DECLARATION = /\b(i\s+)?(hereby|declare|declaration|certify|undertake|undertaking|consent|agree|accept|affirm|verified)\b|terms\s*(and|&)\s*conditions|घोषणा|सहमत|प्रमाणित/i;
+  var FINAL_SUBMIT = /final\s*submit|submit\s+(the\s+)?(final\s+)?(application|form)|pay\s*(now|fee|fees|online)|make\s*payment|proceed\s*to\s*pay(ment)?|confirm\s*(and|&)\s*pay|अंतिम\s*(रूप\s*से\s*)?(जमा|सबमिट)|भुगतान\s*करें/i;
+  function attr(el, name) {
+    try {
+      return el && el.getAttribute && el.getAttribute(name) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+  function labelText(el) {
+    var parts = [];
+    try {
+      if (el && el.labels && el.labels.length) {
+        for (var i = 0; i < el.labels.length; i++) parts.push(String(el.labels[i].textContent || ""));
+      }
+    } catch (e) {
+    }
+    try {
+      var wrap = el && el.closest ? el.closest("label") : null;
+      if (wrap) parts.push(String(wrap.textContent || ""));
+    } catch (e2) {
+    }
+    var by = attr(el, "aria-labelledby");
+    if (by && el && el.ownerDocument) {
+      by.split(/\s+/).forEach(function(id) {
+        try {
+          var n = el.ownerDocument.getElementById(id);
+          if (n) parts.push(String(n.textContent || ""));
+        } catch (e3) {
+        }
+      });
+    }
+    return parts.join(" ");
+  }
+  function textOf(el) {
+    if (!el) return "";
+    return [
+      el.id,
+      el.name,
+      attr(el, "aria-label"),
+      attr(el, "placeholder"),
+      attr(el, "title"),
+      typeof el.className === "string" ? el.className : "",
+      labelText(el)
+    ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  }
+  function typeOf(el) {
+    return String(el && (el.type || attr(el, "type")) || "").toLowerCase();
+  }
+  function isCheckbox(el) {
+    var t = typeOf(el);
+    var role = attr(el, "role");
+    var tag = String(el && el.tagName || "").toLowerCase();
+    return t === "checkbox" || role === "checkbox" || tag === "mat-checkbox";
+  }
+  function block(gate, reason) {
+    return { gate, reason };
+  }
+  function fillBlock(el, label) {
+    if (!el) return null;
+    var t = typeOf(el);
+    var own = [el.id, el.name, attr(el, "aria-label"), attr(el, "placeholder")].filter(Boolean).join(" ");
+    var words = labelText(el) + " " + String(label || "");
+    var blob = textOf(el) + " " + String(label || "");
+    if (t === "password" || PASSWORD.test(words.trim()) || /(^|[^a-z])(pass(word|wd)|pwd)([^a-z]|$)/i.test(own)) return block("password", "password box: the operator types it");
+    if (t === "file") return block("upload", "file box: use upload_file");
+    if (CAPTCHA.test(blob)) return block("captcha", "CAPTCHA: the operator types it");
+    var otpFirst = /^\W*(please\s+)?(enter\s+(the\s+)?)?(otp|one[\s-]?time|ओटीपी)/i.test(words.trim());
+    if (OTP.test(own) || OTP.test(words) && (otpFirst || !CONTACT.test(words))) return block("otp", "OTP: the operator types it");
+    if (isCheckbox(el) && DECLARATION.test(blob)) return block("declaration", "declaration: the customer must read and tick it");
+    return null;
+  }
+  function pressBlock(el, label) {
+    if (!el) return null;
+    var visible = String(el && (el.innerText || el.textContent || el.value) || "");
+    var blob = textOf(el) + " " + visible + " " + String(label || "");
+    if (isCheckbox(el) && DECLARATION.test(blob)) return block("declaration", "declaration: the customer must read and tick it");
+    try {
+      var tag = String(el.tagName || "").toLowerCase();
+      var target = tag === "label" ? el.control || el.htmlFor && el.ownerDocument && el.ownerDocument.getElementById(el.htmlFor) || el.querySelector && el.querySelector('input[type="checkbox"]') : null;
+      if (target && isCheckbox(target) && DECLARATION.test(blob + " " + textOf(target))) return block("declaration", "declaration: the customer must read and tick it");
+    } catch (e) {
+    }
+    if (FINAL_SUBMIT.test(blob)) return block("final_submit", "final submit or payment: the operator presses it");
+    return null;
+  }
+  root.CcActionGuard = { fillBlock, pressBlock, textOf };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+if (typeof module !== "undefined") module.exports = globalThis.CcActionGuard;
+
 /* ==== label-still-matches.ts ==== */
 (function(root) {
   "use strict";
@@ -1533,6 +1630,10 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
     if (found.field && found.field.humanOnly) {
       return { pressed: false, reason: "human_only", clicked: "", selector: found.field.selector };
     }
+    var guard = root.CcActionGuard && typeof root.CcActionGuard.pressBlock === "function" ? root.CcActionGuard.pressBlock(found.node, found.field && found.field.label || "") : null;
+    if (guard) {
+      return { pressed: false, reason: "human_only", gate: guard.gate, clicked: "", selector: found.field.selector };
+    }
     if (found.field && found.field.type === "hover") {
       fireHover(found.node);
       return { pressed: true, reason: "", clicked: labelOf(found.node), selector: found.field.selector, hovered: true };
@@ -1543,6 +1644,8 @@ if (typeof module !== "undefined") module.exports = globalThis.CcLabelStillMatch
   function elementFor(selector, doc) {
     var found = findNode({ selector }, doc);
     if (found && found.field && found.field.humanOnly) return null;
+    var guardApi = root.CcActionGuard;
+    if (found && found.node && guardApi && typeof guardApi.pressBlock === "function" && guardApi.pressBlock(found.node, found.field && found.field.label || "")) return null;
     return found && found.node ? found.node : null;
   }
   root.CcClickControl = { list, press, chooseOption, norm, elementFor, findByText };
@@ -1954,6 +2057,18 @@ if (typeof module !== "undefined") module.exports = globalThis.CcUploadFile;
       if (!target) return { ok: false, error: "nothing_there", x: Math.round(x), y: Math.round(y) };
     }
     var action = spec && spec.action === "hover" ? "hover" : spec && spec.action === "drag" ? "drag" : "click";
+    if (action === "click") {
+      var guardApi = g.CcActionGuard;
+      var pressed = null;
+      try {
+        pressed = target.closest ? target.closest('button,a,label,input,select,[role="button"],[role="checkbox"],mat-checkbox') || target : target;
+      } catch (eg) {
+        pressed = target;
+      }
+      if (guardApi && typeof guardApi.pressBlock === "function" && guardApi.pressBlock(pressed, "")) {
+        return { ok: false, error: "human_only", tag: String(pressed.tagName || "").toLowerCase() };
+      }
+    }
     if (action === "hover") {
       fire(target, point, 0, 0, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], 0);
       forceHover(target);
@@ -2284,7 +2399,9 @@ if (typeof module !== "undefined") module.exports = globalThis.CcUploadFile;
       var t = String(el2.type || "").toLowerCase();
       if (t === "password" || t === "hidden") return true;
       var blob = ((el2.name || "") + " " + (el2.id || "") + " " + (el2.getAttribute && el2.getAttribute("aria-label") || "")).toLowerCase();
-      return /captcha|otp|\bpin\b|cvv|card number/.test(blob);
+      if (/captcha|otp|\bpin\b|cvv|card number/.test(blob)) return true;
+      var guard = g.CcActionGuard;
+      return !!(guard && typeof guard.fillBlock === "function" && guard.fillBlock(el2, ""));
     }
     function emitInput(el2, data, inputType) {
       var view = doc.defaultView || g.window || g;
@@ -2455,9 +2572,14 @@ if (typeof module !== "undefined") module.exports = globalThis.CcUploadFile;
       meta: !!(spec && spec.meta)
     };
     var el = doc.activeElement || doc.body;
+    var guardApi = g.CcActionGuard;
+    function pressRefused(node) {
+      return !!(guardApi && typeof guardApi.pressBlock === "function" && guardApi.pressBlock(node, ""));
+    }
     if (selector) {
       var target = resolve(selector);
       if (!target) return { ok: false, error: "not_found" };
+      if (pressRefused(target)) return { ok: false, error: "blocked_field", tag: tagOf(target) };
       if (typeof target.scrollIntoView === "function") {
         try {
           target.scrollIntoView({ block: "center", inline: "nearest" });
@@ -2495,6 +2617,7 @@ if (typeof module !== "undefined") module.exports = globalThis.CcUploadFile;
     for (var i = 0; i < keys.length; i++) {
       var def = named(keys[i]);
       if (!def) return { ok: false, error: "unknown_key", key: String(keys[i] || "").slice(0, 40) };
+      if ((def.key === " " || def.key === "Enter") && pressRefused(el)) return { ok: false, error: "blocked_field", tag: tagOf(el) };
       fireKey(el, def, mods);
       el = doc.activeElement || el;
     }
@@ -2847,6 +2970,11 @@ if (typeof module !== "undefined") module.exports = globalThis.CcChooseAutocompl
     if (!el) {
       return { selector: field.selector, label: labelOf(field), result: "failed", failReason: "not_found", plannedValue: String(field.value || ""), actualValue: "" };
     }
+    var guardApi = root.CcActionGuard;
+    var gate = guardApi && typeof guardApi.fillBlock === "function" ? guardApi.fillBlock(el, labelOf(field)) : null;
+    if (gate) {
+      return { selector: field.selector, label: labelOf(field), result: "skipped", failReason: "human_gate:" + gate.gate, plannedValue: "", actualValue: "" };
+    }
     await deps.fill(field, el, doc);
     if (!needsList(field, el)) {
       var live = deps.resolve(field.selector, doc) || el;
@@ -2922,7 +3050,7 @@ if (typeof module !== "undefined") module.exports = globalThis.CcChooseAutocompl
         continue;
       }
       var record = await actOnce(field, doc, deps);
-      if (record.result !== "filled" && record.result !== "chosen") {
+      if (record.result !== "filled" && record.result !== "chosen" && record.result !== "skipped") {
         record = await actOnce(field, doc, deps);
       }
       records.push(record);
@@ -5341,7 +5469,7 @@ if (typeof module !== "undefined") module.exports = root.CcFillOneText;
         const el = resolveEl(selector);
         if (!el) return 0;
         const elType = detectElType(el, type);
-        console.log("[CC] fillOne:", selector, "elType:", elType, "value:", value);
+        console.log("[CC] fillOne:", selector, "elType:", elType);
         const handlers = k.fillOneHandlers || [];
         for (let i = 0; i < handlers.length; i++) {
           const r = handlers[i].try(el, selector, value, type, elType);
@@ -5403,7 +5531,7 @@ if (typeof module !== "undefined") module.exports = root.CcFillOneText;
     const fillOne = b.fillOne;
     k._seqChunks = k._seqChunks || ["baked-solid"];
     k.fillSequential = async function fillSequential() {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f, _g;
       for (const [selector, fieldData] of entries) {
         try {
           const _pauseCheck = window.__ccFillPauseCheck;
@@ -5454,16 +5582,30 @@ if (typeof module !== "undefined") module.exports = root.CcFillOneText;
             _flushRecords();
             continue;
           }
+          const _guard = root.CcActionGuard && typeof root.CcActionGuard.fillBlock === "function" ? root.CcActionGuard.fillBlock(el, fieldData.visualLabel || fieldData.label || ((_c = filledBySource == null ? void 0 : filledBySource[selector]) == null ? void 0 : _c.label) || "") : null;
+          if (_guard) {
+            _ccRecords.push(_buildFillRecord({
+              selector,
+              value: "",
+              type,
+              label: fieldData.label || ((_d = filledBySource == null ? void 0 : filledBySource[selector]) == null ? void 0 : _d.label) || selector,
+              result: "skipped",
+              failReason: "human_gate:" + _guard.gate,
+              strategy: "action-guard"
+            }, { rv: RUNTIME_VERSION }));
+            _flushRecords();
+            continue;
+          }
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           await new Promise((r) => setTimeout(r, 300));
         }
         const _t0 = Date.now();
         const _fieldCtx = {
           type,
-          label: fieldData.label || ((_c = filledBySource[selector]) == null ? void 0 : _c.label) || selector,
-          profileKey: fieldData.profileKey || ((_d = filledBySource[selector]) == null ? void 0 : _d.profileKey) || "",
+          label: fieldData.label || ((_e = filledBySource[selector]) == null ? void 0 : _e.label) || selector,
+          profileKey: fieldData.profileKey || ((_f = filledBySource[selector]) == null ? void 0 : _f.profileKey) || "",
           selector,
-          matchBy: fieldData.matchBy || ((_e = filledBySource[selector]) == null ? void 0 : _e.matchBy) || "label"
+          matchBy: fieldData.matchBy || ((_g = filledBySource[selector]) == null ? void 0 : _g.matchBy) || "label"
         };
         const _selectLike2 = /^(select|dropdown|ng-dropdown|mat-select)$/.test(type || "");
         if (_selectLike2) console.log("[CC] route:", selector, "type:", type, "isNgDropdown:", isNgDropdown, "isDependent:", isDependent, "filled:", k.filled, "elTag:", el == null ? void 0 : el.tagName, "elType:", el == null ? void 0 : el.type);

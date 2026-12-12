@@ -172,6 +172,15 @@
     if (!target) return { ok: false, error: 'nothing_there', x: Math.round(x), y: Math.round(y) };
   }
   var action = spec && spec.action === 'hover' ? 'hover' : spec && spec.action === 'drag' ? 'drag' : 'click';
+  if (action === 'click') {
+    // Same boundary as fills and click_control: no declaration tick, no final submit (#466 S19).
+    var guardApi = g.CcActionGuard;
+    var pressed = null;
+    try { pressed = target.closest ? (target.closest('button,a,label,input,select,[role="button"],[role="checkbox"],mat-checkbox') || target) : target; } catch (eg) { pressed = target; }
+    if (guardApi && typeof guardApi.pressBlock === 'function' && guardApi.pressBlock(pressed, '')) {
+      return { ok: false, error: 'human_only', tag: String(pressed.tagName || '').toLowerCase() };
+    }
+  }
   if (action === 'hover') {
     fire(target, point, 0, 0, ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'], 0);
     forceHover(target);
@@ -467,7 +476,10 @@
     var t = String(el.type || '').toLowerCase();
     if (t === 'password' || t === 'hidden') return true;
     var blob = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute && el.getAttribute('aria-label') || '')).toLowerCase();
-    return /captcha|otp|\bpin\b|cvv|card number/.test(blob);
+    if (/captcha|otp|\bpin\b|cvv|card number/.test(blob)) return true;
+    // Same boundary as fills: a box labelled "Security Code" is a CAPTCHA (#466 S19, F40).
+    var guard = g.CcActionGuard;
+    return !!(guard && typeof guard.fillBlock === 'function' && guard.fillBlock(el, ''));
   }
   function emitInput(el: any, data: any, inputType: any) {
     var view = doc.defaultView || g.window || g;
@@ -616,9 +628,14 @@
     meta: !!(spec && spec.meta),
   };
   var el = doc.activeElement || doc.body;
+  var guardApi = g.CcActionGuard;
+  function pressRefused(node: any) {
+    return !!(guardApi && typeof guardApi.pressBlock === 'function' && guardApi.pressBlock(node, ''));
+  }
   if (selector) {
     var target = resolve(selector);
     if (!target) return { ok: false, error: 'not_found' };
+    if (pressRefused(target)) return { ok: false, error: 'blocked_field', tag: tagOf(target) };
     if (typeof target.scrollIntoView === 'function') {
       try { target.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e4) { /* stay */ }
     }
@@ -647,6 +664,8 @@
   for (var i = 0; i < keys.length; i++) {
     var def = named(keys[i]);
     if (!def) return { ok: false, error: 'unknown_key', key: String(keys[i] || '').slice(0, 40) };
+    // Space or Enter on a declaration tick or a final submit button presses it (#466 S19).
+    if ((def.key === ' ' || def.key === 'Enter') && pressRefused(el)) return { ok: false, error: 'blocked_field', tag: tagOf(el) };
     fireKey(el, def, mods);
     el = doc.activeElement || el;
   }

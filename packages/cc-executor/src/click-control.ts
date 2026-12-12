@@ -526,6 +526,12 @@
     if (found.field && found.field.humanOnly) {
       return { pressed: false, reason: 'human_only', clicked: '', selector: found.field.selector };
     }
+    var guard = root.CcActionGuard && typeof root.CcActionGuard.pressBlock === 'function'
+      ? root.CcActionGuard.pressBlock(found.node, (found.field && found.field.label) || '')
+      : null;
+    if (guard) {
+      return { pressed: false, reason: 'human_only', gate: guard.gate, clicked: '', selector: found.field.selector };
+    }
     if (found.field && found.field.type === 'hover') {
       fireHover(found.node);
       return { pressed: true, reason: '', clicked: labelOf(found.node), selector: found.field.selector, hovered: true };
@@ -538,6 +544,9 @@
     var found = findNode({ selector: selector }, doc);
     // OTP and CAPTCHA controls are visible in list() but never handed to mouse_click or hover.
     if (found && found.field && found.field.humanOnly) return null;
+    // Declaration ticks and final submit / payment buttons are not handed out either (#466 S19).
+    var guardApi = root.CcActionGuard;
+    if (found && found.node && guardApi && typeof guardApi.pressBlock === 'function' && guardApi.pressBlock(found.node, (found.field && found.field.label) || '')) return null;
     return found && found.node ? found.node : null;
   }
 

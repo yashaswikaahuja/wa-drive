@@ -25,6 +25,7 @@ await writeConcatBundle({
     'resolve-cc-selector.ts',
     'sort-fields-by-dom-order.ts',
     'verify-fill-value.ts',
+    'action-guard.ts',
     'label-still-matches.ts',
     'click-control.ts',
     'upload-file-input.ts',

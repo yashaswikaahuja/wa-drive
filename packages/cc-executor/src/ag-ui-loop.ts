@@ -155,6 +155,11 @@
     if (!el) {
       return { selector: field.selector, label: labelOf(field), result: 'failed', failReason: 'not_found', plannedValue: String(field.value || ''), actualValue: '' };
     }
+    var guardApi = root.CcActionGuard;
+    var gate = guardApi && typeof guardApi.fillBlock === 'function' ? guardApi.fillBlock(el, labelOf(field)) : null;
+    if (gate) {
+      return { selector: field.selector, label: labelOf(field), result: 'skipped', failReason: 'human_gate:' + gate.gate, plannedValue: '', actualValue: '' };
+    }
     await deps.fill(field, el, doc);
     if (!needsList(field, el)) {
       var live = deps.resolve(field.selector, doc) || el;
@@ -231,7 +236,7 @@
         continue;
       }
       var record = await actOnce(field, doc, deps);
-      if (record.result !== 'filled' && record.result !== 'chosen') {
+      if (record.result !== 'filled' && record.result !== 'chosen' && record.result !== 'skipped') {
         record = await actOnce(field, doc, deps);
       }
       records.push(record);

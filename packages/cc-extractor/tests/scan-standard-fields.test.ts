@@ -81,6 +81,22 @@ for (const kw of ['captcha', 'otp']) {
   assert('id="filter" skipped', formFields.length, 0);
 }
 
+// ── #466 live tests F40 F41 F42 ────────────────────────────────────────────────
+console.log('\nLive-test gates (#466)');
+{
+  const { formFields } = scan(makeDoc([makeInput({ id: 'txtCode', name: 'txtCode', _label: 'Security Code' })]), helpers);
+  assert('IBPS "Security Code" is a CAPTCHA (F40)', formFields[0] && formFields[0].humanGate, 'captcha');
+  assert('IBPS "Security Code" fillMode skip', formFields[0] && formFields[0].fillMode, 'skip');
+}
+{
+  const { formFields } = scan(makeDoc([makeInput({ id: 'txtPassword', name: 'txtPassword', type: 'text', _label: 'Password' })]), helpers);
+  assert('type=text "Password" fillMode skip (F42)', formFields[0] && formFields[0].fillMode, 'skip');
+}
+{
+  const { formFields } = scan(makeDoc([makeInput({ id: 'txtFather', name: 'txtFather', _label: "Father's Name" })]), helpers);
+  assert("Father's Name still fillable", formFields[0] && formFields[0].fillMode, 'fill');
+}
+
 // ── Not on screen ──────────────────────────────────────────────────────────────
 console.log('\nNot on screen');
 {
