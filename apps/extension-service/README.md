@@ -5,7 +5,7 @@ Standalone API service that powers the Chrome AutoFill extension. Runs separatel
 **Layout:**
 
 ```text
-index.js                 # process entry â€” imports engines via @cybercontrol/svc-* (location-independent)
+index.js                 # process entry — imports engines via @cybercontrol/svc-* (location-independent)
 dist/                    # generated deployable bundle (pnpm build); vendors svc packages under node_modules
 src/
   http/                  # auth middleware + Express routes
@@ -15,7 +15,7 @@ scripts/                 # migrators / seed (one-shots)
 migrations/              # SQL
 ```
 
-Engines live in workspace packages (`packages/svc-*`, published later as `@cybercontrol/svc-*`), same pattern as backendâ€™s `@cybercontrol/backend-*` imports. Do **not** use relative `../packages/...` paths from this service.
+Engines live in workspace packages (`packages/svc-*`, published later as `@cybercontrol/svc-*`), same pattern as backend’s `@cybercontrol/backend-*` imports. Do **not** use relative `../packages/...` paths from this service.
 Repo map: `docs/REPO-MAP.md`.
 
 ## What it serves
@@ -24,7 +24,7 @@ Repo map: `docs/REPO-MAP.md`.
 |------|---------|------|---------|
 | `GET  /api/profiles` | List profiles for the JWT's workspace (used by extension popup) | Bearer JWT | DB `profiles` table |
 | `GET  /api/profiles/:id` | Full profile with `data` JSONB (used by autofill) | Bearer JWT | DB `profiles` |
-| `GET  /api/mappings/:formKey` | Saved field â†’ profileKey mappings | Bearer JWT | `data/form_mappings.json` |
+| `GET  /api/mappings/:formKey` | Saved field → profileKey mappings | Bearer JWT | `data/form_mappings.json` |
 | `POST /api/mappings/:formKey` | Update mapping confidence stats | Bearer JWT | `data/form_mappings.json` |
 | `PATCH /api/mappings/:formKey/:label` | Admin page: set one field's mapping (`source: manual`). Also adds it to the workspace's semantic memory, or rejects it there when the profile key is cleared (#367) | Bearer JWT | `form_mappings` + `mapping_memory` |
 | `DELETE /api/mappings/:formKey/:label` | Admin page: remove one mapping. Also rejects it in semantic memory | Bearer JWT | `form_mappings` + `mapping_memory` |
@@ -33,7 +33,7 @@ Repo map: `docs/REPO-MAP.md`.
 | `POST /api/adapters/:hostname` | Save/update an adapter (component selectors) | Bearer JWT | `data/adapters.json` |
 | `PATCH /api/adapters/:hostname/:componentClass` | Update success/failure stats | Bearer JWT | `data/adapters.json` |
 | `DELETE /api/adapters/:hostname/:componentClass` | Remove an adapter | Bearer JWT | `data/adapters.json` |
-| `GET  /health` | Health check | none | â€” |
+| `GET  /health` | Health check | none | — |
 
 MCP browser tools (`src/http/mcp-rpc.ts`, run over the socket by `src/http/routes/browser-task.ts`) are documented in `docs/mcp-browser.md`. `list_files` with a `profileId` lists only that person's files; `includeUnsorted` (boolean) is passed through so the agent can list unsorted files after asking the operator. `upload_file` takes `fit` (boolean): by default the extension fits a Hub `fileId` to the box's printed rule through `/drive/download/:fileId?fit=1` (contract `docs/contracts/drive-download-fit.md`); only `fit: false` is forwarded, to place the stored file. An omitted `frameId` is sent as null (not frame 0), so the extension searches every frame for the box and its rule.
 
@@ -51,11 +51,11 @@ to `block`. Circle maps to nothing (it is the office to apply to). See
 
 ```
 Browser (extension)
-  â””â”€ HTTPS GET https://api.cybercontrol.fun/api/profiles
-      â””â”€ nginx (GCP#1, port 443)
-          â””â”€ location /api/profiles { proxy_pass http://127.0.0.1:3300; }
-              â””â”€ extension-service (this service)
-                  â””â”€ Postgres (workspace-scoped)
+  └─ HTTPS GET https://api.cybercontrol.fun/api/profiles
+      └─ nginx (GCP#1, port 443)
+          └─ location /api/profiles { proxy_pass http://127.0.0.1:3300; }
+              └─ extension-service (this service)
+                  └─ Postgres (workspace-scoped)
 ```
 
 Other paths (`/api/auth/*`, `/api/whatsapp/*`, `/api/customers/*`, etc.) continue to hit the main hub at port 3000.
@@ -65,7 +65,7 @@ Other paths (`/api/auth/*`, `/api/whatsapp/*`, `/api/customers/*`, etc.) continu
 ```bash
 cd extension-service
 cp .env.example .env
-# Edit .env â€” set DATABASE_URL + JWT_SECRET to match the hub
+# Edit .env — set DATABASE_URL + JWT_SECRET to match the hub
 npm install
 npm run dev
 # now: curl http://localhost:3300/health
@@ -87,7 +87,7 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
 
 1. **Don't add code to the main hub** that touches profiles/mappings/adapters. Edit this service.
 2. **DATABASE_URL and JWT_SECRET must match the hub.** Mismatch = extension stops working.
-3. **DATA_DIR survives deploys.** Don't accidentally delete `/opt/extension-service/data/*.json` â€” those are the learned mappings and adapters.
+3. **DATA_DIR survives deploys.** Don't accidentally delete `/opt/extension-service/data/*.json` — those are the learned mappings and adapters.
 4. **Workspace isolation: profiles only.** Mappings + adapters are intentionally global (same site/form behaves the same for all operators).
 5. **Every mapping and adapter route needs a cafe login** (`router.use(authMiddleware)`). The store is shared by all cafes, so an open write would let anyone change how every cafe's forms are filled. Callers in the extension send `Authorization: Bearer <token>`; the 5.91-era Teach adapter save and the unused correction observer do not, and now get 401.
 6. **Never log secret material.** Startup logs say whether `JWT_SECRET` is set, not any part of it.
