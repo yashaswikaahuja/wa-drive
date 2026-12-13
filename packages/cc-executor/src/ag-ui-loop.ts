@@ -235,9 +235,15 @@
         records.push({ selector: field.selector, label: labelOf(field), result: 'skipped', failReason: 'previous_field', plannedValue: String(field.value), actualValue: '' });
         continue;
       }
-      var record = await actOnce(field, doc, deps);
-      if (record.result !== 'filled' && record.result !== 'chosen' && record.result !== 'skipped') {
+      var record;
+      try {
         record = await actOnce(field, doc, deps);
+        if (record.result !== 'filled' && record.result !== 'chosen' && record.result !== 'skipped') {
+          record = await actOnce(field, doc, deps);
+        }
+      } catch (eAct) {
+        // One box that throws must not lose the records of the whole form (#466 S38).
+        record = { selector: field.selector, label: labelOf(field), result: 'failed', failReason: 'error: ' + String((eAct && eAct.message) || eAct).slice(0, 160), plannedValue: String(field.value), actualValue: '' };
       }
       records.push(record);
       // Station/autocomplete misses still block Search. A checkbox/select

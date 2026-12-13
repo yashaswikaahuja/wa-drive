@@ -3060,9 +3060,14 @@ if (typeof module !== "undefined") module.exports = globalThis.CcChooseAutocompl
         records.push({ selector: field.selector, label: labelOf(field), result: "skipped", failReason: "previous_field", plannedValue: String(field.value), actualValue: "" });
         continue;
       }
-      var record = await actOnce(field, doc, deps);
-      if (record.result !== "filled" && record.result !== "chosen" && record.result !== "skipped") {
+      var record;
+      try {
         record = await actOnce(field, doc, deps);
+        if (record.result !== "filled" && record.result !== "chosen" && record.result !== "skipped") {
+          record = await actOnce(field, doc, deps);
+        }
+      } catch (eAct) {
+        record = { selector: field.selector, label: labelOf(field), result: "failed", failReason: "error: " + String(eAct && eAct.message || eAct).slice(0, 160), plannedValue: String(field.value), actualValue: "" };
       }
       records.push(record);
       if (record.result === "not_landed" || record.result === "no_option") stopped = true;

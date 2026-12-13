@@ -109,6 +109,29 @@ await runPipeline(d3, { tabId: 1 });
 const boxes3 = d3.prompts.length ? JSON.parse(d3.prompts[0].user).boxes : [];
 assert.ok(!boxes3.some((b: any) => b.label === 'Gender'), 'confirmed Gender not re-asked');
 
+// A fill task that returns no records says why, instead of "did not land" (#466 S38).
+{
+  const dErr: any = deps({}, aiSteps);
+  dErr.task = async (body: any) => {
+    if (body.task === 'read_form') return { status: 200, payload: { result: { ok: true, url: 'https://hc.example/Register', title: 'Register', fields: page() } } };
+    if (body.task === 'fill_form') return { status: 200, payload: { result: { ok: false, error: 'fill_threw: boom', records: [] } } };
+    return { status: 200, payload: { result: {} } };
+  };
+  dErr.ai = async () => ({ ok: true, content: JSON.stringify({ steps: aiSteps }), model: 'm' });
+  const rErr: any = await runPipeline(dErr, { tabId: 1 });
+  const nameRow = rErr.fields.find((f: any) => f.label === 'Full Name');
+  assert.equal(nameRow.result, 'failed');
+  assert.equal(nameRow.reason, 'fill_threw: boom', 'the extension error is the reason');
+  const dNone: any = deps({}, aiSteps);
+  dNone.task = async (body: any) => {
+    if (body.task === 'read_form') return { status: 200, payload: { result: { ok: true, url: 'https://hc.example/Register', title: 'Register', fields: page() } } };
+    if (body.task === 'fill_form') return { status: 200, payload: { result: { ok: true, records: [] } } };
+    return { status: 200, payload: { result: {} } };
+  };
+  const rNone: any = await runPipeline(dNone, { tabId: 1 });
+  assert.equal(rNone.fields.find((f: any) => f.label === 'Full Name').reason, 'no_record', 'a box the extension never reported is no_record');
+}
+
 // ── Complete context (#466 S3-S6) ──
 {
   const mk = (i: number, extra: any = {}) => ({ i, selector: '#f' + i, label: 'Box ' + i, type: 'text', heading: i < 50 ? 'Personal Details' : 'Address', options: null, maxLength: null, placeholder: '', disabled: false, frameId: 0, humanGate: null, fieldKey: 'f' + i, ...extra });
