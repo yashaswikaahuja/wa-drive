@@ -2920,8 +2920,11 @@ if (typeof module !== "undefined") module.exports = globalThis.CcChooseAutocompl
     return field && (field.visualLabel || field.label) || "";
   }
   function needsList(field, el) {
+    var tag = String(el && el.tagName || "").toLowerCase();
+    if (tag === "select" || tag === "textarea") return false;
+    if (/^(dropdown|select|radio|radio-group|checkbox|checkbox-group|checkbox-agreement|date|range|slider|file)$/i.test(String(field && field.type || ""))) return false;
     var label = labelOf(field).toLowerCase();
-    if (label.indexOf("station") !== -1) return true;
+    if (label.indexOf("station") !== -1 && !/police\s*station|थाना/.test(label)) return true;
     if (!el || !el.getAttribute) return false;
     return !!(el.getAttribute("aria-autocomplete") || el.getAttribute("aria-controls"));
   }

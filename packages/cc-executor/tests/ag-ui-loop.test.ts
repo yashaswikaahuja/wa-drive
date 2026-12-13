@@ -185,5 +185,15 @@ console.log('\nRadio group: the checked radio is read, not the first one (e-Shra
   assert('"No" does not match "Not applicable"', partRun.records[0].result, 'failed');
 }
 
+console.log('\nOnly typed boxes are station lists (#466 S38)');
+{
+  const input = { tagName: 'INPUT', getAttribute() { return null; } };
+  const select = { tagName: 'SELECT', getAttribute() { return null; } };
+  assert('IRCTC From station is a list', api.needsList({ visualLabel: 'Enter From station. Input is Mandatory.', type: 'text' }, input), true);
+  assert('a Police Station dropdown is not a list', api.needsList({ visualLabel: 'थाना / Police Station *', type: 'dropdown' }, select), false);
+  assert('a <select> is never a list', api.needsList({ visualLabel: 'Boarding Station', type: 'text' }, select), false);
+  assert('a Police Station text box is not a list', api.needsList({ visualLabel: 'Police Station', type: 'text' }, input), false);
+}
+
 if (failed) { console.error('\n' + failed + ' failed'); process.exit(1); }
 console.log('\n' + passed + ' passed');
