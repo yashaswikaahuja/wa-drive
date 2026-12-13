@@ -33,7 +33,7 @@ console.log('mapping-trust.test.ts passed');
     gender: { profileKey: 'sex', label: 'Gender', delta: { fills: 1 } },
     name: { profileKey: 'name', relation: { kind: 'identity' }, label: 'Name', delta: { fills: 1 } },
     purpose: { profileKey: null, label: 'Purpose' },
-  }, { hostname: 'example.gov.in' });
+  }, { hostname: 'example.gov.in' }, (info: any) => (Array.isArray(info.options) ? info.options : null));
   assert.equal(all.f1.gender.profileKey, 'gender', 'an owner row is not overwritten');
   assert.equal(all.f1.name.source, 'agent', 'a new row with a key is an agent proposal');
   assert.equal(all.f1.purpose.source, 'seed', 'a new row without a key is a seed');

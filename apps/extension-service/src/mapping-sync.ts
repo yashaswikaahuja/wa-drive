@@ -4,9 +4,10 @@
  * New rows with a profile key are 'agent' proposals, never trusted for planning
  * (src/mapping-trust.ts); rows the owner set (manual/confirmed) are not overwritten.
  */
-import { mappingOptionsToStore } from '@cybercontrol/svc-mapping-core/persist-options';
+/** `mappingOptionsToStore` from @cybercontrol/svc-mapping-core/persist-options, passed in so this module has no build-time dependency. */
+export type OptionsToStore = (info: any, existing: any) => any;
 
-export function mergeFieldSync(mappings: Record<string, any>, formKey: string, updates: Record<string, any> | null | undefined, meta: Record<string, any> | null | undefined) {
+export function mergeFieldSync(mappings: Record<string, any>, formKey: string, updates: Record<string, any> | null | undefined, meta: Record<string, any> | null | undefined, mappingOptionsToStore: OptionsToStore) {
   const today = new Date().toISOString().slice(0, 10);
   if (!mappings[formKey]) mappings[formKey] = {};
   if (meta) {

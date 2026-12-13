@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { mappingOptionsToStore } from '@cybercontrol/svc-mapping-core/persist-options';
 import { authMiddleware } from '../auth.js';
 import { pool } from '../../db/db.js';
 import { guessProfileKey } from './label-mapper.js';
@@ -258,7 +259,7 @@ router.post('/:formKey', async ( req: any, res: any) => {
   const { updates, meta } = req.body || {};
   if (!updates && !meta) return res.status(400).json({ error: 'updates or meta required' });
   const formKey = req.params.formKey;
-  await mutate((mappings) => mergeFieldSync(mappings, formKey, updates, meta));
+  await mutate((mappings) => mergeFieldSync(mappings, formKey, updates, meta, mappingOptionsToStore));
   res.json({ ok: true });
 });
 
