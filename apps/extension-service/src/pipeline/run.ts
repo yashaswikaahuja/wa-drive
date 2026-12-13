@@ -27,6 +27,8 @@ export type PipelineDeps = {
   vision: boolean;
   loadPlan: (formKey: string) => Promise<Record<string, PlanStep>>;
   savePlan: (formKey: string, steps: Record<string, PlanStep>, clean: boolean) => Promise<void>;
+  /** Record every box and its planned profile key in the shared mappings document (Mappings panel), as unconfirmed proposals (#466 S38). */
+  recordMappings?: (formKey: string, updates: Record<string, any>, meta: Record<string, any>) => Promise<void>;
 };
 
 const SECRET_KEY = /(password|passcode|otp|one.?time|captcha|payment|card.?number|cvv|security.?code|\bpin\b|secret|token)/i;
@@ -347,6 +349,33 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
     else if (result === 'failed' && p.step.source === 'saved') keep[p.f.fieldKey] = { ...p.step, action: 'replan' as any, confirmed: false } as any;
   }
   try { await deps.savePlan(formKey, keep, failedCount === 0); } catch (e: any) { notes.push('plan not saved: ' + (e && e.message)); }
+  // The in-page fill recorded every box it saw (POST /mappings/:formKey); popup Fill on the
+  // pipeline must keep doing that, or the Mappings panel stops growing (#466 S38). Rows stay
+  // 'agent' proposals: nothing here is trusted for planning until the owner confirms it.
+  if (deps.recordMappings) {
+    const updates: Record<string, any> = {};
+    for (const p of planned) {
+      const result = p.step.action === 'skip' ? 'skipped' : p.value == null ? 'asked' : LANDED.has(String((records.get(p.f.selector) || {}).result)) ? 'filled' : 'failed';
+      const key = p.step.action === 'fill' && p.step.profileKey ? p.step.profileKey : null;
+      updates[p.f.fieldKey] = {
+        profileKey: key,
+        relation: key && p.step.relation ? p.step.relation : (key ? { kind: 'unknown' } : null),
+        label: p.f.label || p.f.selector,
+        type: p.f.type,
+        order: p.f.i,
+        options: Array.isArray(p.f.options) ? p.f.options.slice(0, 200) : null,
+        section: p.f.heading || null,
+        selector: p.f.selector,
+        canonicalKey: p.f.canonicalKey || null,
+        humanGate: p.f.humanGate || null,
+        needsReview: result !== 'filled',
+        delta: { fills: result === 'filled' ? 1 : 0, corrections: 0 },
+      };
+    }
+    try {
+      await deps.recordMappings(formKey, updates, { hostname: host, title: page.title || '', lastSeen: new Date().toISOString().slice(0, 10), syncVersion: 3, recordedBy: 'pipeline' });
+    } catch (e: any) { notes.push('mappings not recorded: ' + (e && e.message)); }
+  }
 
   return {
     ok: true,
