@@ -15,7 +15,8 @@
  * It never clicks, never submits, never touches OTP or CAPTCHA. Profile values never reach the
  * AI, and results carry masked values only.
  */
-import { applyRelation, maskValue, valueShape, type Relation } from './relations.js';
+import { applyRelation, maskValue, normalizeRelation, valueShape, type Relation } from './relations.js';
+import { isOwnerRow, pickMappingEntry, rowFor } from './mapping-link.js';
 import { planWithAi, type AiCall, type PageField, type PlanContextStats, type PlanHint, type PlanStep } from './planner.js';
 
 export type TaskRunner = (body: any) => Promise<{ status: number; payload: any }>;
@@ -29,6 +30,8 @@ export type PipelineDeps = {
   savePlan: (formKey: string, steps: Record<string, PlanStep>, clean: boolean) => Promise<void>;
   /** Record every box and its planned profile key in the shared mappings document (Mappings panel), as unconfirmed proposals (#466 S38). */
   recordMappings?: (formKey: string, updates: Record<string, any>, meta: Record<string, any>) => Promise<void>;
+  /** The shared form_mappings document: owner-set rows are applied, other rows are AI hints (#466 S38). */
+  loadMappings?: () => Promise<Record<string, any>>;
 };
 
 const SECRET_KEY = /(password|passcode|otp|one.?time|captcha|payment|card.?number|cvv|security.?code|\bpin\b|secret|token)/i;
@@ -258,7 +261,32 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
   const saved = await deps.loadPlan(formKey).catch(() => ({} as Record<string, PlanStep>));
   const steps = new Map<string, PlanStep>();
   const hints: Record<string, PlanHint> = {};
+  // The form's entry in Mappings (#466 S38): a row the owner set or confirmed is applied as is;
+  // any other row with a profile key is a hint for the AI. The run records back into this entry.
+  let link: { key: string; entry: any } | null = null;
+  if (deps.loadMappings) {
+    try { link = pickMappingEntry(await deps.loadMappings(), host, fields, page.semanticFormKey || null); } catch { link = null; }
+  }
+  const rowKeyOf = new Map<string, string>();
+  if (link) {
+    for (const f of fields) {
+      const hit = rowFor(link.entry, f);
+      if (!hit) continue;
+      rowKeyOf.set(f.fieldKey, hit[0]);
+      const row = hit[1];
+      if (isOwnerRow(row) && !hardSkip(f) && f.humanGate !== 'agree') {
+        const unknown = !row.relation || !row.relation.kind || row.relation.kind === 'unknown';
+        const rel = unknown ? { kind: 'identity' } : normalizeRelation(row.relation);
+        if (rel) {
+          steps.set(f.fieldKey, { fieldKey: f.fieldKey, action: 'fill', profileKey: String(row.profileKey), relation: rel, reason: 'owner mapping', source: 'saved', confirmed: true } as any);
+          continue;
+        }
+      }
+      if (row.profileKey) hints[f.fieldKey] = { profileKey: String(row.profileKey), relation: normalizeRelation(row.relation), concept: row.canonicalKey || null };
+    }
+  }
   for (const f of fields) {
+    if (steps.has(f.fieldKey)) continue;
     const s: any = saved[f.fieldKey];
     if (!s || s.action === 'replan') continue;
     if (s.confirmed === true && s.action === 'fill') steps.set(f.fieldKey, { ...s, source: 'saved' });
@@ -357,7 +385,7 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
     for (const p of planned) {
       const result = p.step.action === 'skip' ? 'skipped' : p.value == null ? 'asked' : LANDED.has(String((records.get(p.f.selector) || {}).result)) ? 'filled' : 'failed';
       const key = p.step.action === 'fill' && p.step.profileKey ? p.step.profileKey : null;
-      updates[p.f.fieldKey] = {
+      updates[rowKeyOf.get(p.f.fieldKey) || p.f.fieldKey] = {
         profileKey: key,
         relation: key && p.step.relation ? p.step.relation : (key ? { kind: 'unknown' } : null),
         label: p.f.label || p.f.selector,
@@ -373,7 +401,11 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
       };
     }
     try {
-      await deps.recordMappings(formKey, updates, { hostname: host, title: page.title || '', lastSeen: new Date().toISOString().slice(0, 10), syncVersion: 3, recordedBy: 'pipeline' });
+      // One entry per form: the linked one, else the extension's form key, else the pipeline's.
+      const target = link ? link.key : (page.semanticFormKey || formKey);
+      const meta: Record<string, any> = { hostname: host.replace(/:\d+$/, ''), title: page.title || '', lastSeen: new Date().toISOString().slice(0, 10), syncVersion: 3 };
+      if (!link) meta.recordedBy = 'pipeline';
+      await deps.recordMappings(target, updates, meta);
     } catch (e: any) { notes.push('mappings not recorded: ' + (e && e.message)); }
   }
 

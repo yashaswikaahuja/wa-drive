@@ -111,6 +111,30 @@ assert.ok(!boxes3.some((b: any) => b.label === 'Gender'), 'confirmed Gender not 
 
 // A fill task that returns no records says why, instead of "did not land" (#466 S38).
 {
+  // The run uses the form's existing Mappings entry and records into it (S38).
+  const existing = {
+    s_old123: {
+      _meta: { hostname: 'hc.example' },
+      full_name_row: { label: 'Full Name', profileKey: 'name', relation: { kind: 'identity' }, source: 'manual' },
+      gender_row: { label: 'Gender', profileKey: 'gender', relation: { kind: 'identity' }, source: 'agent' },
+      dob_row: { label: 'Date Of Birth', profileKey: 'dob', source: 'agent' },
+    },
+    other_host: { _meta: { hostname: 'elsewhere.example' }, a: { label: 'Full Name', profileKey: 'x', source: 'manual' } },
+  };
+  const dLink: any = deps({}, aiSteps);
+  const recorded: any[] = [];
+  dLink.loadMappings = async () => existing;
+  dLink.recordMappings = async (formKey: string, updates: any, meta: any) => { recorded.push({ formKey, updates, meta }); };
+  const rLink: any = await runPipeline(dLink, { tabId: 1 });
+  const asked = JSON.parse(dLink.prompts[0].user).boxes;
+  assert.ok(!asked.some((b: any) => b.label === 'Full Name'), 'an owner row is applied without the AI');
+  assert.equal(rLink.fields.find((f: any) => f.label === 'Full Name').result, 'filled');
+  assert.equal(asked.find((b: any) => b.label === 'Gender').previous.profileKey, 'gender', 'an agent row is a hint');
+  assert.equal(recorded[0].formKey, 's_old123', 'recorded into the existing entry, not a new one');
+  assert.ok(recorded[0].updates.full_name_row && recorded[0].updates.gender_row, 'recorded onto the existing rows');
+  assert.equal(recorded[0].meta.recordedBy, undefined);
+}
+{
   // Every box is recorded for the Mappings panel, with its planned key (S38).
   const dRec: any = deps({}, aiSteps);
   const recorded: any[] = [];
