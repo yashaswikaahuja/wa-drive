@@ -6,7 +6,7 @@ import { callAIForWorkspace, getKeyForWorkspace } from '@cybercontrol/svc-ai-map
 import { executeBrowserTask } from '../http/routes/browser-task.js';
 import { readWorkspaceProfile } from '../http/routes/profiles.js';
 import { loadPlan, savePlan } from './plan-store.js';
-import { mutateDoc, KEYS } from '../db/store.js';
+import { loadDoc, mutateDoc, KEYS } from '../db/store.js';
 import { mergeFieldSync } from '../mapping-sync.js';
 import { mappingOptionsToStore } from '@cybercontrol/svc-mapping-core/persist-options';
 import { runPipeline, type PipelineDeps } from './run.js';
@@ -64,6 +64,7 @@ export function pipelineDeps(workspaceId: string, profileId: string): PipelineDe
     loadPlan: (formKey) => loadPlan(workspaceId, formKey),
     savePlan: (formKey, steps, clean) => savePlan(workspaceId, formKey, steps, clean),
     recordMappings: async (formKey, updates, meta) => { await mutateDoc(KEYS.MAPPINGS, (all) => mergeFieldSync(all, formKey, updates, meta, mappingOptionsToStore)); },
+    loadMappings: () => loadDoc(KEYS.MAPPINGS),
   };
 }
 

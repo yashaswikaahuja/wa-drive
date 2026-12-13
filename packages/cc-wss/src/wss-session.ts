@@ -93,6 +93,8 @@
       url: location.href,
       title: document.title,
       snapshotId: snapshotId,
+      // The in-page fill's form key (s_<hash>), so the server records into the same Mappings entry (#466 S38).
+      semanticFormKey: (extracted && extracted.semanticFormKey) || '',
       fields: visible.map(function (f) {
         return {
           selector: f.selector || '',

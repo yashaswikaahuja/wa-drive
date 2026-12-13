@@ -264,6 +264,8 @@ handlers.set('browser_task_result', (_session, message) => {
     error: message.error || null,
     title: message.title || null,
     snapshotId: message.snapshotId || null,
+    // read_form: the in-page fill's form key, used to find the form's Mappings entry (#466 S38).
+    semanticFormKey: typeof message.semanticFormKey === 'string' && /^s_[a-z0-9]{1,20}$/i.test(message.semanticFormKey) ? message.semanticFormKey : null,
     fields: Array.isArray(message.fields) ? message.fields : null,
     records: Array.isArray(message.records) ? message.records : null,
     filled: message.filled == null ? null : message.filled,
