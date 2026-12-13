@@ -213,13 +213,16 @@ async function fillPlanned(task: TaskRunner, tabId: number | null, planned: Plan
     tabId,
     fields: toFill.map((p) => ({ selector: p.f.selector, value: p.value, type: p.f.type, label: p.f.label, visualLabel: p.f.label, frameId: p.f.frameId })),
   });
-  const records = (out && out.payload && out.payload.result && out.payload.result.records) || [];
+  const result = out && out.payload && out.payload.result;
+  const records = (result && result.records) || [];
   const bySel = new Map<string, any>();
   for (const r of records) if (r && r.selector) bySel.set(String(r.selector), r);
-  if (out.status >= 400 || !(out.payload && out.payload.result)) {
-    const err = (out.payload && out.payload.error) || 'fill_failed';
-    for (const p of toFill) if (!bySel.has(p.f.selector)) bySel.set(p.f.selector, { result: 'failed', failReason: err });
-  }
+  // A box with no record must say why (#466 S38): the task's own error when it failed, else
+  // that the extension returned nothing for it (the box was not tried).
+  const err = out.status >= 400 || !result
+    ? ((out.payload && out.payload.error) || 'fill_failed')
+    : (result.ok === false && result.error ? String(result.error) : 'no_record');
+  for (const p of toFill) if (!bySel.has(p.f.selector)) bySel.set(p.f.selector, { result: 'failed', failReason: err });
   return bySel;
 }
 

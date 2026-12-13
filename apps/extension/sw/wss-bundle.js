@@ -822,17 +822,26 @@ scrollRoot.CcScrollPage = { scrollPage };
     var loop = typeof globalThis !== "undefined" ? globalThis.CcAgUiLoop : null;
     if (!loop || typeof loop.run !== "function") return { ok: false, error: "ag_ui_loop_missing" };
     var list = Array.isArray(incoming) ? incoming : [];
-    var skip = /captcha|otp|password|cvv|card number|\bpin\b/i;
+    var skip = /captcha|otp|password|cvv|card number|\bpin\b(?!\s*-?\s*code)/i;
     var fields = [];
+    var refused = [];
     for (var i = 0; i < list.length; i++) {
       var f = list[i];
       if (!f || !f.selector) continue;
       var label = f.visualLabel || f.label || "";
-      if (skip.test(label) || skip.test(f.selector)) continue;
+      if (skip.test(label) || skip.test(f.selector)) {
+        refused.push({ selector: f.selector, label, result: "skipped", failReason: "human_gate:secret", plannedValue: "", actualValue: "" });
+        continue;
+      }
       fields.push(f);
     }
-    var out = await loop.run(fields, document);
-    var records = out && out.records || [];
+    var out;
+    try {
+      out = await loop.run(fields, document);
+    } catch (eRun) {
+      return { ok: false, error: "fill_threw: " + String(eRun && eRun.message || eRun).slice(0, 160), url: location.href };
+    }
+    var records = refused.concat(out && out.records || []);
     function count(name) {
       return records.filter(function(r) {
         return r && r.result === name;
@@ -1129,7 +1138,16 @@ scrollRoot.CcScrollPage = { scrollPage };
           args: [groups[key]]
         });
         var page = results && results[0] && results[0].result;
-        if (!page) continue;
+        if (!page || page.ok === false && !Array.isArray(page.records)) {
+          var why = page && page.error || results && results[0] && results[0].error && String(results[0].error.message || results[0].error) || "page_script_no_result";
+          for (var gi = 0; gi < groups[key].length; gi++) {
+            var gf = groups[key][gi];
+            if (!gf || !gf.selector) continue;
+            records.push({ selector: gf.selector, label: gf.visualLabel || gf.label || "", result: "failed", failReason: String(why).slice(0, 200), plannedValue: "", actualValue: "" });
+            failed++;
+          }
+          continue;
+        }
         url = page.url || url;
         if (page.stopped) stopped = true;
         filled += page.filled || 0;
