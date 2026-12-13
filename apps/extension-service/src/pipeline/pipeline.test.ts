@@ -111,6 +111,19 @@ assert.ok(!boxes3.some((b: any) => b.label === 'Gender'), 'confirmed Gender not 
 
 // A fill task that returns no records says why, instead of "did not land" (#466 S38).
 {
+  // Every box is recorded for the Mappings panel, with its planned key (S38).
+  const dRec: any = deps({}, aiSteps);
+  const recorded: any[] = [];
+  dRec.recordMappings = async (formKey: string, updates: any, meta: any) => { recorded.push({ formKey, updates, meta }); };
+  await runPipeline(dRec, { tabId: 1 });
+  assert.equal(recorded.length, 1);
+  const rows: any[] = Object.values(recorded[0].updates);
+  assert.equal(rows.length, 4, 'every box is recorded');
+  assert.equal(rows.find((r) => r.label === 'Gender').profileKey, 'gender');
+  assert.equal(rows.find((r) => r.label === 'Confirm User ID').profileKey, null, 'a skipped box is recorded without a key');
+  assert.equal(recorded[0].meta.hostname, 'hc.example');
+}
+{
   const dErr: any = deps({}, aiSteps);
   dErr.task = async (body: any) => {
     if (body.task === 'read_form') return { status: 200, payload: { result: { ok: true, url: 'https://hc.example/Register', title: 'Register', fields: page() } } };
