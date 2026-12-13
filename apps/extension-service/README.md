@@ -129,3 +129,4 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
 - Entry points: `POST /api/pipeline/run { profileId, tabId? }` (also at `/api/browser-task/pipeline/run`, which production nginx already forwards) and MCP tool `fill_pipeline`. Contract: `docs/contracts/fill-pipeline.md`.
 - The AI gets labels, sections, options, max lengths and the shape of each profile value ("12 digits"), never values. Screenshots are added only when `PIPELINE_VISION_MODEL` names a vision model.
 - Results carry masked values only. The pipeline never clicks or submits.
+- Each run logs `[pipeline] run start` and `[pipeline] run done` (host, ok, error, box counts, ms; no values or labels). The diagnostics workflow `aws-mvp-ai-fill-logs.yml` prints these lines.
