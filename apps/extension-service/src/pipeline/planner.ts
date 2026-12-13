@@ -72,6 +72,7 @@ const SYSTEM = [
   '  {"kind":"date_part","part":"day"|"month"|"year"} for separate day/month/year boxes;',
   '  {"kind":"date","format":"DD/MM/YYYY"|"DD-MM-YYYY"|"DD.MM.YYYY"|"YYYY-MM-DD"|"MM/DD/YYYY"|"DD/MM/YY"} for one date box, using the format the box asks for;',
   '  {"kind":"name_part","part":"first"|"middle"|"last"} when the form splits a full name;',
+  '  {"kind":"email_part","part":"local"|"domain"} when the form splits an email into a user-name box and a domain box or dropdown ("name" @ "gmail.com"); a full email box elsewhere on the form, such as Confirm Email, still takes identity;',
   '  {"kind":"constant","value":"<one of the box options>"} only when the answer follows from the form itself and never from the person (e.g. applicant type INDIVIDUAL); set "concept" to one of applicant_type, entity_type, applying_for, application_mode. Citizenship, category, religion, caste, nativity and every other fact about the customer are never constants.',
   '- A dropdown or radio about the customer (gender, category, state …) takes the profile key with {"kind":"identity"}: the filler matches the profile value to the options itself ("M", "male", "पुरुष" all pick Male). Do not ask just because the box is a dropdown.',
   '- A box of type "date" is a native date picker: use {"kind":"date","format":"YYYY-MM-DD"}; the filler formats it.',

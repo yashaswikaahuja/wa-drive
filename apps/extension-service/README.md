@@ -123,6 +123,7 @@ ssh gcp-worker "sudo rm -rf /opt/extension-service && sudo mv /tmp/extension-ser
   - Native date boxes get `YYYY-MM-DD` (F64).
   - Every step names a `concept`. An `ask` carries an `askKind`.
   - Complete context (`form-context.ts`, S3 S4 S5 S6). Every AI request carries the whole form (`form`) plus full evidence for the boxes being decided (`boxes`). Long option lists are summarised, never cut. Large forms go in batches of 40 by section. Every box must get a step: one re-ask, then `not_assessed`. The output budget is sized per batch. The result reports `context` coverage.
+  - `email_part` relation (`local` / `domain`, F45): one email split over a user-name box and a domain dropdown (IBPS). Confirm Email elsewhere on the form still takes `identity`.
   - Tests: `src/pipeline/pipeline.test.ts`.
 
 - Entry points: `POST /api/pipeline/run { profileId, tabId? }` (also at `/api/browser-task/pipeline/run`, which production nginx already forwards) and MCP tool `fill_pipeline`. Contract: `docs/contracts/fill-pipeline.md`.

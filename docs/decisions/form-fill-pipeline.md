@@ -24,7 +24,7 @@ the memory live in `apps/extension-service`, so they improve without a Chrome We
    not about the person; anything else becomes `ask` (default deny, #466 S28). Dropdowns about
    the customer take the profile key with `identity` and the server matches the option (S29,
    S36). A native `type="date"` box always gets `YYYY-MM-DD` (F64). A plan step is a profile key plus a
-   relation (`identity`, `slice`, `first_n`, `last_n`, `date_part`, `date`, `name_part`,
+   relation (`identity`, `slice`, `first_n`, `last_n`, `date_part`, `date`, `name_part`, `email_part`,
    `constant`), or `ask`, or `skip`.
 3. **Value.** The server applies the relation to the stored profile (`relations.ts`). Profile
    values never go to the AI.

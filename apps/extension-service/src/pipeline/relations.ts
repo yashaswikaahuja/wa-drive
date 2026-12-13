@@ -14,6 +14,8 @@ export type Relation =
   | { kind: 'date_part'; part: 'day' | 'month' | 'year' }
   | { kind: 'date'; format: string }
   | { kind: 'name_part'; part: 'first' | 'middle' | 'last' }
+  /** One email split over a user-name box and a domain box or dropdown (IBPS, #466 F45). */
+  | { kind: 'email_part'; part: 'local' | 'domain' }
   | { kind: 'constant'; value: string };
 
 const DATE_FORMATS = ['DD/MM/YYYY', 'DD-MM-YYYY', 'DD.MM.YYYY', 'YYYY-MM-DD', 'MM/DD/YYYY', 'DD/MM/YY'];
@@ -55,6 +57,7 @@ export function normalizeRelation(raw: any): Relation | null {
   if (kind === 'date_part') return ['day', 'month', 'year'].includes(raw.part) ? { kind, part: raw.part } : null;
   if (kind === 'date') return DATE_FORMATS.includes(String(raw.format || '').toUpperCase()) ? { kind, format: String(raw.format).toUpperCase() } : null;
   if (kind === 'name_part') return ['first', 'middle', 'last'].includes(raw.part) ? { kind, part: raw.part } : null;
+  if (kind === 'email_part') return ['local', 'domain'].includes(raw.part) ? { kind, part: raw.part } : null;
   if (kind === 'constant') return typeof raw.value === 'string' && raw.value ? { kind, value: raw.value.slice(0, 200) } : null;
   return null;
 }
@@ -85,6 +88,11 @@ export function applyRelation(value: string | null | undefined, rel: Relation): 
     case 'date': {
       const d = parseDate(v);
       return d ? formatDate(d, rel.format) : null;
+    }
+    case 'email_part': {
+      const at = v.lastIndexOf('@');
+      if (at <= 0 || at === v.length - 1) return null;
+      return rel.part === 'local' ? v.slice(0, at) : v.slice(at + 1).toLowerCase();
     }
     case 'name_part': {
       const parts = v.split(/\s+/).filter(Boolean);
