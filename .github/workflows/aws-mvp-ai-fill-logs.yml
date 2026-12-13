@@ -115,7 +115,7 @@ jobs:
                 if (!re.test(String(meta.hostname || "")) && !re.test(fk)) continue;
                 const rows = Object.entries(entry).filter(([k]) => !k.startsWith("_"));
                 const taught = rows.filter(([, v]) => v && v.profileKey);
-                console.log("FORM " + fk.slice(0, 60) + " host=" + (meta.hostname || "-") + " updated=" + (meta.updatedAt || meta.updated_at || "-") + " rows=" + rows.length + " taught=" + taught.length + (taught.length ? "  -> AI SKIPPED on next Fill" : ""));
+                const srcs = {}; for (const [, v] of rows) { const s = (v && v.source) || "-"; srcs[s] = (srcs[s] || 0) + 1; } const piped = rows.filter(([k]) => k.includes("|")).length; console.log("FORM " + fk.slice(0, 60) + " host=" + (meta.hostname || "-") + " lastSeen=" + (meta.lastSeen || "-") + " by=" + (meta.recordedBy || "in-page") + " title=" + String(meta.title || "-").slice(0, 50) + " rows=" + rows.length + " taught=" + taught.length + " pipelineRows=" + piped + " sources=" + JSON.stringify(srcs));
                 for (const [k, v] of taught.slice(0, 25)) {
                   console.log("   " + k.slice(0, 50).padEnd(50) + " -> " + v.profileKey + (v.relation && v.relation.kind ? " (" + v.relation.kind + ")" : "") + (v.source ? " src=" + v.source : ""));
                 }
