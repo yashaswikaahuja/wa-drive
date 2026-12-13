@@ -387,6 +387,148 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
     if (!tabId) {
       return { ok: false, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: opMsg("gateway_error", "No active tab"), error: "no_tab" };
     }
+    var inWorker = typeof ctx.requestFillPlan === "function" || typeof ctx.postFillSession === "function";
+    if (!ctx.continueFrom && !inWorker && profile && profile.id && backendUrl && accessToken) {
+      var engine = "pipeline";
+      try {
+        var stored0 = chrome.storage && chrome.storage.local ? await chrome.storage.local.get(["ccFillEngine"]) : {};
+        if (stored0 && stored0.ccFillEngine === "legacy") engine = "legacy";
+      } catch (eEngine) {
+      }
+      if (engine === "pipeline") {
+        var piped = await runServerPipeline();
+        if (piped) return piped;
+        progress("Server pipeline unavailable, using the in-page fill...", 22);
+      }
+    }
+    async function saveSession(sessionPayload2) {
+      try {
+        if (typeof ctx.postFillSession === "function") {
+          var direct2 = await ctx.postFillSession(sessionPayload2);
+          if (direct2 && direct2.type !== "error") return direct2.id || null;
+        } else {
+          var resp = await new Promise(function(resolve) {
+            chrome.runtime.sendMessage(Object.assign({ type: "WSS_FILL_SESSION" }, sessionPayload2), function(r2) {
+              if (chrome.runtime.lastError) resolve({ ok: false });
+              else resolve(r2 || { ok: false });
+            });
+          });
+          if (resp && resp.ok) return resp.id || null;
+        }
+      } catch (eWss) {
+      }
+      try {
+        var sRes0 = await fetch(backendUrl + "/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+          body: JSON.stringify(sessionPayload2)
+        });
+        if (sRes0.ok) {
+          var b0 = await sRes0.json().catch(function() {
+            return {};
+          });
+          return b0.id || null;
+        }
+      } catch (eHttps) {
+      }
+      return null;
+    }
+    async function runServerPipeline() {
+      progress("Reading the whole form and planning every box...", 30);
+      try {
+        await new Promise(function(resolve) {
+          chrome.runtime.sendMessage({ type: "ENSURE_WSS" }, function() {
+            resolve();
+          });
+          setTimeout(resolve, 1500);
+        });
+      } catch (eWss0) {
+      }
+      var out = null;
+      try {
+        var pRes = await fetch(String(backendUrl).replace(/\/+$/, "") + "/browser-task/pipeline/run", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
+          body: JSON.stringify({ profileId: String(profile.id), tabId })
+        });
+        if (pRes.status === 404 || pRes.status >= 500) return null;
+        out = await pRes.json().catch(function() {
+          return null;
+        });
+      } catch (eNet) {
+        return null;
+      }
+      if (!out || out.ok !== true) {
+        if (out && out.error === "no_fields") {
+          return { ok: false, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: "No form boxes found on this page.", error: "no_fields", path: "pipeline", transport: "pipeline" };
+        }
+        return null;
+      }
+      var rows = Array.isArray(out.fields) ? out.fields : [];
+      var records = rows.map(function(row) {
+        var asked = row.result === "asked";
+        return {
+          selector: row.selector || "",
+          label: row.label || "",
+          section: row.section || null,
+          result: asked ? "skipped" : row.result || "skipped",
+          failReason: asked ? "needs_operator" : row.result === "filled" ? "" : row.reason || "",
+          reviewReason: row.reason || "",
+          needsReview: asked || row.review === true,
+          profileKey: row.profileKey || null,
+          relation: row.relation || null,
+          matchBy: "pipeline-" + (row.source || "ai"),
+          // Masked by the server ("T***", "XXXXXX0001"); the session store keeps only its shape.
+          plannedValue: row.value || ""
+        };
+      });
+      var filledN = Number(out.filled) || 0;
+      var failedN = Number(out.failed) || 0;
+      var askedN = Number(out.asked) || 0;
+      var skippedN = records.filter(function(r2) {
+        return r2.result === "skipped";
+      }).length;
+      var hostname = "";
+      try {
+        hostname = new URL(out.url).hostname;
+      } catch (eUrl) {
+        hostname = "";
+      }
+      var sessionId2 = await saveSession({
+        hostname,
+        url: out.url || "",
+        semanticFormKey: out.formKey || "",
+        formKey: out.formKey || "",
+        runtimeVersion: runtimeVersion || "",
+        totalFilled: filledN,
+        totalFailed: failedN,
+        totalSkipped: skippedN,
+        records
+      });
+      var questions = Array.isArray(out.questions) ? out.questions : [];
+      var ctxStats = out.context || null;
+      var msg = "Filled " + filledN + (failedN ? ", " + failedN + " did not take" : "") + (askedN ? ", " + askedN + " need you" : "") + (ctxStats ? " (AI read " + ctxStats.boxesOnPage + " boxes)" : "");
+      progress("Fill done (server pipeline): " + filledN + " filled", 100);
+      return {
+        ok: failedN === 0,
+        filled: filledN,
+        failed: failedN,
+        skipped: skippedN,
+        records,
+        questions,
+        context: ctxStats,
+        model: out.model || null,
+        observationError: null,
+        operatorMessage: msg,
+        sessionId: sessionId2,
+        hostname,
+        waitingHuman: [],
+        waitingHumanArmed: false,
+        pausedMidFill: false,
+        path: "pipeline",
+        transport: "pipeline"
+      };
+    }
     var manifests = root2.CcScriptManifests || {};
     var SCRIPTS = manifests.SEQUENTIAL_KERNEL_SCRIPTS || [];
     var _fp = root2.CcFlattenProfile || {};

@@ -40,6 +40,136 @@
       return { ok: false, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: opMsg('gateway_error', 'No active tab'), error: 'no_tab' };
     }
 
+    // #466 D5: Fill runs on the server pipeline: the server reads the whole form, the AI plans
+    // every box with the full form as context, the server fills and checks each box through this
+    // extension, and reports what it filled and what the operator must answer. The older in-page
+    // plan below stays as the fallback when the pipeline cannot run (old server, network error,
+    // or chrome.storage.local.ccFillEngine === 'legacy').
+    // The service worker (MCP `fill`, OTP continuation) keeps the in-page fill: it runs inside a
+    // browser task, and the pipeline's own browser tasks would wait behind it.
+    var inWorker = typeof ctx.requestFillPlan === 'function' || typeof ctx.postFillSession === 'function';
+    if (!ctx.continueFrom && !inWorker && profile && profile.id && backendUrl && accessToken) {
+      var engine = 'pipeline';
+      try {
+        var stored0: any = chrome.storage && chrome.storage.local ? await chrome.storage.local.get(['ccFillEngine']) : {};
+        if (stored0 && stored0.ccFillEngine === 'legacy') engine = 'legacy';
+      } catch (eEngine) { /* default */ }
+      if (engine === 'pipeline') {
+        var piped = await runServerPipeline();
+        if (piped) return piped;
+        progress('Server pipeline unavailable, using the in-page fill...', 22);
+      }
+    }
+
+    async function saveSession(sessionPayload: any) {
+      try {
+        if (typeof ctx.postFillSession === 'function') {
+          var direct = await ctx.postFillSession(sessionPayload);
+          if (direct && direct.type !== 'error') return direct.id || null;
+        } else {
+          var resp: any = await new Promise(function (resolve: (v?: any) => void) {
+            chrome.runtime.sendMessage(Object.assign({ type: 'WSS_FILL_SESSION' }, sessionPayload), function (r) {
+              if (chrome.runtime.lastError) resolve({ ok: false });
+              else resolve(r || { ok: false });
+            });
+          });
+          if (resp && resp.ok) return resp.id || null;
+        }
+      } catch (eWss) { /* try HTTPS */ }
+      try {
+        var sRes0 = await fetch(backendUrl + '/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
+          body: JSON.stringify(sessionPayload),
+        });
+        if (sRes0.ok) { var b0 = await sRes0.json().catch(function () { return {}; }); return b0.id || null; }
+      } catch (eHttps) { /* soft */ }
+      return null;
+    }
+
+    /** Run the server pipeline; null means "could not run, use the in-page fill". */
+    async function runServerPipeline() {
+      progress('Reading the whole form and planning every box...', 30);
+      // The server drives this tab through the extension's socket: make sure it is up.
+      try {
+        await new Promise(function (resolve: (v?: any) => void) {
+          chrome.runtime.sendMessage({ type: 'ENSURE_WSS' }, function () { resolve(); });
+          setTimeout(resolve, 1500);
+        });
+      } catch (eWss0) { /* the server reports it if the socket is down */ }
+      var out: any = null;
+      try {
+        var pRes = await fetch(String(backendUrl).replace(/\/+$/, '') + '/browser-task/pipeline/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
+          body: JSON.stringify({ profileId: String(profile.id), tabId: tabId }),
+        });
+        if (pRes.status === 404 || pRes.status >= 500) return null;
+        out = await pRes.json().catch(function () { return null; });
+      } catch (eNet) {
+        return null;
+      }
+      if (!out || out.ok !== true) {
+        // A page with nothing to fill is an answer, not an outage.
+        if (out && out.error === 'no_fields') {
+          return { ok: false, filled: 0, failed: 0, skipped: 0, records: [], observationError: null, operatorMessage: 'No form boxes found on this page.', error: 'no_fields', path: 'pipeline', transport: 'pipeline' };
+        }
+        return null;
+      }
+      var rows = Array.isArray(out.fields) ? out.fields : [];
+      var records = rows.map(function (row: any) {
+        var asked = row.result === 'asked';
+        return {
+          selector: row.selector || '',
+          label: row.label || '',
+          section: row.section || null,
+          result: asked ? 'skipped' : (row.result || 'skipped'),
+          failReason: asked ? 'needs_operator' : (row.result === 'filled' ? '' : (row.reason || '')),
+          reviewReason: row.reason || '',
+          needsReview: asked || row.review === true,
+          profileKey: row.profileKey || null,
+          relation: row.relation || null,
+          matchBy: 'pipeline-' + (row.source || 'ai'),
+          // Masked by the server ("T***", "XXXXXX0001"); the session store keeps only its shape.
+          plannedValue: row.value || '',
+        };
+      });
+      var filledN = Number(out.filled) || 0;
+      var failedN = Number(out.failed) || 0;
+      var askedN = Number(out.asked) || 0;
+      var skippedN = records.filter(function (r: any) { return r.result === 'skipped'; }).length;
+      var hostname = '';
+      try { hostname = new URL(out.url).hostname; } catch (eUrl) { hostname = ''; }
+      var sessionId = await saveSession({
+        hostname: hostname, url: out.url || '', semanticFormKey: out.formKey || '', formKey: out.formKey || '',
+        runtimeVersion: runtimeVersion || '', totalFilled: filledN, totalFailed: failedN, totalSkipped: skippedN, records: records,
+      });
+      var questions = Array.isArray(out.questions) ? out.questions : [];
+      var ctxStats = out.context || null;
+      var msg = 'Filled ' + filledN + (failedN ? ', ' + failedN + ' did not take' : '') + (askedN ? ', ' + askedN + ' need you' : '')
+        + (ctxStats ? ' (AI read ' + ctxStats.boxesOnPage + ' boxes)' : '');
+      progress('Fill done (server pipeline): ' + filledN + ' filled', 100);
+      return {
+        ok: failedN === 0,
+        filled: filledN,
+        failed: failedN,
+        skipped: skippedN,
+        records: records,
+        questions: questions,
+        context: ctxStats,
+        model: out.model || null,
+        observationError: null,
+        operatorMessage: msg,
+        sessionId: sessionId,
+        hostname: hostname,
+        waitingHuman: [],
+        waitingHumanArmed: false,
+        pausedMidFill: false,
+        path: 'pipeline',
+        transport: 'pipeline',
+      };
+    }
+
     var manifests = (root.CcScriptManifests) || {};
     var SCRIPTS = manifests.SEQUENTIAL_KERNEL_SCRIPTS || [];
 
