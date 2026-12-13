@@ -102,3 +102,9 @@ and `review` for AI choices that follow from the form rather than the profile.
 - Promoting a workspace plan to other workspaces after review (design note
   `form-understanding-engine.md`, sections 5 and 6).
 - Cropped screenshots for one failed box in the repair step.
+
+## Entry points (#466 D5, 13 Dec)
+
+- **Popup Fill.** Extension 5.93.23 and later call `/api/browser-task/pipeline/run`. The older in-page plan (`sequential-kernel-fill.ts`) is the fallback, and it can be forced with `chrome.storage.local.ccFillEngine = 'legacy'`.
+- **MCP `fill_pipeline`.** It calls the pipeline directly.
+- **MCP `fill` and the OTP continuation.** These run inside a service-worker browser task, so they keep the in-page fill. Calling the pipeline from inside a running task would wait on itself.

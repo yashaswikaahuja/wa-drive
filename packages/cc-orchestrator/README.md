@@ -16,6 +16,17 @@ CyberControl fill orchestrator - sequential kernel + ActionPlan paths
 Fill orchestration for the popup and the service worker: the sequential kernel path (`src/sequential-kernel-fill.ts`) injects the kernel, extracts fields, asks the server for a plan over WSS (HTTPS fallback), runs the fill in the page and saves the session. Planning stays on the server; this package only applies the plan, the client fuzzy residual and the AI residual.
 
 - #466 S7 S8: the HTTPS-fallback plan reuses only saved rows with `source` `manual` or `confirmed`. Rows the Stage 3b sync wrote after earlier fills (`agent`) are proposals; the server no longer sends `preferMapsOnly: true`, so the AI residual runs for every field that has no confirmed row.
+- **Popup Fill runs the server pipeline** (#466 D5, 5.93.23). `CcSequentialKernelFill.run` first calls `POST {backendUrl}/browser-task/pipeline/run { profileId, tabId }`.
+  - The server reads the whole form, has the AI plan every box with the full form as context, fills and checks each box through this extension, and returns what it filled and what the operator must answer.
+  - Each pipeline row becomes a record. Asked boxes become `skipped` with `needsReview` and `failReason: needs_operator`. `matchBy` is `pipeline-ai`, `pipeline-saved` or `pipeline-rules`. Values are the server's masked values.
+  - The session is saved as before. The status line reads "Filled N, M need you (AI read K boxes)".
+  - The in-page fill below stays as the fallback in these cases:
+    - the route is missing or returns 5xx;
+    - the network fails;
+    - the extension socket is down;
+    - `chrome.storage.local.ccFillEngine` is `legacy`;
+    - the run is in the service worker (MCP `fill`, OTP continuation), whose browser task would block the pipeline's own tasks.
+  - Tests: `tests/popup-pipeline.test.ts`.
 - Records keep the result the page reported. Extra fields are additive only.
 - Roadmap 2.2: `fill_request` carries `profileMeta` (only `confidence` and `needsReview` per profile key, never values). After both fill passes, filled records get `needsReview` + `reviewReason` from the server's mapping entries and `reviewKeys`, or from the client source (`server-ai` → `ai_match`, `label-primary` that disagrees with the extractor's `canonicalKey` → `guessed_match`). Contract: `docs/contracts/fill-review-marks.md`.
 - Roadmap 2.3 (OTP/CAPTCHA pause): every visible, empty OTP or CAPTCHA text box gets a record `result: 'waiting_human'`, `failReason: 'otp' | 'captcha'`, and the result carries `waitingHuman`. The run stores `ccHumanPause:<tabId>` in `chrome.storage.session` (token, profile id, selectors on the page) and arms a one-shot page watcher that sends `CC_HUMAN_GATE_DONE` once the code is in and new controls appeared. `ctx.continueFrom: { seenSelectors, depth }` plans and fills only controls not seen before (up to 3 continuations). In the service worker, `ctx.requestFillPlan` and `ctx.postFillSession` replace the runtime messages, which would not reach the worker's own listeners. Decision: `docs/decisions/fill-human-pause.md`.
