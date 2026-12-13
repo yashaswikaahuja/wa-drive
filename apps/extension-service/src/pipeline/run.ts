@@ -173,7 +173,7 @@ function relationText(r: Relation | null) {
   if (!r) return '';
   if (r.kind === 'slice') return `slice(${r.start + 1}-${r.start + r.length})`;
   if (r.kind === 'first_n' || r.kind === 'last_n') return `${r.kind}(${r.n})`;
-  if (r.kind === 'date_part' || r.kind === 'name_part') return `${r.kind}(${r.part})`;
+  if (r.kind === 'date_part' || r.kind === 'name_part' || r.kind === 'email_part') return `${r.kind}(${r.part})`;
   if (r.kind === 'date') return `date(${r.format})`;
   if (r.kind === 'constant') return 'constant';
   return 'whole';

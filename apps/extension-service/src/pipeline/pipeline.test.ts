@@ -12,12 +12,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'cc-pipeline-'));
 const entry = join(dir, 'entry.ts');
-writeFileSync(entry, `export * from ${JSON.stringify(join(here, 'run.ts').replace(/\\/g, '/'))};\nexport * from ${JSON.stringify(join(here, 'planner.ts').replace(/\\/g, '/'))};\n`);
+writeFileSync(entry, ['run.ts', 'planner.ts', 'relations.ts'].map((f) => `export * from ${JSON.stringify(join(here, f).replace(/\\/g, '/'))};`).join('\n') + '\n');
 const out = join(dir, 'bundle.mjs');
 await build({ entryPoints: [entry], bundle: true, format: 'esm', platform: 'node', outfile: out, logLevel: 'silent' });
 const mod: any = await import(pathToFileURL(out).href);
 rmSync(dir, { recursive: true, force: true });
-const { runPipeline, parsePlan, buildPlanPrompt, planWithAi } = mod;
+const { runPipeline, parsePlan, buildPlanPrompt, planWithAi, applyRelation, normalizeRelation } = mod;
+
+// ── Email split over a user-name box and a domain dropdown (IBPS, #466 F45) ──
+assert.deepEqual(normalizeRelation({ kind: 'email_part', part: 'local' }), { kind: 'email_part', part: 'local' });
+assert.equal(normalizeRelation({ kind: 'email_part', part: 'x' }), null);
+assert.equal(applyRelation('test.cafe@Example.com', { kind: 'email_part', part: 'local' }), 'test.cafe');
+assert.equal(applyRelation('test.cafe@Example.com', { kind: 'email_part', part: 'domain' }), 'example.com');
+assert.equal(applyRelation('no-at-sign', { kind: 'email_part', part: 'local' }), null);
 
 // ── parsePlan: constants are default-deny (S28) ──
 const fields = [
