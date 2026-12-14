@@ -61,7 +61,7 @@ export type AiCall = (req: { system: string; user: string; image?: string | null
 
 const SYSTEM = [
   'You map the boxes of one Indian government or service web form to a customer profile, the way an experienced cyber cafe operator reads the form on screen.',
-  'The request has "form": every box on the page in order, for context (boxes with "decided" are already settled; do not return steps for them), and "boxes": the boxes to decide now, with all the evidence found for each. Return exactly one step for every box in "boxes". Rules:',
+  'The request has "form": the boxes of the sections you decide now and their neighbour sections, in page order, for context (other sections appear only in page.sections; boxes with "decided" are already settled, do not return steps for them), and "boxes": the boxes to decide now, with all the evidence found for each. Return exactly one step for every box in "boxes". Rules:',
   '- Read the whole form before deciding: the order of boxes, the sections and the neighbours tell you what a box means (a "Name" right after "Father\'s Details" is the father\'s name).',
   '- Use every piece of evidence: "alsoCalled" (other labels seen near the box), "id"/"name" of the control (txtFatherName, mobile_no), "required", "rules", "placeholder" and "extractorGuess" (a hint, not a decision).',
   '- profileKey must be one of the listed profile keys, or null.',
@@ -101,7 +101,27 @@ export type PlanRequest = {
   profileShapes: Record<string, string>;
   note?: string;
   hints?: Record<string, PlanHint>;
+  /** Epoch ms after which no further batch is sent (the caller's answer is due). */
+  deadline?: number;
 };
+
+/**
+ * The form lines sent with a batch: every box of the sections this batch decides, plus the
+ * section before and after (a "Name" after "Father's Details" needs its neighbours). Other
+ * sections go as their name and box count in `page.sections`, so a request no longer repeats the
+ * whole form for every batch (#466 S39: five batches of a 170-box form were 44,000 tokens).
+ */
+export function formLinesFor(form: PageField[], assessKeys: Set<string>, decided: Record<string, string>) {
+  const order: string[] = [];
+  for (const f of form) { const h = f.heading || ''; if (order[order.length - 1] !== h) order.push(h); }
+  const near = new Set<string>();
+  for (const f of form) {
+    if (!assessKeys.has(f.fieldKey)) continue;
+    const at = order.indexOf(f.heading || '');
+    for (const j of [at - 1, at, at + 1]) if (j >= 0 && j < order.length) near.add(order[j]);
+  }
+  return form.filter((f) => near.has(f.heading || '')).map((f) => formLine(f, assessKeys.has(f.fieldKey) ? undefined : (decided[f.fieldKey] || 'not asked now')));
+}
 
 export function buildPlanPrompt(req: PlanRequest) {
   const assessKeys = new Set(req.assess.map((f) => f.fieldKey));
@@ -116,7 +136,7 @@ export function buildPlanPrompt(req: PlanRequest) {
       boxesOnPage: req.form.length,
     },
     profileKeys: req.profileShapes,
-    form: req.form.map((f) => formLine(f, assessKeys.has(f.fieldKey) ? undefined : (decided[f.fieldKey] || 'not asked now'))),
+    form: formLinesFor(req.form, assessKeys, decided),
     boxes: req.assess.map((f) => boxDetail(f, req.hints && req.hints[f.fieldKey])),
     note: req.note || undefined,
   });
@@ -196,7 +216,9 @@ export async function planWithAi(ai: AiCall, req: PlanRequest, image: string | n
   let error: string | null = null;
   const batches = batchesOf(req.assess);
   stats.batches = batches.length;
+  let timedOut = false;
   for (let b = 0; b < batches.length; b++) {
+    if (req.deadline && Date.now() > req.deadline) { timedOut = true; break; }
     const batch = batches[b];
     const prompt = buildPlanPrompt({ ...req, assess: batch });
     stats.aiCalls++;
@@ -217,7 +239,7 @@ export async function planWithAi(ai: AiCall, req: PlanRequest, image: string | n
     for (const f of req.assess) {
       if (steps.has(f.fieldKey)) continue;
       stats.notAssessed++;
-      steps.set(f.fieldKey, { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'the AI gave no answer for this box', source: 'ai', askKind: 'not_assessed' });
+      steps.set(f.fieldKey, { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: timedOut ? 'planning ran out of time; press Fill again' : 'the AI gave no answer for this box', source: 'ai', askKind: 'not_assessed' });
     }
   }
   return { steps, model, error, stats };

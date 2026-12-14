@@ -212,4 +212,36 @@ assert.ok(!boxes3.some((b: any) => b.label === 'Gender'), 'confirmed Gender not 
   assert.equal(r.steps.get('f7').askKind, 'not_assessed');
   assert.equal(r.steps.size, 90, 'every box has a step');
 }
+
+// ── Request size, AI failure reason, time limit (#466 S39) ──
+{
+  const mk = (i: number, heading: string) => ({ i, selector: '#g' + i, label: 'Box ' + i, type: 'text', heading, options: null, maxLength: null, placeholder: '', disabled: false, frameId: 0, humanGate: null, fieldKey: 'g' + i });
+  const heads = ['A', 'B', 'C', 'D', 'E'];
+  const form = heads.flatMap((h, s) => [0, 1, 2].map((k) => mk(s * 3 + k, h)));
+  // Deciding a box in section C sends sections B, C and D, not A or E; every section stays in page.sections.
+  const p = JSON.parse(buildPlanPrompt({ page: { title: 't', host: 'h' }, form, assess: [form[6]], profileShapes: {} }).user);
+  assert.deepEqual([...new Set(p.form.map((l: any) => l.section))], ['B', 'C', 'D'], 'only the neighbouring sections travel with a batch');
+  assert.equal(p.page.sections.length, 5, 'every section is still listed with its box count');
+
+  // The AI fails (credit limit): the box says so, not "no AI configured".
+  const dFail: any = deps({}, []);
+  dFail.ai = async () => ({ ok: false, content: null, error: 'AI API error 402 (openrouter): Prompt tokens limit exceeded' });
+  const rFail: any = await runPipeline(dFail, { tabId: 1 });
+  const geno = rFail.fields.find((f: any) => f.label === 'Gender');
+  assert.ok(/AI planner failed/.test(geno.reason) && /402/.test(geno.reason), 'the AI error is the reason: ' + geno.reason);
+  assert.ok(!/no AI configured/.test(JSON.stringify(rFail.fields)), 'a failing AI is not reported as a missing one');
+
+  // Past the time limit no further batch is sent; those boxes are asked with that reason.
+  const big = Array.from({ length: 90 }, (_, i) => mk(i, 'S'));
+  let calls = 0;
+  const slow = async (req: any) => {
+    calls++;
+    const u2 = JSON.parse(req.user);
+    return { ok: true, content: JSON.stringify({ steps: u2.boxes.map((b: any) => ({ i: b.i, action: 'ask', concept: 'x', askKind: 'ambiguous', reason: 'r' })) }), model: 'm' };
+  };
+  const rLate = await planWithAi(slow, { page: { title: 't', host: 'h' }, form: big, assess: big, profileShapes: {}, deadline: Date.now() - 1 }, null);
+  assert.equal(calls, 0, 'no request after the deadline');
+  assert.equal(rLate.stats.notAssessed, 90);
+  assert.ok(/ran out of time/.test(rLate.steps.get('g5').reason));
+}
 console.log('pipeline.test.ts passed');

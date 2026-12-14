@@ -15,6 +15,7 @@
 
 Maps form fields the planner could not map to profile keys. Server only; the extension never calls an AI.
 
+- `setAiTap(fn)` (#466 S39): an observer that gets the request and the answer of every `callAIForWorkspace` call. extension-service uses it for the run trace. The tap must not throw and never changes the call.
 - `callAIForWorkspace` (#466 S2): the provider request has a timeout (`AI_TIMEOUT_MS`, default 60 s), so a stuck provider fails visibly. The result carries `finishReason`, where `length` means the answer was cut at `max_tokens`. Callers pass `maxTokens`; the server pipeline sizes it per batch.
 `mapUnknownFields(request)`:
 

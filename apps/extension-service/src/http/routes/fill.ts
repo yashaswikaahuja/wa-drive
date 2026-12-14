@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authMiddleware } from '../auth.js';
 import { generateFillPlan, handleObservation, validateSnapshot, deriveScope } from '@cybercontrol/svc-fill-planner';
 import { mapUnknownFields } from '@cybercontrol/svc-ai-mapper';
+import { traceHttp } from '../../trace.js';
 import { persistExecutionEvidence, mergeExecutionMode } from '@cybercontrol/svc-session';
 import { classifyFormBehavior, isHardEvidenceType } from '@cybercontrol/svc-runtime';
 
@@ -10,7 +11,7 @@ const router = Router();
 // ── POST /api/fill-plan ─────────────────────────────────────────────────
 // Extension sends PageSnapshot + profile → server returns ActionPlan.
 // Architecture: Extension = Eyes + Hands, Server = Brain + Memory + Knowledge.
-router.post('/fill-plan', authMiddleware, async ( req: any, res: any) => {
+router.post('/fill-plan', authMiddleware, traceHttp('fill-plan'), async ( req: any, res: any) => {
   const startTime = Date.now();
   try {
     const { snapshot, profileId, profile } = req.body;
@@ -343,7 +344,7 @@ router.post('/fill-observation', authMiddleware, async ( req: any, res: any) => 
 // Lightweight cold-start for AUTO/sequential fill: map unmapped extracted
 // fields → profile keys via OpenRouter (server-side only). Mistral is OCR-only.
 // Prefer taught form_mappings: never re-AI fields that already have profileKey.
-router.post('/semantic-map', authMiddleware, async ( req: any, res: any) => {
+router.post('/semantic-map', authMiddleware, traceHttp('semantic-map'), async ( req: any, res: any) => {
   const startTime = Date.now();
   try {
     const { fields, pageContext, hostname, formKey } = req.body || {};

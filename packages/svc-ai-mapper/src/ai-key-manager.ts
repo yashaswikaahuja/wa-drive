@@ -351,7 +351,23 @@ export function invalidateWorkspaceKeyCache(workspaceId: any) {
  * @param {object} params
  * @returns {Promise<AIResponse|null>}
  */
-export async function callAIForWorkspace(workspaceId: any, {
+/**
+ * Observer for every workspace AI call (request and response), used by the run trace
+ * (#466 S39). It must never throw into the caller and never changes the call.
+ */
+export type AiTap = (event: { workspaceId: any; systemPrompt: string; userPrompt: string; maxTokens: any; response: any }) => void;
+let aiTap: AiTap | null = null;
+export function setAiTap(fn: AiTap | null) { aiTap = fn; }
+
+export async function callAIForWorkspace(workspaceId: any, params: any) {
+  const response = await callAIForWorkspaceInner(workspaceId, params);
+  if (aiTap) {
+    try { aiTap({ workspaceId, systemPrompt: params && params.systemPrompt, userPrompt: params && params.userPrompt, maxTokens: params && params.maxTokens, response }); } catch { /* tap must not break the call */ }
+  }
+  return response;
+}
+
+async function callAIForWorkspaceInner(workspaceId: any, {
   systemPrompt,
   userPrompt,
   maxTokens,
