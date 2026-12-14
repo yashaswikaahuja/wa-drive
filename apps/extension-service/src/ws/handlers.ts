@@ -29,6 +29,7 @@ import { slimCount, slimFit, slimUploadRule } from './task-result-extras.js';
 import { resolveBrowserTask } from './browser-task.js';
 import { pool } from '../db/db.js';
 import { listWorkspaceProfiles } from '../http/routes/profiles.js';
+import { withTrace, traceEvent } from '../trace.js';
 
 /**
  * @typedef {object} HandlerContext
@@ -434,9 +435,11 @@ handlers.set('resume', (session, message) => {
  * fill_request — Stage C: plan sequential fill over WSS (replaces HTTPS /mappings during fill).
  * Response type fill_mapping (matched by ref).
  */
-handlers.set('fill_request', async ( session: any, message: any) => {
+handlers.set('fill_request', async ( session: any, message: any) => withTrace(String(session.workspaceId || ''), 'fill_request', async () => {
   try {
+    traceEvent('ws.request', message);
     const plan = await buildFillMapping(message, session.workspaceId);
+    traceEvent('ws.response', plan);
     send(session.sessionId, {
       type: 'fill_mapping',
       ref: message.id,
@@ -454,7 +457,7 @@ handlers.set('fill_request', async ( session: any, message: any) => {
       ref: message.id,
     });
   }
-});
+}));
 
 /**
  * fill_session — Stage C: durable session evidence over WSS (replaces HTTPS POST /sessions).

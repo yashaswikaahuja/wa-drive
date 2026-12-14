@@ -10,6 +10,7 @@ import { loadDoc, mutateDoc, KEYS } from '../db/store.js';
 import { mergeFieldSync } from '../mapping-sync.js';
 import { mappingOptionsToStore } from '@cybercontrol/svc-mapping-core/persist-options';
 import { runPipeline, type PipelineDeps } from './run.js';
+import { withTrace, tracedTask, traceEvent, traceHost } from '../trace.js';
 import type { AiCall } from './planner.js';
 
 /** Vision model for screenshot planning; unset means text-only planning. */
@@ -69,5 +70,13 @@ export function pipelineDeps(workspaceId: string, profileId: string): PipelineDe
 }
 
 export function runFormPipeline(workspaceId: string, profileId: string, tabId: number | null) {
-  return runPipeline(pipelineDeps(workspaceId, profileId), { tabId });
+  // The whole run is traced (#466 S39): the extension's answers, every AI request and answer,
+  // the plan, and the result, for the last runs of this workspace (see trace.ts).
+  return withTrace(workspaceId, 'pipeline', async () => {
+    const deps = pipelineDeps(workspaceId, profileId);
+    const out: any = await runPipeline({ ...deps, task: tracedTask(deps.task), trace: traceEvent }, { tabId });
+    try { if (out && out.url) traceHost(new URL(out.url).hostname); } catch { /* host is optional */ }
+    traceEvent('result', { ok: out && out.ok, error: out && out.error, url: out && out.url, filled: out && out.filled, failed: out && out.failed, asked: out && out.asked, model: out && out.model, context: out && out.context, notes: out && out.notes, fields: out && out.fields });
+    return out;
+  });
 }

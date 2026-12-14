@@ -32,6 +32,10 @@ export type PipelineDeps = {
   recordMappings?: (formKey: string, updates: Record<string, any>, meta: Record<string, any>) => Promise<void>;
   /** The shared form_mappings document: owner-set rows are applied, other rows are AI hints (#466 S38). */
   loadMappings?: () => Promise<Record<string, any>>;
+  /** Records one step of this run for the run trace (#466 S39); optional. */
+  trace?: (step: string, data?: any) => void;
+  /** Time the AI planner may use before the rest of the boxes are asked instead; default 40 s. */
+  aiBudgetMs?: number;
 };
 
 const SECRET_KEY = /(password|passcode|otp|one.?time|captcha|payment|card.?number|cvv|security.?code|\bpin\b|secret|token)/i;
@@ -145,7 +149,7 @@ function hardSkip(f: PageField): string | null {
   return null;
 }
 
-function rulesStep(f: PageField, profile: Record<string, string>, canonical: string | null): PlanStep {
+function rulesStep(f: PageField, profile: Record<string, string>, canonical: string | null, aiError: string | null = null): PlanStep {
   if (canonical && profile[canonical] != null) {
     let relation: Relation = { kind: 'identity' };
     if (canonical === 'dob') {
@@ -154,7 +158,7 @@ function rulesStep(f: PageField, profile: Record<string, string>, canonical: str
     }
     return { fieldKey: f.fieldKey, action: 'fill', profileKey: canonical, relation, reason: 'field type rule', source: 'rules' };
   }
-  return { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: 'no AI configured and no rule for this box', source: 'rules' };
+  return { fieldKey: f.fieldKey, action: 'ask', profileKey: null, relation: null, reason: aiError ? ('the AI planner failed (' + aiError + ') and no rule fits this box') : 'no AI configured and no rule for this box', source: 'rules' };
 }
 
 /** A choice value must be one of the options; returns the option text or null. */
@@ -236,6 +240,8 @@ const LANDED = new Set(['filled', 'chosen']);
 export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | null }) {
   const tabId = args.tabId || null;
   const notes: string[] = [];
+  const startedAt = Date.now();
+  const trace = (step: string, data?: any) => { try { if (deps.trace) deps.trace(step, data); } catch { /* trace only */ } };
 
   // look
   const read = await deps.task({ task: 'read_form', tabId });
@@ -307,6 +313,7 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
   const planReq = { page: { title: page.title || '', host, path, navigation: navigationOf(page.fields) }, form: fields, decided, profileShapes: shapes, hints };
   let context: PlanContextStats | null = null;
   let model: string | null = null;
+  let aiError: string | null = null;
   if (open.length && deps.ai) {
     let image: string | null = null;
     if (deps.vision) {
@@ -314,8 +321,9 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
       const img = snap.payload && snap.payload.result && snap.payload.result.image;
       if (typeof img === 'string' && img) image = img.startsWith('data:') ? img : 'data:image/jpeg;base64,' + img;
     }
-    const ai = await planWithAi(deps.ai, { ...planReq, assess: open }, image);
+    const ai = await planWithAi(deps.ai, { ...planReq, assess: open, deadline: startedAt + (deps.aiBudgetMs || 40000) }, image);
     model = ai.model;
+    aiError = ai.error ? String(ai.error).replace(/\s+/g, ' ').slice(0, 120) : null;
     context = ai.stats;
     if (ai.stats.notAssessed) notes.push(ai.stats.notAssessed + ' box(es) got no AI answer and are asked instead.');
     if (ai.error) notes.push('AI planner unavailable: ' + ai.error);
@@ -324,8 +332,9 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
     notes.push('No AI key: rule-based plan only.');
   }
   for (const f of open) {
-    if (!steps.has(f.fieldKey)) steps.set(f.fieldKey, rulesStep(f, profile, f.canonicalKey || null));
+    if (!steps.has(f.fieldKey)) steps.set(f.fieldKey, rulesStep(f, profile, f.canonicalKey || null, aiError));
   }
+  trace('plan', { formKey, host, linkedMapping: link ? link.key : null, boxes: fields.length, open: open.length, aiError, model, context, decided, hints, steps: [...steps.values()] });
 
   // value + guard, fill, check
   let planned = resolveValues(fields, steps, profile);
@@ -335,7 +344,7 @@ export async function runPipeline(deps: PipelineDeps, args: { tabId?: number | n
   // (value longer than the box, no matching option, profile value missing for that key)
   const failed = planned.filter((p) => p.step.action === 'fill' && p.step.source !== 'rules'
     && (p.value == null || !LANDED.has(String((records.get(p.f.selector) || {}).result))));
-  if (failed.length && deps.ai) {
+  if (failed.length && deps.ai && Date.now() < startedAt + 50000) {
     const why = (p: Planned) => p.value == null ? p.note : ((records.get(p.f.selector) || {}).failReason || 'not filled');
     const note = 'These boxes could not use the first plan. ' + failed.map((p) => `box ${p.f.i}: tried ${p.step.profileKey || 'constant'} ${relationText(p.step.relation)}, result: ${why(p)}`).join('; ') + '. Choose another key, relation or option, or ask.';
     const ai = await planWithAi(deps.ai, { ...planReq, assess: failed.map((p) => p.f), note }, null);
