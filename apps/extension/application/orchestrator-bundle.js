@@ -433,6 +433,20 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
       }
       return null;
     }
+    function stillRunning() {
+      return {
+        ok: false,
+        filled: 0,
+        failed: 0,
+        skipped: 0,
+        records: [],
+        observationError: null,
+        operatorMessage: "The server did not answer in time and may still be filling this page. Wait a moment, check the form, then press Fill again.",
+        error: "pipeline_no_answer",
+        path: "pipeline",
+        transport: "pipeline"
+      };
+    }
     async function runServerPipeline() {
       progress("Reading the whole form and planning every box...", 30);
       try {
@@ -451,12 +465,13 @@ if (typeof module !== "undefined") module.exports = (typeof globalThis !== "unde
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessToken },
           body: JSON.stringify({ profileId: String(profile.id), tabId })
         });
-        if (pRes.status === 404 || pRes.status >= 500) return null;
+        if (pRes.status === 404 || pRes.status === 500 || pRes.status === 503) return null;
+        if (pRes.status >= 500) return stillRunning();
         out = await pRes.json().catch(function() {
           return null;
         });
       } catch (eNet) {
-        return null;
+        return stillRunning();
       }
       if (!out || out.ok !== true) {
         if (out && out.error === "no_fields") {

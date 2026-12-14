@@ -21,11 +21,11 @@ Fill orchestration for the popup and the service worker: the sequential kernel p
   - Each pipeline row becomes a record. Asked boxes become `skipped` with `needsReview` and `failReason: needs_operator`. `matchBy` is `pipeline-ai`, `pipeline-saved` or `pipeline-rules`. Values are the server's masked values.
   - The session is saved as before. The status line reads "Filled N, M need you (AI read K boxes)".
   - The in-page fill below stays as the fallback in these cases:
-    - the route is missing or returns 5xx;
-    - the network fails;
+    - the route is missing (404) or fails fast (500, 503);
     - the extension socket is down;
     - `chrome.storage.local.ccFillEngine` is `legacy`;
     - the run is in the service worker (MCP `fill`, OTP continuation), whose browser task would block the pipeline's own tasks.
+  - No second fill (#466 S39): on 502 or 504 (the proxy gave up waiting) or when the answer is lost, the server may still be filling the tab, so the in-page fill is not started. The result is `ok: false`, `error: pipeline_no_answer`, with the message to wait, check the form and press Fill again.
   - Tests: `tests/popup-pipeline.test.ts`.
 - Records keep the result the page reported. Extra fields are additive only.
 - Roadmap 2.2: `fill_request` carries `profileMeta` (only `confidence` and `needsReview` per profile key, never values). After both fill passes, filled records get `needsReview` + `reviewReason` from the server's mapping entries and `reviewKeys`, or from the client source (`server-ai` → `ai_match`, `label-primary` that disagrees with the extractor's `canonicalKey` → `guessed_match`). Contract: `docs/contracts/fill-review-marks.md`.

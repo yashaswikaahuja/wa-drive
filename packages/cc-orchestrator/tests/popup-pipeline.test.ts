@@ -70,6 +70,25 @@ pipelineResponse = () => ({ ok: false, status: 503, json: async () => ({}) });
 out = await CcSequentialKernelFill.run(ctx).catch((e: any) => ({ thrown: String(e && e.message) }));
 assert('server error falls back to the in-page fill', scriptsInjected > 0, true);
 
+// A proxy timeout or a lost answer means the server may still be filling: no second fill (#466 S39).
+for (const status of [502, 504]) {
+  scriptsInjected = 0;
+  pipelineResponse = () => ({ ok: false, status, json: async () => ({}) });
+  out = await CcSequentialKernelFill.run(ctx);
+  assert(status + ' does not start the in-page fill', scriptsInjected, 0);
+  assert(status + ' tells the operator', /may still be filling/.test(out.operatorMessage), true);
+  assert(status + ' is not a success', out.ok, false);
+}
+scriptsInjected = 0;
+pipelineResponse = () => { throw new Error('network lost'); };
+out = await CcSequentialKernelFill.run(ctx);
+assert('a lost answer does not start the in-page fill', scriptsInjected, 0);
+assert('a lost answer says why', out.error, 'pipeline_no_answer');
+scriptsInjected = 0;
+pipelineResponse = () => ({ ok: false, status: 404, json: async () => ({}) });
+await CcSequentialKernelFill.run(ctx).catch(() => null);
+assert('an old server without the route falls back', scriptsInjected > 0, true);
+
 scriptsInjected = 0;
 stored = { ccFillEngine: 'legacy' };
 pipelineResponse = () => { throw new Error('must not be called'); };
