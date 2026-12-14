@@ -88,6 +88,14 @@
     }
 
     /** Run the server pipeline; null means "could not run, use the in-page fill". */
+    function stillRunning() {
+      return {
+        ok: false, filled: 0, failed: 0, skipped: 0, records: [], observationError: null,
+        operatorMessage: 'The server did not answer in time and may still be filling this page. Wait a moment, check the form, then press Fill again.',
+        error: 'pipeline_no_answer', path: 'pipeline', transport: 'pipeline',
+      };
+    }
+
     async function runServerPipeline() {
       progress('Reading the whole form and planning every box...', 30);
       // The server drives this tab through the extension's socket: make sure it is up.
@@ -104,10 +112,14 @@
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
           body: JSON.stringify({ profileId: String(profile.id), tabId: tabId }),
         });
-        if (pRes.status === 404 || pRes.status >= 500) return null;
+        if (pRes.status === 404 || pRes.status === 500 || pRes.status === 503) return null;
+        // 502 / 504: the proxy gave up waiting while the server may still be filling this tab.
+        // Starting the in-page fill now would fill the same boxes twice (#466 S39).
+        if (pRes.status >= 500) return stillRunning();
         out = await pRes.json().catch(function () { return null; });
       } catch (eNet) {
-        return null;
+        // The answer was lost after the request went out: the server run may still be going.
+        return stillRunning();
       }
       if (!out || out.ok !== true) {
         // A page with nothing to fill is an answer, not an outage.
