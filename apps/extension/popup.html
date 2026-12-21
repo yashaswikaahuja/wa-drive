@@ -46,6 +46,14 @@
     <button type="button" id="hub-head" class="hub-head" title="Open CyberControl Hub">Hub</button>
   </div>
 
+  <div class="run-customer" id="run-customer" role="status" aria-live="polite">
+    <div class="run-avatar" id="run-avatar" aria-hidden="true"></div>
+    <div class="run-copy">
+      <div class="run-name" id="run-name"></div>
+      <div class="run-sub" id="run-sub"></div>
+    </div>
+  </div>
+
   <div class="search-block">
     <div class="search-wrap">
       <input id="search" type="search" placeholder="Search customer name or phone" autocomplete="off" enterkeyhint="search" aria-label="Search customers" />
@@ -79,14 +87,14 @@
     </div>
   </div>
 
-  <div id="progress">
+  <div id="progress" aria-live="polite">
     <div class="progress-text" id="progress-text">Filling form…</div>
     <div class="progress-bar"><div class="progress-bar-inner" id="progress-inner" style="width:30%"></div></div>
   </div>
 
   <div id="completeness-warn"></div>
 
-  <div id="results">
+  <div id="results" aria-live="polite">
     <div class="results-header">Fill summary</div>
     <div class="results-stats">
       <div class="stat"><div class="stat-num green" id="r-filled">0</div><div class="stat-label">Filled</div></div>
@@ -117,6 +125,7 @@
     <div class="footer-row">
       <button id="fill-btn" disabled title="Select a customer first">Fill this form</button>
       <button id="undo-btn" class="text-btn" title="Undo last fill">Undo</button>
+      <button type="button" id="new-customer-btn" class="text-btn" title="Choose another customer">New customer</button>
     </div>
     <div class="footer-row footer-tools">
       <button id="files-btn" class="text-btn" disabled title="Place photos and PDFs">Files</button>

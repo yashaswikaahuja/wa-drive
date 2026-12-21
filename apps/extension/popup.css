@@ -1133,4 +1133,67 @@ body.is-locked #open-btn::after {
   .profile-item { min-height: 48px; padding: 8px 10px; }
   #fill-btn { font-size: 12px; height: 40px; }
 }
-  
+
+/* ── Views (flow redesign step 2a) ──
+   body[data-view] says which screen is showing: pick (default), running, result.
+   A fill hides the search and the list on purpose; the progress / result block gets the
+   remaining height and is the only part that scrolls. The customer pane (Profile / Files)
+   keeps its own body classes and still works from the result screen. */
+.run-customer {
+  display: none;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0 var(--gutter);
+  padding: 8px 12px;
+  background: hsl(var(--pt-card));
+  border: 1px solid hsl(var(--pt-border));
+  border-radius: var(--radius);
+}
+.run-avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: hsl(var(--pt-marigold) / 0.15);
+  color: hsl(var(--pt-marigold-deep));
+}
+.run-copy { min-width: 0; }
+.run-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: hsl(var(--pt-ink));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-sub { font-size: 11px; color: hsl(var(--pt-muted)); }
+
+body[data-view="running"]:not(.showing-detail):not(.showing-files) .run-customer,
+body[data-view="result"]:not(.showing-detail):not(.showing-files) .run-customer { display: flex; }
+
+body[data-view="running"]:not(.showing-detail):not(.showing-files) .search-block,
+body[data-view="running"]:not(.showing-detail):not(.showing-files) .main,
+body[data-view="result"]:not(.showing-detail):not(.showing-files) .search-block,
+body[data-view="result"]:not(.showing-detail):not(.showing-files) .main { display: none; }
+
+body[data-view="result"]:not(.showing-detail):not(.showing-files) #results {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  margin-bottom: var(--stack);
+}
+body[data-view="result"]:not(.showing-detail):not(.showing-files) #filled-list { max-height: none; overflow: visible; }
+
+body[data-view="running"] .fill-hint,
+body[data-view="result"] .fill-hint,
+body[data-view="running"] .footer-tools,
+body[data-view="result"] .footer-tools { display: none !important; }
+
+#new-customer-btn { display: none; flex: 0 0 auto; }
+body[data-view="result"]:not(.showing-detail):not(.showing-files) #new-customer-btn { display: flex; }

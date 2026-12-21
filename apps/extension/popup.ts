@@ -458,6 +458,7 @@ function clearStaleFillSummary(activeTabId, activeHost) {
   _lastFillHost = null;
   window._lastFilledRecords = [];
   if (resultsEl) resultsEl.style.display = 'none';
+  setView('pick');
   if (typeof undoBtn !== 'undefined' && undoBtn) undoBtn.style.display = 'none';
   const detailEl = document.getElementById('results-detail');
   if (detailEl) { detailEl.innerHTML = ''; detailEl.style.display = 'none'; }
@@ -524,12 +525,31 @@ function showProgress(text) {
   progressEl.style.display = 'block';
   progressText.textContent = text;
   progressInner.style.width = '30%';
+  paintRunCustomer();
+  setView('running');
 }
 function updateProgress(text, pct) {
   progressText.textContent = text;
   progressInner.style.width = pct + '%';
 }
-function hideProgress() { progressEl.style.display = 'none'; }
+function hideProgress() {
+  progressEl.style.display = 'none';
+  // A run that stopped before it produced a result goes back to the customer list.
+  if (document.body.dataset.view === 'running') setView('pick');
+}
+
+/** Which screen is showing: 'pick' (default), 'running' or 'result'. CSS reads body[data-view]. */
+function setView(view) { document.body.dataset.view = view; }
+
+function paintRunCustomer() {
+  const name = selectedProfile?.name || 'Customer';
+  const nameEl = document.getElementById('run-name');
+  const subEl = document.getElementById('run-sub');
+  const avatarEl = document.getElementById('run-avatar');
+  if (nameEl) nameEl.textContent = name;
+  if (subEl) subEl.textContent = getPhone(selectedProfile || {}) || '';
+  if (avatarEl) avatarEl.textContent = initialsFor(name);
+}
 
 // ── Roadmap 2.2: fields to check ─────────────────────────────────────────────
 // The kernel marks filled records with needsReview + reviewReason (docs/contracts/fill-review-marks.md).
@@ -686,6 +706,8 @@ function showResults(filled, skipped, failed, records) {
     };
   }
   resultsEl.style.display = 'block';
+  paintRunCustomer();
+  setView('result');
 }
 
 function getPhone(p) { return p.phone || p.primary_contact_phone || ''; }
@@ -2103,6 +2125,17 @@ fillBtn.addEventListener('click', async () => {
     updateFillHint();
     hideProgress();
   }
+});
+
+// New customer: leave the result and go back to the list. The page marks stay until the next fill.
+document.getElementById('new-customer-btn')?.addEventListener('click', () => {
+  resultsEl.style.display = 'none';
+  undoBtn.style.display = 'none';
+  statusEl.style.display = 'none';
+  window._lastFilledRecords = [];
+  setView('pick');
+  clearSelection();
+  searchEl.focus();
 });
 
 // Undo fill
