@@ -30,6 +30,7 @@ const INCLUDE = [
   'background.js',
   'content.js',
   'popup.html',
+  'popup.css',
   'popup.js',
   'icon.png',
   'icons',
