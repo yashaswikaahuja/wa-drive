@@ -356,7 +356,12 @@ details:not([open]) > summary.group-head::after { transform: rotate(-45deg); mar
 /* ── Profile, Files, Settings ── */
 .side-head { display: flex; align-items: center; gap: var(--s2); margin-left: -6px; }
 dl { display: flex; flex-direction: column; }
-.kv { display: grid; grid-template-columns: minmax(90px, 40%) 1fr; gap: var(--s2); padding: 5px 0; border-top: 1px solid hsl(var(--pt-border-soft)); }
+.kv { display: grid; grid-template-columns: minmax(90px, 40%) 1fr; align-items: center; gap: var(--s2); padding: 5px 0; border-top: 1px solid hsl(var(--pt-border-soft)); }
+.kv dd.has-copy { display: flex; align-items: center; gap: var(--s1); }
+.kv dd.has-copy > span { flex: 1; min-width: 0; }
+.copy-btn { color: hsl(var(--pt-muted)); }
+.copy-btn:hover, .copy-btn:focus-visible { color: hsl(var(--pt-ink)); }
+.copy-btn.done { color: hsl(var(--pt-success)); }
 .kv:first-child { border-top: 0; }
 .kv dt { font-size: 12px; color: hsl(var(--pt-muted)); }
 .kv dd { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }

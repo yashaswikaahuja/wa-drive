@@ -1,6 +1,65 @@
 /** Customer profile, read only, grouped as in the Hub. */
 import { button, getPhone, h, heading } from '../dom';
+import { status } from '../shell';
 import type { ViewParts } from '../shell';
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/** 14 px outline icon: two sheets (copy) or a tick (copied). Built with DOM calls, no innerHTML. */
+function icon(kind: 'copy' | 'done'): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  for (const [k, v] of Object.entries({ width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v);
+  const add = (tag: string, attrs: Record<string, string>) => {
+    const el = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.appendChild(el);
+  };
+  if (kind === 'copy') {
+    add('rect', { x: '9', y: '9', width: '12', height: '12', rx: '2' });
+    add('path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' });
+  } else {
+    add('path', { d: 'M20 6 9 17l-5-5' });
+  }
+  return svg;
+}
+
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Fallback for a panel that lost focus between the click and the write.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return ok;
+  }
+}
+
+/** Copies one profile value so the operator can paste it into a box the fill left empty. */
+function copyButton(label: string, value: string): HTMLElement {
+  const btn = h('button', { type: 'button', class: 'icon-btn small copy-btn', 'aria-label': `Copy ${label}`, title: 'Copy' }) as HTMLButtonElement;
+  btn.appendChild(icon('copy'));
+  let timer = 0;
+  btn.addEventListener('click', async () => {
+    const ok = await writeClipboard(value);
+    // The status line names the field, never the value: it may be an Aadhaar or account number.
+    status(ok ? `${label} copied` : `Could not copy ${label}`, ok ? 'success' : 'danger');
+    if (!ok) return;
+    btn.classList.add('done');
+    btn.replaceChildren(icon('done'));
+    clearTimeout(timer);
+    timer = window.setTimeout(() => { btn.classList.remove('done'); btn.replaceChildren(icon('copy')); }, 1500);
+  });
+  return btn;
+}
 
 type Field = [key: string, label: string, required?: boolean];
 
@@ -43,20 +102,22 @@ export function profileView(profile: any, loading: boolean, a: { back: () => voi
   const flat = flatten(profile);
   const used = new Set<string>();
   const sections: HTMLElement[] = [];
+  const kv = (label: string, value: string) => h('div', { class: 'kv' }, h('dt', null, label),
+    value ? h('dd', { class: 'has-copy' }, h('span', null, value), copyButton(label, value)) : h('dd', { class: 'missing' }, 'Missing'));
   for (const s of SECTIONS) {
     const rows: HTMLElement[] = [];
     for (const [key, label, required] of s.fields) {
       const value = flat[key] || '';
       if (!value && !required) continue;
       used.add(key);
-      rows.push(h('div', { class: 'kv' }, h('dt', null, label), value ? h('dd', null, value) : h('dd', { class: 'missing' }, 'Missing')));
+      rows.push(kv(label, value));
     }
     if (rows.length) sections.push(h('section', { class: 'card' }, h('h3', { class: 'section-title' }, s.title), h('dl', null, rows)));
   }
   const extras = Object.keys(flat).filter((k) => !used.has(k));
   if (extras.length) {
     sections.push(h('section', { class: 'card' }, h('h3', { class: 'section-title' }, 'Other'),
-      h('dl', null, extras.map((k) => h('div', { class: 'kv' }, h('dt', null, k.replace(/_/g, ' ')), h('dd', null, flat[k]))))));
+      h('dl', null, extras.map((k) => kv(k.replace(/_/g, ' '), flat[k])))));
   }
   return {
     bar: 'plain',

@@ -1,6 +1,6 @@
 # Side panel flow
 
-Status: built in 5.93.29 (register row S42); Result screen fixes in 5.93.30 (S43); Pick, Ready and group-header polish in 5.93.31 (S44). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
+Status: built in 5.93.29 (register row S42); Result screen fixes in 5.93.30 (S43); Pick, Ready and group-header polish in 5.93.31 (S44); copy icons on Profile in 5.93.32 (S45). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
 
 ## Why it was rebuilt
 
@@ -25,7 +25,7 @@ One state (`popup/state.ts`) and one screen at a time (`body[data-view]`). A scr
 | `running` | Spinner, current step, progress bar, elapsed time | none | none |
 | `result` | Headline "41 of 59 filled", segment bar, "Not tried yet", "Needs you" groups, "What was filled" | New customer, or Fill again when it would do something new (see below) | Fill again or New customer, Undo |
 | `error` | What happened and what to do; the code under "Details for support" | Fill again | New customer |
-| `profile`, `files`, `settings` | Side screens; Back returns to the screen they were opened from | Back | Back, Open in Hub |
+| `profile`, `files`, `settings` | Side screens; Back returns to the screen they were opened from. Profile: each saved value has a small copy icon (clipboard; the status line names the field, never the value) | Back | Back, Open in Hub |
 
 Rules:
 - The customer list exists only on `pick`. After Fill it does not return until Change or New customer.
