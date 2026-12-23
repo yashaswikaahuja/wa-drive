@@ -24,9 +24,10 @@ function pageNote(): HTMLElement {
 
 function badge(p: any): HTMLElement | null {
   const c = completeness(p);
-  if (!c.known) return null;
-  const tone = c.percent >= 85 ? 'ok' : c.percent >= 50 ? 'warn' : 'low';
-  return h('span', { class: 'pill ' + tone, title: `Profile ${c.percent}% ready for common form fields` }, c.percent + '%');
+  // Only a gap is worth the operator's attention; a nearly full profile shows nothing.
+  if (!c.known || c.percent >= 85) return null;
+  const tone = c.percent >= 50 ? 'warn' : 'low';
+  return h('span', { class: 'pill ' + tone, title: 'Share of common form details in the profile' }, `${c.percent}% ready`);
 }
 
 export function pickView(a: PickActions, query = ''): ViewParts {
@@ -123,18 +124,22 @@ export function pickView(a: PickActions, query = ''): ViewParts {
     else if (e.key === 'Escape') { e.preventDefault(); search.focus(); }
   });
 
+  // Not an error and not why the operator opened the panel: a quiet line under the list
+  // header, next to the gear dot that already says the same.
   const approvals = state.pendingApprovals
-    ? h('button', { type: 'button', class: 'banner warn', onClick: a.openSettings },
-      `${state.pendingApprovals} AI data request${state.pendingApprovals === 1 ? '' : 's'} waiting for you`, h('span', { 'aria-hidden': 'true' }, ' →'))
+    ? h('button', { type: 'button', class: 'notice', onClick: a.openSettings },
+      h('span', { class: 'dot warn', 'aria-hidden': 'true' }),
+      h('span', { class: 'notice-text' }, `${state.pendingApprovals} AI data request${state.pendingApprovals === 1 ? '' : 's'} to review`),
+      h('span', { class: 'notice-go', 'aria-hidden': 'true' }, 'Review →'))
     : null;
 
   paint();
   const body = h('div', { class: 'stack' },
     h('h2', { class: 'view-title sr-only', tabindex: '-1' }, 'Pick a customer'),
-    approvals,
     pageNote(),
     h('div', { class: 'search-wrap' }, search),
     meta,
+    approvals,
     listHost);
   // The search box, not the heading, is where an operator starts typing. Do not steal focus
   // from a customer row when the list repaints.
