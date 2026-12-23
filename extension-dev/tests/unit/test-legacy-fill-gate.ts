@@ -70,8 +70,10 @@ assert(
     || existsSync(join(root, 'packages/cc-shared/src/legacy-fill-gate.js')),
   'shared package has legacy-fill-gate',
 );
-assert(popup.includes('allowLegacyClientFill'), 'popup reads allowLegacyClientFill');
-assert(popup.includes('applyAgentVisibility'), 'popup hides agent when gated');
+// The side panel (popup/ bundled into popup.js) has no legacy Agent entry at all: the only fill
+// path is the orchestrator's product fill in AUTO mode.
+assert(!popup.includes('agent-btn') && !popup.includes('agent-execute'), 'popup has no legacy agent controls');
+assert(popup.includes('runProductFill') && /executionPreference:\s*["']AUTO["']/.test(popup), 'popup fills only via runProductFill AUTO');
 assert(popup.includes('/extension/health'), 'popup checks service health for deploy lock');
 assert(svc.includes('/api/extension/health'), 'extension-service exposes /api/extension/health');
 assert(existsSync(join(root, 'deploy/docs/EXTENSION-DEPLOY-LOCK.md')), 'deploy lock doc exists');

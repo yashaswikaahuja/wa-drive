@@ -12,11 +12,10 @@ import * as esbuild from 'esbuild';
 
 const extRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Relative paths (no extension) under apps/extension. */
+/** Relative paths (no extension) under apps/extension. The side panel (popup/) is bundled below. */
 const ENTRIES = [
   'background',
   'content',
-  'popup',
   'knowledge-sync',
   'sw/auth-refresh',
   'sw/wss-bridge',
@@ -47,5 +46,18 @@ async function emitEntry(rel) {
 for (const rel of ENTRIES) {
   await emitEntry(rel);
 }
+
+// Side panel: ES modules under popup/ → one classic script popup.js (popup.html loads it).
+await esbuild.build({
+  entryPoints: [path.join(extRoot, 'popup', 'main.ts')],
+  outfile: path.join(extRoot, 'popup.js'),
+  bundle: true,
+  format: 'iife',
+  target: 'es2020',
+  legalComments: 'inline',
+  logLevel: 'warning',
+  banner: { js: '// Generated from popup/*.ts — edit popup/, then pnpm build.' },
+});
+console.log('Wrote', path.join(extRoot, 'popup.js'), '(bundle of popup/)');
 
 await import('./build-pdfjs-vendor.ts');

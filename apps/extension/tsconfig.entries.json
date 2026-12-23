@@ -14,7 +14,6 @@
     "globals.d.ts",
     "background.ts",
     "content.ts",
-    "popup.ts",
     "knowledge-sync.ts",
     "sw/auth-refresh.ts",
     "sw/wss-bridge.ts",

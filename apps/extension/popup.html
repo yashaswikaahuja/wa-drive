@@ -4,148 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CyberControl Fill</title>
-  <!-- Apply Hub theme before paint (chrome.storage.local cc-theme). -->
-  <script>
-    (function () {
-      function resolve(pref) {
-        if (pref === 'light' || pref === 'dark') return pref;
-        try {
-          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-        } catch (e) { return 'light'; }
-      }
-      function apply(pref) {
-        var resolved = resolve(pref || 'system');
-        document.documentElement.dataset.theme = resolved;
-        document.documentElement.style.colorScheme = resolved;
-      }
-      try {
-        chrome.storage.local.get('cc-theme', function (data) {
-          apply(data && data['cc-theme']);
-        });
-      } catch (e) { apply('system'); }
-    })();
-  </script>
   <link rel="stylesheet" href="popup.css">
 </head>
-<body>
-  <div class="header">
-    <div class="brand-mark" aria-hidden="true">
-      <svg width="15" height="15" viewBox="0 0 256 256" fill="none">
-        <path d="M215.8 118.2l-112 88a8 8 0 0 1-12.9-7.2l12-72H56a8 8 0 0 1-6.9-12.2l64-88A8 8 0 0 1 128 32h56a8 8 0 0 1 6.9 12.2l-28 38.5 46.2 23.1a8 8 0 0 1 6.7 12.4z"
-          fill="hsl(27 95% 55%)"/>
-      </svg>
+<body data-view="loading">
+  <header class="hd">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="15" height="15" viewBox="0 0 256 256" fill="none">
+          <path d="M215.8 118.2l-112 88a8 8 0 0 1-12.9-7.2l12-72H56a8 8 0 0 1-6.9-12.2l64-88A8 8 0 0 1 128 32h56a8 8 0 0 1 6.9 12.2l-28 38.5 46.2 23.1a8 8 0 0 1 6.7 12.4z" fill="hsl(27 95% 55%)"/>
+        </svg>
+      </span>
+      <span class="brand-name">Cyber<span>Control</span></span>
     </div>
-    <div class="brand-copy">
-      <div class="title pt-display">Cyber<span>Control</span></div>
-      <div class="subtitle">Form fill for cafe operators</div>
+    <div class="conn" id="conn" data-tone="wait" title="Connection status">
+      <span class="conn-dot" aria-hidden="true"></span>
+      <span class="conn-text" id="conn-text">Checking…</span>
     </div>
-    <div class="conn" title="Connection status">
-      <div class="dot" id="conn-dot"></div>
-      <div class="conn-text" id="conn-text">Checking…</div>
-    </div>
-    <button type="button" id="hub-head" class="hub-head" title="Open CyberControl Hub">Hub</button>
-  </div>
+    <button type="button" class="icon-btn" id="settings-btn" aria-label="Settings" title="Settings">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68 1.65 1.65 0 0 0 10 3.17V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+    <button type="button" class="hub-btn" id="hub-btn" title="Open CyberControl Hub">Hub</button>
+  </header>
 
-  <div class="search-block">
-    <div class="search-wrap">
-      <input id="search" type="search" placeholder="Search customer name or phone" autocomplete="off" enterkeyhint="search" aria-label="Search customers" />
-      <button type="button" id="search-clear" title="Clear search" aria-label="Clear search">×</button>
-    </div>
-    <div class="list-meta" id="list-meta" aria-live="polite">
-      <span class="meta-count" id="list-count"></span>
-      <span class="meta-hint" id="list-hint"></span>
-    </div>
-  </div>
+  <div class="cust-bar" id="cust-bar" hidden></div>
 
-  <div class="main">
-    <div id="profiles" role="listbox" aria-label="Customers"><div class="empty">Loading customers…</div></div>
-    <div id="customer-pane" aria-label="Customer">
-      <div class="detail-head">
-        <button type="button" id="pane-back" class="detail-back" title="Back to customers" aria-label="Back to customers">←</button>
-        <div class="detail-head-copy">
-          <div class="detail-name" id="pane-name"></div>
-          <div class="detail-sub" id="pane-sub"></div>
-        </div>
-        <span class="profile-badge" id="pane-badge"></span>
-      </div>
-      <div class="pane-tabs" role="tablist" aria-label="Customer workspace">
-        <button type="button" id="tab-detail" class="pane-tab" role="tab" aria-controls="detail-body" aria-selected="false">Profile</button>
-        <button type="button" id="tab-files" class="pane-tab" role="tab" aria-controls="files-body" aria-selected="false">Files</button>
-      </div>
-      <div class="detail-body" id="detail-body" role="tabpanel" aria-labelledby="tab-detail"></div>
-      <div class="detail-body" id="files-body" role="tabpanel" aria-labelledby="tab-files"></div>
-      <div class="files-caption" id="files-caption">Tap a file, then the highlighted box on the form.</div>
-      <button type="button" id="pane-hub" class="detail-hub">Open in Hub →</button>
-    </div>
-  </div>
+  <main class="view" id="view" tabindex="-1" aria-live="off"></main>
 
-  <div id="progress">
-    <div class="progress-text" id="progress-text">Filling form…</div>
-    <div class="progress-bar"><div class="progress-bar-inner" id="progress-inner" style="width:30%"></div></div>
-  </div>
-
-  <div id="completeness-warn"></div>
-
-  <div id="results">
-    <div class="results-header">Fill summary</div>
-    <div class="results-stats">
-      <div class="stat"><div class="stat-num green" id="r-filled">0</div><div class="stat-label">Filled</div></div>
-      <div class="stat"><div class="stat-num yellow" id="r-skipped">0</div><div class="stat-label">Skipped</div></div>
-      <div class="stat"><div class="stat-num red" id="r-failed">0</div><div class="stat-label">Failed</div></div>
-    </div>
-    <div class="results-bar" id="results-bar"></div>
-    <div id="results-detail" style="display:none"></div>
-    <div id="results-review" style="display:none" data-results-review></div>
-    <div id="results-filled" style="display:none"></div>
-    <a id="complete-profile-link" style="display:none" class="complete-link">Complete profile in Hub →</a>
-    <button type="button" id="place-files-cta" class="place-files-cta">Place photos &amp; PDFs on this form</button>
-  </div>
-
-  <div id="status"></div>
-
-  <details class="advanced" id="mcp-privacy">
-    <summary>AI profile access & approvals</summary>
-    <div class="advanced-body" style="display:block;white-space:normal;align-items:stretch;flex-direction:column;gap:8px">
-      <div id="mcp-policy-state" class="pt-muted" style="font-size:11px">Checking workspace policy…</div>
-      <div id="mcp-sessions" style="display:grid;gap:6px"></div>
-      <div id="mcp-requests" style="display:grid;gap:8px"></div>
-    </div>
-  </details>
-
-  <div class="footer">
-    <div class="fill-hint" id="fill-hint">Search and tap a customer</div>
-    <div class="footer-row">
-      <button id="fill-btn" disabled title="Select a customer first">Fill this form</button>
-      <button id="undo-btn" class="text-btn" title="Undo last fill">Undo</button>
-    </div>
-    <div class="footer-row footer-tools">
-      <button id="files-btn" class="text-btn" disabled title="Place photos and PDFs">Files</button>
-      <button id="detail-btn" class="text-btn" disabled title="View customer details">Profile</button>
-    </div>
-    <button id="open-btn" class="icon-btn" title="Open CyberControl Hub">Hub</button>
-    <button id="agent-btn" class="icon-btn" disabled title="AI Agent" hidden>Agent</button>
-    <details class="advanced">
-      <summary>Advanced fill options</summary>
-      <div class="advanced-body">
-        <label class="pt-muted" style="font-size:11px;white-space:nowrap" for="mode-select">Mode</label>
-        <select id="mode-select" title="Execution mode preference">
-          <option value="AUTO" selected>Auto (recommended)</option>
-          <option value="STATIC">Static mapping</option>
-          <option value="DYNAMIC">Dynamic / AI assist</option>
-        </select>
-      </div>
-    </details>
-  </div>
-
-  <div id="agent-panel">
-    <div class="label">Proposed actions</div>
-    <div id="agent-actions"></div>
-    <div class="agent-btns">
-      <button id="agent-execute">Execute</button>
-      <button id="agent-cancel">Cancel</button>
-    </div>
-  </div>
-  <div class="ver" id="ver"></div>
+  <div class="status" id="status" role="status" aria-live="polite" hidden></div>
+  <footer class="actions" id="actions" hidden></footer>
 
   <script src="application/orchestrator-bundle.js"></script>
   <script src="application/fill-orchestrator.js"></script>

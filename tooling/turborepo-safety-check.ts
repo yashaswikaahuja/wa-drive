@@ -262,7 +262,7 @@ for (const rel of [
   'package.json',
   'background.ts',
   'content.ts',
-  'popup.ts',
+  'popup/main.ts',
   'shared-bundle.js',
   'drivers-bundle.js',
   'sw/bg-bundle.js',
