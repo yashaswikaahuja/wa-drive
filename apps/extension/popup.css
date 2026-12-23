@@ -158,6 +158,11 @@ body[data-view="locked"] #settings-btn { display: none; }
 
 /* ── View: the only scroll region ── */
 .view { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: var(--s3) var(--gutter); overscroll-behavior: contain; }
+/* Content scrolling up fades out in the top padding instead of looking cut off under the customer card. */
+.view {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--s3));
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--s3));
+}
 .view:focus { outline: none; }
 .stack { display: flex; flex-direction: column; gap: var(--s3); }
 .view-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
@@ -321,6 +326,9 @@ body[data-view="locked"] #settings-btn { display: none; }
 .key.ok { background: hsl(var(--pt-success)); }
 .key.warn { background: hsl(var(--pt-warning)); }
 .key.muted { background: hsl(var(--pt-muted) / 0.45); }
+.seg.info, .key.info { background: hsl(var(--pt-marigold) / 0.55); }
+.sub-list > summary { cursor: pointer; font-size: 12px; font-weight: 700; color: hsl(var(--pt-warning-ink)); width: fit-content; }
+.sub-list[open] > summary { margin-bottom: var(--s1); }
 .group {
   display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); border-radius: var(--r-lg);
   background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border));
