@@ -1,106 +1,77 @@
-# Popup flow redesign (spec)
+# Side panel flow
 
-Status: draft for review. Colours, fonts and dark mode stay as in `popup.html` (`--pt-*` tokens). Only the layout and the flow change.
+Status: built in 5.93.29 (register row S42). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
 
-## Why
+## Why it was rebuilt
 
-- After "Fill this form" the progress and result blocks take the popup's full height. The customer list is the only element allowed to shrink, so it is squeezed to zero by accident.
-- Hub appears 3 times. Files and Profile appear twice (footer and pane tabs).
-- The result shows Filled / Skipped / Failed only. It cannot show questions, uploads, CAPTCHA or locked boxes.
-- AI approvals sit in the main popup.
+- After "Fill this form" the progress and result blocks took the panel's full height. The customer list was the only part allowed to shrink, so it was squeezed to zero by accident.
+- Hub appeared 3 times; Files and Profile twice.
+- The result showed Filled / Skipped / Failed only. It could not show questions, uploads, CAPTCHA or locked boxes.
+- AI approvals sat in the main panel.
+- `popup.ts` was 2,080 lines with markup and logic mixed.
 
 ## Principle
 
-The popup is a state machine. One body state decides what is visible. A state hides what it does not need on purpose; nothing is hidden by lack of space. Each state has one scroll region and one primary action.
+One state (`popup/state.ts`) and one screen at a time (`body[data-view]`). A screen hides what it does not need on purpose; nothing is hidden by lack of space. Each screen has one scroll region (`#view`) and one primary action.
 
-## States
+## Screens
 
-| State | Body class | Visible | Primary action | Footer |
-|-------|-----------|---------|----------------|--------|
-| Locked / offline | `is-locked` | Message, one button | Open Hub to sign in | none |
-| Pick | `st-pick` | Header, form name, search, list | none (tap a customer) | none |
-| Ready | `st-ready` | Header, customer bar, summary, "Missing for this form" | Fill this form | Files, Profile (links) |
-| Running | `st-running` | Header, customer bar, phase steps | Cancel | Cancel |
-| Result | `st-result` | Header, customer bar, headline, "Needs you" list | Fill again | Undo, New customer |
-| Settings | `st-settings` | Theme, AI approvals | Back | none |
+| View | Shows | Primary action | Action bar |
+|------|-------|----------------|------------|
+| `loading` | Skeleton rows | none | none |
+| `locked` | "Sign in to start filling forms" or "Your session expired" | Open Hub to sign in | none (Retry connection link) |
+| `pick` | Form page note, AI-request banner, search, customer list | tap a customer | none |
+| `ready` | Customer bar with Change, form page card, "Missing in the profile" | Fill this form | Profile, Files |
+| `running` | Spinner, current step, progress bar, elapsed time | none | none |
+| `result` | Headline "41 of 59 filled", segment bar, "Needs you" groups, "What was filled" | Fill again | Undo, New customer |
+| `error` | What happened and what to do; the code under "Details for support" | Fill again | New customer |
+| `profile`, `files`, `settings` | Side screens; Back returns to the screen they were opened from | Back | Back, Open in Hub |
 
 Rules:
-- The customer list exists only in `st-pick`. Fill moves to `st-running`; the list is not shown again until "New customer".
-- Hub is in the header only. Settings is a gear in the header.
-- The customer bar (name, phone, change link) is shown in every state after Pick.
-- The state survives closing the popup (kept in `chrome.storage.session`, per tab).
+- The customer list exists only on `pick`. After Fill it does not return until Change or New customer.
+- Hub and Settings (gear) are in the header only. The gear shows a dot when an AI data request waits or the extension and server builds differ.
+- The selected customer is kept in `chrome.storage.session` (`_cc_selected`) and restored when the panel opens.
+- Moving to another tab or site clears a result and its page outlines and goes back to Ready.
 
-## Layout (Chrome side panel)
+## Layout
 
-The UI is a Chrome side panel (`manifest.json` `side_panel.default_path` is `popup.html`), not a toolbar popup. Height is the browser window height and width is set by the user (about 320 to 700 px). The Stitch mockups use 360 x 560 as a typical size. Design for 320 px wide and any height from 400 px up; use `100dvh`, not a fixed height.
+The UI is a Chrome side panel (`manifest.json` `side_panel`): height is the window height, width is set by the user. Header, customer bar, `#view` (the only scroll region), status line, action bar. `height: 100dvh`. Checked at 320 x 400 and 360 x 560, light and dark.
 
-Header (fixed) / customer bar (fixed) / body (the only scroll region, `flex: 1; min-height: 0; overflow-y: auto`) / footer (fixed, one row).
+## Running: what it does not show, and why
 
-## Running
+- **No Cancel.** Neither the extension nor the server can stop a fill once it started (`runProductFill` takes no abort signal; the server route has no cancel). A Cancel button would not stop the fill, so there is none. Adding one needs a server cancel route and an abort path in `@cc/orchestrator`.
+- **No phase list.** The server pipeline reports progress only at the start and at the end, so the screen shows one step and the elapsed time instead of invented phases.
 
-Phases with a tick per finished phase: Reading the form, Planning, Filling, Checking. Elapsed seconds. Cancel button. If the server gives no answer: "No answer from the server. The form may still be filling. Check the page, then fill again." (error `pipeline_no_answer`).
+## Result groups
 
-## Result
+Built by `popup/result-model.ts` from the fill records (server pipeline rows and legacy kernel records):
 
-- Headline: "142 of 171 filled".
-- "Needs you", grouped, each row with a "Show" button that scrolls to the box on the page:
-  - Questions (boxes the planner asked about)
-  - Uploads (file boxes)
-  - CAPTCHA / OTP
-  - Locked (opens after another box is filled)
-  - Did not match (value mismatch)
-- Empty case: "Everything on this page is filled. Check it and submit."
-- Actions: Fill again, Undo, New customer.
+| Group | Records |
+|-------|---------|
+| Questions | `failReason: needs_operator` (asked); reason in plain words, e.g. "not in the customer profile" |
+| Uploads | `file upload: …` or `human_gate:upload`; with "Open files" |
+| CAPTCHA and OTP | `result: waiting_human`, `CAPTCHA: …`, `OTP: …` |
+| Did not take | `result: failed` / `error`, e.g. "the page changed the value" |
+| Check these | filled with `needsReview` (also outlined on the page) |
+| Locked until another box is filled | `locked now; …` (collapsed) |
+| Skipped | everything else not filled (collapsed) |
 
-Data: the grouping needs the pipeline result's per-box reasons from the server. Until the popup receives them, the groups fall back to the current Filled / Skipped / Failed lists.
+Submit buttons and controls that are not part of the application are left out of the total. Each row has a Show button that scrolls the page to the box and flashes it; it reads and changes nothing.
 
-## Loading, empty and error states (every screen needs all three)
+## Accessibility
 
-| Screen | Loading | Empty | Error |
-|--------|---------|-------|-------|
-| Pick | Skeleton rows (3), not "Loading customers…" text | "No customer matches "Kav"" with "Add customer in Hub"; separate note "No form detected on this tab" with what to do | "Could not load customers" with Retry |
-| Ready | Skeleton for the form summary while the page is read | "No form detected" (Fill disabled, reason shown next to the button, not only in a tooltip) | "Could not read this page" with Retry |
-| Running | Phase list is the loading state | n/a | Failed phase shown with its reason; Cancel becomes "Back" |
-| Result | n/a | "Everything on this page is filled. Check it and submit." | `pipeline_no_answer`: "No answer from the server. The form may still be filling. Check the page, then fill again." The internal code is not shown to operators; a collapsed "Details for support" line holds it. |
-| Locked / offline | n/a | n/a | "Sign in to start filling forms", Open Hub, Retry connection |
+- Real buttons, inputs and lists. Customer rows are buttons in a `<ul>`.
+- Each screen change moves focus to the screen heading (`tabindex="-1"`); on Pick, to the search box.
+- Search: ArrowDown into the list, ArrowUp/Down between rows, Enter selects, Esc clears. Esc on Ready goes back to Pick; on a side screen, Back.
+- Icon-only buttons have `aria-label`. Progress is a `progressbar` with `aria-valuenow`; the step text and the status line are `aria-live="polite"`; error cards are `role="alert"`.
+- Every status has an icon and text, never colour only.
+- Contrast: the primary button fill (`--pt-primary`, 22 90% 41%) gives white text 4.6:1; warning text uses `--pt-warning-ink` (30 90% 30%, about 6.4:1 on white) instead of the amber fill colour.
+- `prefers-reduced-motion` stops the spinner and skeleton animation. Targets are at least 32 px tall.
 
-Mockups: Pick, Ready, Filling, Result, Signed out, Pick (empty and loading), Fill error (Stitch project `6546584670194128046`).
+## Code
 
-## Accessibility (WCAG 2.1 AA)
+`popup/` is ES modules bundled into `popup.js` by `scripts/build-extension-entries.ts` (esbuild, iife). `popup.js` is generated and git-ignored; `pnpm build` / `pack` writes it. Typecheck: `tsc -p popup/tsconfig.json` (part of `pnpm typecheck`).
 
-- Every control is a real `<button>`, `<a>` or `<input>`. No clickable `div`. The customer rows are a list of buttons, not a `listbox` of divs.
-- Tab order follows the visual order. A state change moves focus to that state's heading (`tabindex="-1"`), so a keyboard or screen-reader user is not left on a hidden control.
-- Esc goes back one step (Settings to previous state, Ready to Pick). Enter on a customer row selects it.
-- Icon-only buttons (gear, clear search, back) have `aria-label`.
-- Progress: `role="progressbar"` with `aria-valuenow`; the phase list is `aria-live="polite"`. The result headline is `role="status"`.
-- Colour is never the only signal: each status has an icon and text (Filled, Needs you, Locked, Error).
-- Text contrast 4.5:1 or better in light and dark; checked for the amber and muted text, which are the weakest in the current palette.
-- Respect `prefers-reduced-motion` (no spinner animation, no skeleton shimmer).
-- Touch and click targets at least 32 px tall.
-
-## Component structure (code)
-
-`popup.ts` is about 2000 lines and `popup.html` about 1260, which is past the skill's size limit. The rebuild splits it by state, each part under about 200 lines, with data kept apart from drawing:
-
-- `popup/state.ts`: the one state machine (`pick`, `ready`, `running`, `result`, `settings`, `locked`) and its storage.
-- `popup/data/*.ts`: customers, page form, fill run. They return data and never touch the DOM.
-- `popup/views/*.ts`: one file per screen. Each takes data and returns DOM; none call the network.
-- `popup/styles/*.css`: tokens (the existing `--pt-*`), layout, one file per view.
-
-## Responsive and verification
-
-Check at 320, 360 and 400 px wide, and at 400, 500 and 600 px tall, in light and dark. Before a PR is ready:
-
-- [ ] No console errors in the popup page.
-- [ ] Tab through every state; focus is always visible and never lost.
-- [ ] Screen-reader check of Pick, Running and Result.
-- [ ] Loading, empty and error shown for each screen above.
-- [ ] Result with 200 "Needs you" rows scrolls inside the body; header and footer stay fixed.
-- [ ] No axe-core warnings.
-
-## Build order (small PRs)
-
-1. Split `popup.html` CSS and `popup.ts` into `state`, `data`, `views` and `styles` as above; no visual change.
-2. Body state classes and navigation (Pick, Ready, Settings); remove duplicate controls.
-3. Running and Result with the fixed layout and the "Needs you" list.
-4. Polish: keyboard, focus, 320 px, dark mode.
+- `state.ts`: the state and Back target. `shell.ts`: frame, focus, status line.
+- Data (no DOM): `session.ts`, `hub.ts`, `profiles.ts`, `page.ts` (tab, outlines, Undo, Show), `fill.ts`, `files-data.ts`, `privacy.ts`, `result-model.ts`.
+- Views (no network): `views/*.ts`, one file per screen. Text goes in with `textContent` (`dom.ts` `h()`), never as HTML.

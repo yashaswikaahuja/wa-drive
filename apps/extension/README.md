@@ -18,7 +18,7 @@ The committed bundles must match their sources: a change to `packages/cc-*` ship
 | `application/fill-orchestrator.js` | Popup-side orchestration + inject lists |
 | `shared/` | Utilities used by both stacks |
 | `sw/` | Service-worker helpers (`importScripts` from `background.ts`) |
-| `popup.html` / `popup.css` / `popup.ts` | Operator UI (Chrome side panel). Markup, styles, logic. The redesign plan is `docs/popup-flow-spec.md`. |
+| `popup.html` / `popup.css` / `popup/` | Operator UI (Chrome side panel). `popup/` is ES modules (state, data, one file per screen) bundled into the generated, git-ignored `popup.js` by `scripts/build-extension-entries.ts`. Flow and rules: `docs/popup-flow-spec.md`. |
 | `background.ts` | Service worker **entry** (manifest) |
 | `runtime/ws-client.js`, `runtime/wss-session.js` | Authenticated WSS after HTTPS JWT |
 
