@@ -27,9 +27,9 @@ export function readyView(a: ReadyActions): ViewParts {
   if (c.known && c.missing.length) {
     missingCard = h('div', { class: 'card' },
       h('div', { class: 'card-head' },
-        h('div', { class: 'card-title' }, 'Missing in the profile'),
+        h('div', { class: 'card-title' }, 'Missing for common forms'),
         h('span', { class: 'pill warn', 'aria-label': `${c.missing.length} missing` }, String(c.missing.length))),
-      h('p', { class: 'muted small' }, 'Boxes that need these stay empty and are listed after the fill.'),
+      h('p', { class: 'muted small' }, 'Not in the profile yet. If this form asks for them, those boxes stay empty and are listed after the fill.'),
       h('ul', { class: 'plain-list' }, c.missing.map((m) => h('li', null, m))),
       button('Complete in Hub', 'link-btn', a.completeInHub));
   } else if (c.known) {
@@ -45,8 +45,8 @@ export function readyView(a: ReadyActions): ViewParts {
     fillBtn,
     state.page.fillable ? null : h('div', { id: 'fill-why', class: 'muted small center' }, 'Open a form page to fill'),
     h('div', { class: 'action-row center' },
-      button('Profile', 'btn ghost', a.profile),
-      button('Files', 'btn ghost', a.files)));
+      button('Profile', 'btn secondary tiny', a.profile),
+      button('Files', 'btn secondary tiny', a.files)));
 
   return {
     bar: 'change',

@@ -1,6 +1,6 @@
 # Side panel flow
 
-Status: built in 5.93.29 (register row S42); Result screen fixes in 5.93.30 (S43). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
+Status: built in 5.93.29 (register row S42); Result screen fixes in 5.93.30 (S43); Pick, Ready and group-header polish in 5.93.31 (S44). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
 
 ## Why it was rebuilt
 
@@ -20,8 +20,8 @@ One state (`popup/state.ts`) and one screen at a time (`body[data-view]`). A scr
 |------|-------|----------------|------------|
 | `loading` | Skeleton rows | none | none |
 | `locked` | "Sign in to start filling forms" or "Your session expired" | Open Hub to sign in | none (Retry connection link) |
-| `pick` | Form page note, AI-request banner, search, customer list | tap a customer | none |
-| `ready` | Customer bar with Change, form page card, "Missing in the profile" | Fill this form | Profile, Files |
+| `pick` | Form page note, search, AI-request note (neutral, under the search), customer list; a "63% ready" pill only on profiles under 85% | tap a customer | none |
+| `ready` | Customer bar with Change, form page card, "Missing for common forms" | Fill this form | Profile, Files (small outlined buttons) |
 | `running` | Spinner, current step, progress bar, elapsed time | none | none |
 | `result` | Headline "41 of 59 filled", segment bar, "Not tried yet", "Needs you" groups, "What was filled" | New customer, or Fill again when it would do something new (see below) | Fill again or New customer, Undo |
 | `error` | What happened and what to do; the code under "Details for support" | Fill again | New customer |
@@ -64,6 +64,8 @@ Box names: the page label if it has letters; otherwise the profile key in words 
 Main button: Fill again is the main button only when it would fill something new, that is, boxes were not tried yet or a CAPTCHA/OTP must be typed before the rest can fill (`fillAgainFirst`). Otherwise the operator finishes the page by hand, so New customer is the main button and Fill again is secondary.
 
 The scroll region fades out in its top padding, so a card scrolled up does not look cut off under the customer bar.
+
+Headline legend: filled, need you, not tried yet, open later (locked), skipped, each shown only when above zero. Collapsed groups put the count on the right like open groups, with a chevron after it.
 
 ## Accessibility
 

@@ -54,17 +54,19 @@ export function resultView(m: ResultModel, a: ResultActions): ViewParts {
   const count = (ids: string[]) => m.groups.filter((g) => ids.includes(g.id)).reduce((n, g) => n + g.rows.length, 0);
   const retry = count(['retry']);
   const needs = count(['questions', 'uploads', 'codes', 'failed']);
-  const locked = count(['locked', 'skipped']);
+  const locked = count(['locked']);
+  const skipped = count(['skipped']);
   const seg = (n: number, cls: string) => (n > 0 ? h('div', { class: 'seg ' + cls, style: `width:${(n / total) * 100}%` }) : null);
 
   const headline = h('div', { class: 'card headline', role: 'status' },
     heading(`${m.filled} of ${m.total} filled`),
-    h('div', { class: 'seg-bar', 'aria-hidden': 'true' }, seg(m.filled, 'ok'), seg(needs, 'warn'), seg(retry, 'info'), seg(locked, 'muted')),
+    h('div', { class: 'seg-bar', 'aria-hidden': 'true' }, seg(m.filled, 'ok'), seg(needs, 'warn'), seg(retry, 'info'), seg(locked + skipped, 'muted')),
     h('div', { class: 'legend' },
       h('span', null, h('i', { class: 'key ok' }), `${m.filled} filled`),
       needs ? h('span', null, h('i', { class: 'key warn' }), `${needs} need you`) : null,
       retry ? h('span', null, h('i', { class: 'key info' }), `${retry} not tried yet`) : null,
-      locked ? h('span', null, h('i', { class: 'key muted' }), `${locked} later or skipped`) : null));
+      locked ? h('span', null, h('i', { class: 'key muted' }), `${locked} open later`) : null,
+      skipped ? h('span', null, h('i', { class: 'key muted' }), `${skipped} skipped`) : null));
 
   const waiting = m.waiting ? h('div', { class: 'card tone-warn', role: 'note' }, m.waiting) : null;
 
