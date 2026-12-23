@@ -3,7 +3,7 @@ import { ArrowLeft, ChatCircle, DotsThree, Export, FolderOpen, PencilSimple, Sha
 import { formatPhoneDisplay } from '../../../shared/phone';
 import { CopyButton } from '../ui/CopyButton';
 import { Menu, type MenuAction } from '../ui/Menu';
-import { initialOf, relationshipLabel } from '../data/types';
+import { initialOf, relationshipLabel } from '../model/types';
 
 export function CustomerHeader({ name, phone, relationship, people, progress, showBack, onBack, onWhatsApp, onFiles, onShare, onImport, onRename, onDeletePerson, onDeleteFamily }: {
   name: string;

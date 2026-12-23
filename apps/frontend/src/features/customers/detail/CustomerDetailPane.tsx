@@ -2,9 +2,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from '../../../shared/toast';
-import { customersApi } from '../data/customersApi';
-import { errorText, personLabel, type DriveFile, type Household } from '../data/types';
-import { usePerson, usePhoneFiles, useReadiness } from '../data/usePerson';
+import { customersApi } from '../model/customersApi';
+import { errorText, personLabel, type DriveFile, type Household } from '../model/types';
+import { usePerson, usePhoneFiles, useReadiness } from '../model/usePerson';
 import { DocumentConflicts } from '../DocumentConflicts';
 import { ConfirmDialog } from '../ui/Dialog';
 import { AttentionCard } from './AttentionCard';

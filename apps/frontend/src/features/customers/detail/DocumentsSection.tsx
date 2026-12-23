@@ -9,7 +9,7 @@ import api, { API_URL } from '../../../shared/api';
 import { getCachedBlob } from '../../../shared/fileCache';
 import { useAuthStore } from '../../auth/store';
 import PdfThumb from '../../files/PdfThumb';
-import { ago, type DriveFile } from '../data/types';
+import { ago, type DriveFile } from '../model/types';
 
 type Scope = 'person' | 'unfiled' | 'all';
 

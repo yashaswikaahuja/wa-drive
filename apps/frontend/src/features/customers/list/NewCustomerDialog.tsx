@@ -4,8 +4,8 @@
  */
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { phoneDigits, phonesMatch } from '../../../shared/phone';
-import { customersApi } from '../data/customersApi';
-import { errorText, personLabel, RELATIONSHIPS, type Household } from '../data/types';
+import { customersApi } from '../model/customersApi';
+import { errorText, personLabel, RELATIONSHIPS, type Household } from '../model/types';
 import { Dialog } from '../ui/Dialog';
 
 /** 10 digits, or 10 digits after +91 / 91 / 0. */

@@ -11,7 +11,7 @@ import PageHeader from '../../shared/PageHeader';
 import { phonesMatch } from '../../shared/phone';
 import { useIsNarrow } from '../../shared/useIsNarrow';
 import { CustomerDetailPane } from './detail/CustomerDetailPane';
-import { useHouseholds } from './data/useHouseholds';
+import { useHouseholds } from './model/useHouseholds';
 import { CustomerList } from './list/CustomerList';
 import { NewCustomerDialog } from './list/NewCustomerDialog';
 import './customers.css';

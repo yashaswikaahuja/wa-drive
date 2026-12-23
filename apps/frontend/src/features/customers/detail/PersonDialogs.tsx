@@ -1,6 +1,6 @@
 /** Add a family member to this phone, and rename a person (folder name and extracted fields). */
 import { useEffect, useState, type FormEvent } from 'react';
-import { RELATIONSHIPS } from '../data/types';
+import { RELATIONSHIPS } from '../model/types';
 import { Dialog } from '../ui/Dialog';
 
 function useForm(open: boolean, initial: string) {

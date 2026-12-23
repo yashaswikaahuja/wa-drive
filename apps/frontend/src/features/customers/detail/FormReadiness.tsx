@@ -1,7 +1,7 @@
 /** How ready this phone's profile is for the forms in the directory (GET /forms/readiness/:phone). */
 import { Link } from 'react-router-dom';
 import { labelForProfileKey } from '../../../shared/profileSchema';
-import type { FormReadiness as Item } from '../data/types';
+import type { FormReadiness as Item } from '../model/types';
 
 export function FormReadiness({ items, failed }: { items: Item[]; failed: boolean }) {
   const top = items.slice(0, 5);

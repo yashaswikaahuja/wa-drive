@@ -1,7 +1,7 @@
 /** Share a profile with another cafe (a code valid 7 days), and import one shared with this cafe. */
 import { useEffect, useState } from 'react';
-import { customersApi } from '../data/customersApi';
-import { errorText } from '../data/types';
+import { customersApi } from '../model/customersApi';
+import { errorText } from '../model/types';
 import { CopyButton } from '../ui/CopyButton';
 import { Dialog } from '../ui/Dialog';
 

@@ -5,8 +5,8 @@
 import { useState } from 'react';
 import type { ExtractSaveTarget } from '../../../shared/ExtractProfileTarget';
 import { toast } from '../../../shared/toast';
-import { customersApi } from '../data/customersApi';
-import { errorText, type DriveFile } from '../data/types';
+import { customersApi } from '../model/customersApi';
+import { errorText, type DriveFile } from '../model/types';
 
 const manual = (value: string) => ({ value, source: 'manual', confidence: 1 });
 

@@ -38,7 +38,7 @@ Only parts documented so far:
   - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps
     the dialog open with the error when a delete fails. Styles: `customers.css` on the `--pt-*`
     tokens; `--cx-accent-ink` is the marigold text colour with 4.5:1 on white cards.
-  - Data: `data/customersApi.ts` holds every call (all existing routes; no new server contract).
+  - Data: `model/customersApi.ts` holds every call (all existing routes; no new server contract).
   Tests: `e2e/customer-document-conflicts.spec.ts`, `e2e/village-field.spec.ts`,
   `e2e/mobile-overflow.spec.ts`.
 - **Profile village field** (`src/features/customers/village-field/`): while the operator types a

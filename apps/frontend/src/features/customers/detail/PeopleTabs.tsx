@@ -1,7 +1,7 @@
 /** Everyone on this phone. Tabs with arrow-key movement (WAI-ARIA tabs pattern). */
 import { useRef, type KeyboardEvent } from 'react';
 import { UserPlus } from '@phosphor-icons/react';
-import { personLabel, relationshipLabel, type Person } from '../data/types';
+import { personLabel, relationshipLabel, type Person } from '../model/types';
 
 export function PeopleTabs({ people, selectedId, onSelect, onAdd }: {
   people: Person[];

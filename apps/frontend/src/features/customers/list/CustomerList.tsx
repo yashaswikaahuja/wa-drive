@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { MagnifyingGlass, Users } from '@phosphor-icons/react';
 import { formatPhoneDisplay, phoneDigits } from '../../../shared/phone';
-import { ago, initialOf, personLabel, relationshipLabel, type Household, type Person } from '../data/types';
+import { ago, initialOf, personLabel, relationshipLabel, type Household, type Person } from '../model/types';
 
 export interface Row { person: Person; household: Household }
 type Sort = 'recent' | 'name';
