@@ -1,6 +1,6 @@
 # Side panel flow
 
-Status: built in 5.93.29 (register row S42). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
+Status: built in 5.93.29 (register row S42); Result screen fixes in 5.93.30 (S43). Colours, fonts and dark mode use the `--pt-*` tokens shared with the Hub paper theme. Stitch mockups: project `6546584670194128046`.
 
 ## Why it was rebuilt
 
@@ -23,7 +23,7 @@ One state (`popup/state.ts`) and one screen at a time (`body[data-view]`). A scr
 | `pick` | Form page note, AI-request banner, search, customer list | tap a customer | none |
 | `ready` | Customer bar with Change, form page card, "Missing in the profile" | Fill this form | Profile, Files |
 | `running` | Spinner, current step, progress bar, elapsed time | none | none |
-| `result` | Headline "41 of 59 filled", segment bar, "Needs you" groups, "What was filled" | Fill again | Undo, New customer |
+| `result` | Headline "41 of 59 filled", segment bar, "Not tried yet", "Needs you" groups, "What was filled" | New customer, or Fill again when it would do something new (see below) | Fill again or New customer, Undo |
 | `error` | What happened and what to do; the code under "Details for support" | Fill again | New customer |
 | `profile`, `files`, `settings` | Side screens; Back returns to the screen they were opened from | Back | Back, Open in Hub |
 
@@ -48,6 +48,7 @@ Built by `popup/result-model.ts` from the fill records (server pipeline rows and
 
 | Group | Records |
 |-------|---------|
+| Not tried yet | reason says the server ran out of time or got no AI answer (`planning ran out of time; press Fill again`). Shown above "Needs you" as one card; the boxes are under "Which boxes" |
 | Questions | `failReason: needs_operator` (asked); reason in plain words, e.g. "not in the customer profile" |
 | Uploads | `file upload: …` or `human_gate:upload`; with "Open files" |
 | CAPTCHA and OTP | `result: waiting_human`, `CAPTCHA: …`, `OTP: …` |
@@ -57,6 +58,12 @@ Built by `popup/result-model.ts` from the fill records (server pipeline rows and
 | Skipped | everything else not filled (collapsed) |
 
 Submit buttons and controls that are not part of the application are left out of the total. Each row has a Show button that scrolls the page to the box and flashes it; it reads and changes nothing.
+
+Box names: the page label if it has letters; otherwise the profile key in words ("gender" → "Gender"), then "Box in <section>", then "Unnamed box". Some portals label boxes only with a number ("17290"); a number or a selector is never shown as the name.
+
+Main button: Fill again is the main button only when it would fill something new, that is, boxes were not tried yet or a CAPTCHA/OTP must be typed before the rest can fill (`fillAgainFirst`). Otherwise the operator finishes the page by hand, so New customer is the main button and Fill again is secondary.
+
+The scroll region fades out in its top padding, so a card scrolled up does not look cut off under the customer bar.
 
 ## Accessibility
 
