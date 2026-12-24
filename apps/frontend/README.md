@@ -22,18 +22,20 @@ Only parts documented so far:
   - `Customers.tsx` page and layout; `list/` (one row per person, search by name or phone digits,
     sort Recent/A–Z, arrow keys; `NewCustomerDialog` checks a 10-digit mobile and, when the phone is
     already on file, adds the person to that family with its stored phone format).
-  - `detail/`: header (phone with copy, core details "7 of 12", WhatsApp documents, Files, and a More
-    menu with share, import, rename, remove person, delete phone), people tabs (WAI-ARIA tabs),
-    "Needs attention" (empty required fields and values flagged for review; a chip opens that field),
-    document conflicts, form readiness, profile sections, documents.
-  - Profile sections list every schema field, empty ones too ("Add"), plus keys documents added
-    (`detail/profileModel.ts` on `shared/profileSchema.ts`). Sections with no value other than Personal,
-    Identity and Contact start folded. A value is a button: edit in place, Enter or leaving the box
-    saves, Esc cancels, each value has a copy icon (the toast names the field, never the value).
-    Manual edits send `createIfMissing: false`, so editing the name never moves the save to another
-    family member; values read from a document keep the server's name matching.
-  - Documents show the open person's files, files on the phone not filed to anyone, or the whole
-    phone (`personId` from `/drive/files/ws`). The last file list is shown at once and fetched again
+  - `detail/`: header (phone with copy, WhatsApp, Files, and a More menu with share, import, rename,
+    remove person, delete phone), people tabs (WAI-ARIA tabs), document conflicts, then one
+    "Before filling a form" card (`BeforeForms.tsx`: empty required fields, values flagged for review,
+    and the top 3 forms from form readiness; a chip opens just that field), documents, details.
+  - Details show only filled fields, in a grid (label above value). "Show N empty" opens a section's
+    empty fields; sections with no value are buttons under "Add more details", next to "Other field"
+    for a key the schema lacks (`detail/profileModel.ts` on `shared/profileSchema.ts`, which also
+    places keys documents added). A value is a button: edit in place, Enter or leaving the box saves,
+    Esc cancels. Copy icons show on hover (always on touch screens); the toast names the field, never
+    the value. Manual edits send `createIfMissing: false`, so editing the name never moves the save
+    to another family member; values read from a document keep the server's name matching.
+  - Documents show the open person's files, files on the phone not filed to anyone, or all of the
+    phone (`personId` from `/drive/files/ws`; the groups appear only when the phone has files that
+    are not this person's). The last file list is shown at once and fetched again
     on every open, so files that arrived on WhatsApp appear. A tile opens
     `@cybercontrol/media-viewer`; "Read details" runs `/process/extract` and opens the review dialog.
     What was read belongs to the person whose tab was open; switching tabs closes that review.
