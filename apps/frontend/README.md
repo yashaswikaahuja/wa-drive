@@ -27,6 +27,20 @@ Only parts documented so far:
   page buttons (Customers "New") sit above it. The WhatsApp unread badge reads `cc-wa-unread`;
   `setWaUnread` writes it and tells the shell to refresh.
 
+- **WhatsApp** (`src/features/whatsapp/WhatsApp.tsx`, styles `wa.css`): the receive desk at
+  `/app/whatsapp`. Inbox on the left (from 768 px; on phones the inbox and the open chat are separate
+  screens with Back). Chats whose WhatsApp name has no word (an emoji, ".", or the phone itself) are
+  titled by their phone number, with the emoji kept in the subtitle (`readableName`). Each row is a
+  button with a pin toggle. The open chat has "Ask for documents" (sends the fixed Hindi/English
+  request), "Profile", and a menu with Select ID documents, Save as a customer, and on phones Search
+  files. Under the header one next step: "N files need a type" with **Set types**, which opens the
+  type picker on the oldest untyped file and then the next one by itself until none are left; when
+  every file has a type it offers Select ID documents. File cards show Open, Set type / Tag, Print
+  (photos go to Print Doc, PDFs print directly) and a menu with Photo Editor, Download and Delete.
+  Selecting (double-click, long-press or the tick) shows a bar with Tag first or Build Profile, Move
+  (when the phone has people) and Clear. Build Profile asks whose documents they are (searchable
+  people list or a new person), reads them, and shows "Check the details" before saving.
+
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
   clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
   WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand
