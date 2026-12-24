@@ -56,12 +56,25 @@ async function setup(page: Page) {
 test('only live-photo forms say so; Prepare Photo needs a photo spec', async ({ page }) => {
   await setup(page);
   await page.goto('/app/forms', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('SSC CHSL', { exact: false }).first()).toBeVisible({ timeout: 30000 });
-  await expect(page.getByText('SIG ONLY', { exact: false }).first()).toBeVisible();
+  // Details show one form at a time: under the tapped row on phones, beside the list on desktop.
+  const row = (name: string) => page.getByRole('list', { name: 'Forms' }).getByRole('button', { name: new RegExp(name) });
+  await expect(row('SSC CHSL')).toBeVisible({ timeout: 30000 });
+  await expect(row('SIG ONLY')).toBeVisible();
   const live = page.locator('[data-live-photo]');
+  const prepare = page.getByRole('link', { name: /Prepare Photo/ });
+
+  await row('SSC CHSL').click();
   await expect(live).toHaveCount(1);
   await expect(live).toContainText('Taken live in the form');
-  const prepare = page.getByRole('link', { name: /Prepare Photo/ });
+  await expect(prepare).toHaveCount(0);
+
+  await row('SIG ONLY').click();
+  await expect(page.getByText('300×100 px')).toBeVisible();
+  await expect(live).toHaveCount(0);
+  await expect(prepare).toHaveCount(0);
+
+  await row('IBPS PO').click();
   await expect(prepare).toHaveCount(1);
   await expect(prepare).toHaveAttribute('href', /form=IBPS%20PO/);
+  await expect(live).toHaveCount(0);
 });

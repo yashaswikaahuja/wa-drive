@@ -86,7 +86,15 @@ Only parts documented so far:
   operators saved (`POST /api/address/resolve`), as ticked rows confirmed before saving. Values that
   differ from the profile are ticked and shown as replacing it; only learned values still in doubt
   start unticked. Test: `e2e/village-field.spec.ts`. Contract: `docs/contracts/address-api.md`.
-- **Form Directory upload specs** (`src/features/forms/FormDirectory.tsx`): a form with `photo_capture: 'live'` (from `forms.photo_capture`; SSC captures the photo with the camera inside its own application) shows a "Photo: taken live in the form" card (`data-live-photo`) instead of a photo spec, and no "Prepare Photo" action. Otherwise "Prepare Photo" appears only when the form has a photo spec. Data: `apps/backend/migrations/028_forms_ssc_live_photo.sql`. Test: `e2e/form-directory-live-photo.spec.ts`.
+- **Find Form page** (`src/features/forms/`, route `/app/forms`, `?q=` prefills the search and is
+  kept in the URL): a search (Esc clears), portal chips built from the results (All, SSC, Railway…),
+  then the forms. From 1024 px the list and the open form sit side by side and the first result
+  opens; below that the details open under the tapped row (`aria-expanded`) and the search and
+  chips stay pinned. A row shows the form, its full name and fee range, and a tick when CyberControl
+  has filled it. `FormDetails.tsx`: Open form (new tab), Prepare Photo, how often it was filled,
+  documents to bring, photo and signature sizes, and fees as a table ("sc_st" shows as "SC / ST").
+  A failed search shows "Try again". Data: `GET /forms/search` (unchanged). Styles: `forms.css`.
+- **Form Directory upload specs** (`src/features/forms/FormDetails.tsx`): a form with `photo_capture: 'live'` (from `forms.photo_capture`; SSC captures the photo with the camera inside its own application) shows a "Photo: taken live in the form" card (`data-live-photo`) instead of a photo spec, and no "Prepare Photo" action. Otherwise "Prepare Photo" appears only when the form has a photo spec. Data: `apps/backend/migrations/028_forms_ssc_live_photo.sql`. Test: `e2e/form-directory-live-photo.spec.ts`.
 - **Document conflicts** (`src/features/customers/DocumentConflicts.tsx`, on the customer page above
   Form readiness): lists fields where the person's documents disagree (name, father's name, mother's
   name, DOB) with the documents behind each value, from `GET /customers/persons/:id/conflicts`. Nothing
