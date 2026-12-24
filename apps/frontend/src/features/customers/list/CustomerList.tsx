@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { MagnifyingGlass, Users } from '@phosphor-icons/react';
 import { formatPhoneDisplay, phoneDigits } from '../../../shared/phone';
-import { ago, initialOf, personLabel, relationshipLabel, type Household, type Person } from '../model/types';
+import { ago, initialOf, nameText, personLabel, relationshipLabel, type Household, type Person } from '../model/types';
 
 export interface Row { person: Person; household: Household }
 type Sort = 'recent' | 'name';
@@ -16,7 +16,7 @@ function rowsOf(households: Household[], query: string, sort: Sort): Row[] {
   for (const household of households) {
     const phoneHit = qDigits.length >= 3 && phoneDigits(household.phone).includes(qDigits);
     for (const person of household.persons || []) {
-      if (q && !phoneHit && !personLabel(person).toLowerCase().includes(q) && !(person.name || '').toLowerCase().includes(q)) continue;
+      if (q && !phoneHit && !personLabel(person).toLowerCase().includes(q) && !nameText(person.name).toLowerCase().includes(q)) continue;
       out.push({ person, household });
     }
   }

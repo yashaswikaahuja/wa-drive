@@ -127,7 +127,7 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
           <div className="cx-stack flex flex-col gap-4" {...(phone ? { id: 'cx-phone-panel', role: 'tabpanel', 'aria-labelledby': `cx-ptab-${tab}` } : {})}>
             {/* Disagreeing documents are about the details, so on a phone they head the Details tab. */}
             {/* Kept mounted while hidden, so its re-checks after an upload keep running. */}
-            <div style={{ display: show('details') ? 'contents' : 'none' }}><DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} /></div>
+            <div className="cx-span" style={show('details') ? undefined : { display: 'none' }}><DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} /></div>
             {show('todo') && <BeforeForms missing={att.missing} review={att.review} forms={readiness.items} formsFailed={readiness.failed} onJump={jump} />}
             {show('documents') && (
               <DocumentsSection
