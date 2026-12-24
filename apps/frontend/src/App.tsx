@@ -51,6 +51,8 @@ const AadhaarLayout = lazy(() => import('@cybercontrol/media-tools/AadhaarLayout
 const SharedProfile = lazy(() => import('./features/customers/SharedProfile'));
 const Settings = lazy(() => import('./features/settings/Settings'));
 const Operators = lazy(() => import('./features/admin/Operators'));
+// Clickable prototype of the one-desk redesign, on made-up data (no API calls).
+const DemoApp = lazy(() => import('./features/demo/DemoApp'));
 
 function PageLoader() {
   return (
@@ -124,6 +126,7 @@ export default function App() {
       <Toasts />
       <Routes>
         <Route path="/shared/:token" element={<Suspense fallback={<PageLoader />}><SharedProfile /></Suspense>} />
+        <Route path="/demo/*" element={<Suspense fallback={<PageLoader />}><DemoApp /></Suspense>} />
         <Route element={<Layout />}>
           <Route path="/app" element={<Suspense fallback={<PageLoader />}><Dashboard /></Suspense>} />
           {/* One route for the list and the open customer, so the list keeps its search while switching. */}
