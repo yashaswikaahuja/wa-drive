@@ -15,6 +15,17 @@
 
 Only parts documented so far:
 
+- **Today page** (`src/features/dashboard/`, route `/app`): a search (forms from `/forms/search`,
+  customers from the queue by name or phone digits; Esc clears), the setup steps until they are all
+  done (`SetupChecklist.tsx`), then two lists from `/dashboard/queue`: "Needs action" (first 8) and
+  "Ready to fill" (first 6, then "All customers"), each with "Show N more". They sit side by side
+  from 1024 px. A whole row is the button; on phones (below 640 px) its pill shrinks to an arrow.
+  A customer who sent documents opens in their WhatsApp chat, one without documents on their
+  profile; "Ready to fill" opens the profile. Names stored as `{ value }` or "[object Object]" show
+  their value, else the phone (`model.ts`). A failed queue load shows "Try again" instead of
+  "Nothing waiting". The search focuses itself only with a mouse, so phones do not open the
+  keyboard over the lists. Styles: `today.css` on the `--pt-*` tokens. No new server contract.
+  Test: `e2e/mobile-overflow.spec.ts`.
 - **Customers page** (`src/features/customers/`, route `/app/customers/:phone?`, `?person=<id>` picks
   the person): one route for the list and the open customer, so the list keeps its search while
   switching. From 1024 px the list (sticky, its own scroll) and the profile sit side by side; below
