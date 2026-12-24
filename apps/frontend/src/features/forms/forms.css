@@ -1,0 +1,90 @@
+/*
+ * Find Form page. Hub paper tokens from globals.css; no new colours.
+ * `--fd-accent-ink` is the marigold text colour with 4.5:1 on white cards.
+ */
+.fd-page { --fd-accent-ink: 18 85% 38%; }
+html[data-theme="dark"] .fd-page { --fd-accent-ink: var(--marigold-deep); }
+
+.fd-card {
+  background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border));
+  border-radius: 0.875rem; box-shadow: var(--shadow-paper);
+}
+.fd-muted { color: hsl(var(--pt-muted)); }
+.fd-ink { color: hsl(var(--pt-ink)); }
+.fd-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: hsl(var(--pt-muted)); }
+
+/* Search and portal chips stay pinned while the list scrolls. `main` pads 1 rem and scrolls, so
+   -1rem keeps the bar flush with its top edge. */
+.fd-searchbar {
+  position: sticky; top: -1rem; z-index: 10; margin: 0 -1rem; padding: 0.75rem 1rem;
+  background: hsl(var(--pt-bg) / 0.94); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+@media (min-width: 1024px) { .fd-searchbar { position: static; margin: 0; padding: 0; background: none; backdrop-filter: none; } }
+.fd-search {
+  width: 100%; height: 3.25rem; padding: 0 2.75rem; border-radius: 0.875rem; font-size: 16px;
+  background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+  box-shadow: var(--shadow-paper);
+}
+.fd-search::placeholder { color: hsl(var(--pt-muted)); }
+.fd-search:focus { outline: none; border-color: hsl(var(--marigold)); box-shadow: 0 0 0 3px hsl(var(--marigold) / 0.2); }
+.fd-search::-webkit-search-cancel-button { display: none; }
+
+.fd-chips { display: flex; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; padding-top: 0.75rem; }
+.fd-chips::-webkit-scrollbar { display: none; }
+/* Phones: the chip row scrolls to the screen edge instead of stopping at the page padding. */
+@media (max-width: 1023px) { .fd-chips { margin: 0 -1rem; padding-left: 1rem; padding-right: 1rem; scroll-padding: 0 1rem; } }
+.fd-chip {
+  flex-shrink: 0; height: 2.25rem; padding: 0 0.875rem; border-radius: 999px; font-size: 13px; font-weight: 600;
+  background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+}
+.fd-chip:hover { background: hsl(var(--pt-secondary)); }
+.fd-chip[aria-pressed="true"] { background: hsl(var(--pt-ink)); color: hsl(var(--pt-card)); border-color: transparent; }
+
+/* List and details side by side from 1024 px; below, details open under the tapped row. */
+.fd-split { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1024px) {
+  .fd-split { grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); gap: 1.5rem; }
+  .fd-detail-col { position: sticky; top: 0; }
+}
+
+.fd-row {
+  width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; min-height: 4rem; text-align: left;
+}
+.fd-row:hover { background: hsl(var(--pt-secondary) / 0.55); }
+.fd-row:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: -2px; }
+.fd-row[aria-current="true"], .fd-row[aria-expanded="true"] { background: hsl(var(--marigold) / 0.1); }
+.fd-item + .fd-item { border-top: 1px solid hsl(var(--pt-border) / 0.7); }
+.fd-badge {
+  width: 2.75rem; height: 2.75rem; border-radius: 0.75rem; flex-shrink: 0; display: grid; place-items: center;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  background: hsl(var(--marigold) / 0.14); color: hsl(var(--fd-accent-ink));
+}
+.fd-badge.lg { width: 3.25rem; height: 3.25rem; font-size: 14px; }
+
+/* Buttons */
+.fd-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; height: 2.75rem; padding: 0 1.125rem;
+  border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap;
+  background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+}
+.fd-btn:hover { background: hsl(var(--pt-secondary)); }
+.fd-btn.primary { background: hsl(var(--fd-accent-ink)); border-color: transparent; color: #fff; }
+.fd-btn.primary:hover { filter: brightness(1.08); background: hsl(var(--fd-accent-ink)); }
+html[data-theme="dark"] .fd-page .fd-btn.primary { color: hsl(0 0% 6%); }
+@media (max-width: 639px) { .fd-actions .fd-btn { flex: 1 1 0; } }
+
+.fd-doc { display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; font-size: 14px; }
+.fd-docs { display: grid; gap: 0 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .fd-docs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.fd-spec { border-radius: 0.75rem; padding: 0.75rem; background: hsl(var(--pt-secondary) / 0.6); border: 1px solid hsl(var(--pt-border)); }
+.fd-specs { display: grid; gap: 0.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.fd-fees { width: 100%; font-size: 14px; border-collapse: collapse; }
+.fd-fees td { padding: 0.4rem 0; border-top: 1px solid hsl(var(--pt-border) / 0.7); }
+.fd-fees tr:first-child td { border-top: 0; }
+.fd-fees td:last-child { text-align: right; font-weight: 600; color: hsl(var(--pt-ink)); }
+
+.fd-skel { background: hsl(var(--pt-secondary) / 0.7); border-radius: 0.5rem; animation: fd-pulse 1.4s ease-in-out infinite; }
+@keyframes fd-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .fd-skel { animation: none; } }
