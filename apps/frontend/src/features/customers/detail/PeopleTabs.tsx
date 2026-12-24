@@ -1,5 +1,5 @@
 /** Everyone on this phone. Tabs with arrow-key movement (WAI-ARIA tabs pattern). */
-import { useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import { UserPlus } from '@phosphor-icons/react';
 import { personLabel, relationshipLabel, type Person } from '../model/types';
 
@@ -10,6 +10,17 @@ export function PeopleTabs({ people, selectedId, onSelect, onAdd }: {
   onAdd: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // A phone with many people scrolls the row; keep the open person's tab in sight.
+  useEffect(() => {
+    const row = ref.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !tab) return;
+    const left = tab.offsetLeft; // .cx-tabs is positioned, so this is relative to the row
+    if (left < row.scrollLeft || left + tab.offsetWidth > row.scrollLeft + row.clientWidth) {
+      row.scrollTo({ left: Math.max(0, left - (row.clientWidth - tab.offsetWidth) / 2) });
+    }
+  }, [selectedId, people.length]);
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const tabs = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') || []);
     const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
@@ -25,12 +36,14 @@ export function PeopleTabs({ people, selectedId, onSelect, onAdd }: {
   return (
     <div className="flex items-center gap-2 min-w-0">
       {people.length > 1 && (
-        <div ref={ref} role="tablist" aria-label="People on this phone" className="cx-tabs min-w-0" onKeyDown={onKey}>
+        <div ref={ref} role="tablist" aria-label={`${people.length} people on this phone`} className="cx-tabs min-w-0" onKeyDown={onKey}>
           {people.map((p) => {
             const on = p.id === selectedId;
+            // "Self" on every tab says nothing; show only a real relationship.
+            const rel = p.relationship && p.relationship !== 'self' ? relationshipLabel(p.relationship) : '';
             return (
               <button key={p.id} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} className="cx-tab" onClick={() => onSelect(p.id)}>
-                {personLabel(p)} <small>{relationshipLabel(p.relationship)}</small>
+                {personLabel(p)}{rel && <small>{rel}</small>}
               </button>
             );
           })}

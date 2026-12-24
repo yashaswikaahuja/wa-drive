@@ -66,13 +66,23 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
           <input
             id={inputId} ref={input} className="cx-input" value={draft} disabled={saving} aria-label={field.label}
             aria-invalid={!!error} onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit(draft)}
+            enterKeyHint="done"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; finish(); } }}
           />
+        </div>
+        {/* Buttons for touch screens, where there is no Esc key. mousedown keeps the box focused so
+            the blur does not save before Cancel runs. */}
+        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+          <button type="button" className="cx-btn primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit(draft)} disabled={saving}>
+            {saving ? 'Saving…' : 'Save'}
+          </button>
+          <button type="button" className="cx-btn ghost" onMouseDown={(e) => e.preventDefault()} disabled={saving}
+            onClick={() => { cancelled.current = true; finish(); }}>Cancel</button>
           {field.value && (
             <button type="button" className="cx-btn ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit('')} disabled={saving}>Clear</button>
           )}
+          <span className="cx-hint text-[11px] cx-muted">Enter to save · Esc to cancel</span>
         </div>
-        <p className="text-[11px] mt-1 cx-muted" aria-live="polite">{saving ? 'Saving…' : 'Enter to save · Esc to cancel'}</p>
         {error && <p role="alert" className="text-[12px] mt-1" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
       </div>
     );

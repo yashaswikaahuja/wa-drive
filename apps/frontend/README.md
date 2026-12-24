@@ -44,6 +44,11 @@ Only parts documented so far:
     then the exact phone digits, because `98…` and `9198…` are separate phones on the server.
   - Dialogs return focus to the button that opened them (the More button for menu items) and start
     in their first text box.
+  - Phones and touch screens: a one-row title with "New customer"; text boxes at 16 px (iOS does not
+    zoom); tap targets about 40 px; field edits show Save and Cancel buttons (the Enter/Esc hint only
+    shows with a mouse); dialogs sit near the top, above the keyboard; documents two per row. The
+    people tabs scroll to the open person, and "Self" is not repeated on tabs or list rows: only the
+    first person on a phone shows "+N family", the others show a relationship other than self.
   - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps
     the dialog open with the error when a delete fails. Styles: `customers.css` on the `--pt-*`
     tokens; `--cx-accent-ink` is the marigold text colour with 4.5:1 on white cards.
