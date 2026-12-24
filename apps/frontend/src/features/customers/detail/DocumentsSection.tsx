@@ -54,8 +54,12 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
     all: files.length,
   }), [files, personId]);
   const [scope, setScope] = useState<Scope>('person');
-  // A person with nothing filed yet: show what is on the phone instead of an empty grid.
-  useEffect(() => { setScope(counts.person ? 'person' : counts.unfiled ? 'unfiled' : 'all'); }, [personId, files.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A person with nothing filed yet: show what is on the phone instead of an empty grid. Chosen
+  // when the person opens; a later change (a delete) only moves on if the chosen group empties.
+  const pick = () => (counts.person ? 'person' : counts.unfiled ? 'unfiled' : 'all');
+  const filesSeen = files.length > 0;
+  useEffect(() => { setScope(pick()); }, [personId, filesSeen]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (counts[scope] === 0 && counts.all > 0) setScope(pick()); }, [counts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = files.filter((f) => (scope === 'all' ? true : scope === 'person' ? f.personId === personId : !f.personId));
   const [preview, setPreview] = useState<{ file: DriveFile; view: MediaViewerFile } | null>(null);
@@ -66,7 +70,13 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
     const kind = isPdf(f) ? 'pdf' : isImage(f) ? 'image' : null;
     const cached = urls.current.get(f.id);
     if (!kind) {
-      try { const url = cached || URL.createObjectURL(await fileBlob(f)); urls.current.set(f.id, url); window.open(url, '_blank', 'noopener'); } catch { /* the api toast is off; viewer not used */ }
+      // Open the tab inside the click, or popup blockers stop it after the download.
+      const tab = window.open('', '_blank');
+      try {
+        const url = cached || URL.createObjectURL(await fileBlob(f));
+        urls.current.set(f.id, url);
+        if (tab) tab.location.href = url; else window.location.assign(url);
+      } catch { tab?.close(); }
       return;
     }
     const placeholder = thumbUrl(f);
@@ -85,15 +95,18 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
     <section aria-labelledby="cx-docs-h" className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 px-1">
         <h2 id="cx-docs-h" className="cx-eyebrow flex-1">Documents</h2>
-        <label className={`cx-btn ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
-          <UploadSimple size={15} aria-hidden /> {uploading ? 'Uploading…' : `Upload for ${personName}`}
+        <label className={`cx-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+          <UploadSimple size={15} aria-hidden className="shrink-0" />
+          <span className="truncate">{uploading ? 'Uploading…' : `Upload for ${personName}`}</span>
           <input type="file" accept="image/*,.pdf" className="sr-only" disabled={uploading}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onUpload(f); }} />
         </label>
       </div>
       {files.length > 0 && (
         <div className="cx-seg" role="group" aria-label="Which documents">
-          <button type="button" aria-pressed={scope === 'person'} onClick={() => setScope('person')}>{personName} ({counts.person})</button>
+          <button type="button" aria-pressed={scope === 'person'} onClick={() => setScope('person')}>
+            <span className="inline-block max-w-[9rem] truncate align-bottom">{personName}</span> ({counts.person})
+          </button>
           <button type="button" aria-pressed={scope === 'unfiled'} onClick={() => setScope('unfiled')}>Not filed ({counts.unfiled})</button>
           <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>Whole phone ({counts.all})</button>
         </div>

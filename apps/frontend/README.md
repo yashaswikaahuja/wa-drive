@@ -33,8 +33,15 @@ Only parts documented so far:
     Manual edits send `createIfMissing: false`, so editing the name never moves the save to another
     family member; values read from a document keep the server's name matching.
   - Documents show the open person's files, files on the phone not filed to anyone, or the whole
-    phone (`personId` from `/drive/files/ws`, loaded once per page session). A tile opens
+    phone (`personId` from `/drive/files/ws`). The last file list is shown at once and fetched again
+    on every open, so files that arrived on WhatsApp appear. A tile opens
     `@cybercontrol/media-viewer`; "Read details" runs `/process/extract` and opens the review dialog.
+    What was read belongs to the person whose tab was open; switching tabs closes that review.
+  - Stale data: a late answer for a person no longer on screen is dropped, so one person's values
+    never show (or save) under another's tab. A household is resolved by the person in the URL first,
+    then the exact phone digits, because `98…` and `9198…` are separate phones on the server.
+  - Dialogs return focus to the button that opened them (the More button for menu items) and start
+    in their first text box.
   - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps
     the dialog open with the error when a delete fails. Styles: `customers.css` on the `--pt-*`
     tokens; `--cx-accent-ink` is the marigold text colour with 4.5:1 on white cards.

@@ -24,12 +24,23 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const valueBtn = useRef<HTMLButtonElement>(null);
+  // Esc unmounts the box; a blur that some browsers send on removal must not save it.
+  const cancelled = useRef(false);
 
-  useEffect(() => { if (editing) { setDraft(field.value); setError(''); requestAnimationFrame(() => input.current?.select()); } }, [editing, field.value]);
+  useEffect(() => {
+    if (editing) { cancelled.current = false; setDraft(field.value); setError(''); input.current?.focus(); input.current?.select(); }
+  }, [editing, field.value]);
 
-  const finish = () => { onDone(); requestAnimationFrame(() => valueBtn.current?.focus()); };
+  // Close only this row's editor, and take focus back only if it was not moved to another field.
+  const finish = () => {
+    onDone();
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!a || a === document.body) valueBtn.current?.focus();
+    });
+  };
   const commit = async (value: string) => {
-    if (saving) return;
+    if (saving || cancelled.current) return;
     if (value.trim() === field.value.trim()) { finish(); return; }
     setSaving(true); setError('');
     try { await onSave(value.trim()); finish(); } catch (e: any) { setError(e?.message || 'Not saved. Try again.'); } finally { setSaving(false); }
@@ -55,7 +66,7 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
           <input
             id={inputId} ref={input} className="cx-input" value={draft} disabled={saving} aria-label={field.label}
             aria-invalid={!!error} onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit(draft)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; finish(); } }}
           />
           {field.value && (
             <button type="button" className="cx-btn ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit('')} disabled={saving}>Clear</button>

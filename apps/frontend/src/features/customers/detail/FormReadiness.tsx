@@ -8,6 +8,7 @@ export function FormReadiness({ items, failed }: { items: Item[]; failed: boolea
   return (
     <section aria-labelledby="cx-ready-h" className="cx-card p-4 sm:p-5">
       <h2 id="cx-ready-h" className="text-[14px] font-semibold cx-ink">Form readiness</h2>
+      <p className="text-[12px] cx-muted">Counts details of everyone on this phone.</p>
       {failed ? (
         <p className="text-[13px] cx-muted mt-1">Could not check the forms. Reload the page to try again.</p>
       ) : !top.length ? (

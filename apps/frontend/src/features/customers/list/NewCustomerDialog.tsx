@@ -33,13 +33,16 @@ export function NewCustomerDialog({ open, onClose, households, onCreated }: {
 
   const mobile = normalisedMobile(phone);
   const existing = useMemo(() => (mobile ? households.find((h) => phonesMatch(h.phone, mobile)) || null : null), [households, mobile]);
+  // A second "Self" on one phone is almost always a mistake; start from Spouse as Add family member does.
+  useEffect(() => { setRelationship(existing ? 'spouse' : 'self'); }, [existing]);
+  const sameName = existing?.persons.find((p) => personLabel(p).toLowerCase() === name.trim().toLowerCase()) || null;
   const phoneError = touched && !mobile ? 'Enter a 10-digit mobile number.' : '';
   const nameError = touched && name.trim().length < 2 ? 'Enter the name as on their documents.' : '';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTouched(true);
-    if (!mobile || name.trim().length < 2) return;
+    if (!mobile || name.trim().length < 2 || sameName) return;
     setBusy(true); setError('');
     // An existing family keeps its stored phone format, so its WhatsApp files stay together.
     const storedPhone = existing ? existing.phone : mobile;
@@ -60,7 +63,7 @@ export function NewCustomerDialog({ open, onClose, households, onCreated }: {
       title="New customer"
       footer={<>
         <button type="button" className="cx-btn ghost" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" form="cx-new-customer" className="cx-btn primary" disabled={busy}>
+        <button type="submit" form="cx-new-customer" className="cx-btn primary" disabled={busy || !!sameName}>
           {busy ? 'Saving…' : existing ? 'Add to this family' : 'Save customer'}
         </button>
       </>}
@@ -81,7 +84,9 @@ export function NewCustomerDialog({ open, onClose, households, onCreated }: {
         {existing && (
           <div id="cx-new-phone-family" role="status" className="rounded-xl p-3 text-[13px]" style={{ background: 'hsl(var(--saffron) / 0.1)', border: '1px solid hsl(var(--saffron) / 0.45)' }}>
             <p className="cx-ink">This phone already has {existing.persons.map((p) => personLabel(p)).join(', ')}.</p>
-            <p className="cx-muted mt-1">The new person is added to the same family.</p>
+            {sameName
+              ? <p className="mt-1 font-semibold" style={{ color: 'hsl(var(--chaos))' }}>{personLabel(sameName)} is already saved on this phone. Open them from the list instead of adding again.</p>
+              : <p className="cx-muted mt-1">The new person is added to the same family.</p>}
             <label htmlFor="cx-new-rel" className="block text-[12px] font-semibold cx-ink mt-2 mb-1">Relationship</label>
             <select id="cx-new-rel" className="cx-input" value={relationship} onChange={(e) => setRelationship(e.target.value)}>
               {RELATIONSHIPS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}

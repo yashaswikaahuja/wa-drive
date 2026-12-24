@@ -16,7 +16,7 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
   open: Record<string, boolean>;
   onToggle: (id: string) => void;
   onEdit: (key: string) => void;
-  onDone: () => void;
+  onDone: (key: string) => void;
   onSave: (key: string, value: string) => Promise<void>;
   onSaveMany: (fields: Record<string, any>) => Promise<void>;
 }) {
@@ -38,7 +38,7 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
                 {s.fields.map((f) => (
                   <FieldRow
                     key={f.key} field={f} flat={flat} editing={editing === f.key} flash={flash === f.key}
-                    onEdit={() => onEdit(f.key)} onDone={onDone}
+                    onEdit={() => onEdit(f.key)} onDone={() => onDone(f.key)}
                     onSave={(v) => onSave(f.key, v)} onSaveMany={onSaveMany}
                   />
                 ))}
