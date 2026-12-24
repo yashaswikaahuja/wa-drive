@@ -16,18 +16,31 @@
 Only parts documented so far:
 
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
-  clickable mock of the one-desk redesign on made-up data. It makes no API calls (zustand store in
-  `store.ts`, seed in `data.ts`; phones follow `90000 000NN`, ID numbers are masked) and resets on
-  reload. Menu: Desk, Forms, Photo & Print, Settings (+ All files); a side rail from 768 px with
-  labels from 1280 px, a bottom bar on phones. Top bar: one search (Ctrl+K or "/") over customers,
-  phone digits, forms and tools, plus WhatsApp and extension status. Desk: the waiting list (New
-  documents / Needs details / Ready to fill) and one customer with a "next step" line, Documents
-  (select, set type, read details with a review dialog, print, fix photo), Details (filled values,
-  "Add N more", edit in place) and Fill a form (forms ranked by saved details, checklist, simulated
-  extension fill). "Simulate a document" adds a WhatsApp arrival with a toast. Styles: `demo.css`,
-  one `ui-*` set meant to replace `cx-` / `td-` / `fd-` once agreed; dialogs render outside
-  `.ui-app`, so its colour variables live on `:root`, and visibility by width uses `ui-hide-*` /
-  `ui-only-*` because Tailwind's `hidden` loses to the `display` of `ui-*` classes.
+  clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
+  WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand
+  store (`store.ts`, seed in `data.ts`, derived values in `model.ts`) resets on reload. Menu with
+  words: Today, WhatsApp, Customers, Forms, Photo & Print, Files, Settings (side menu from 768 px;
+  on phones a bottom bar with Today, WhatsApp, Customers, Photo & Print and More). Top bar: one
+  search (Ctrl+K or "/") over people, WhatsApp names, phone digits, forms and tools, plus WhatsApp
+  and extension status.
+  - Today: counts (new files, senders not named, files to sort, ready to fill), walk-in jobs that
+    need no customer (photo, print, Aadhaar, scan, PDF, new customer), new chats, ready people.
+  - WhatsApp (`wa/`): chats named after the saved person, else the WhatsApp name, else the number;
+    filters All / New / Not named / To sort. A chat shows one next step: "Name this sender",
+    "Sort files" (`SortDialog`: one file at a time, pick type and person, the next opens by
+    itself) or read details. Person chips (All, each person, Unsorted) and a grid of files.
+  - Files grid (`shared/DocGrid.tsx`): select many, then Type, File to, Read details (asks whose
+    details they are when files are unsorted, then the review dialog), Print; the viewer adds
+    Photo Editor, Download, Delete.
+  - Customers (`customers/`): people grouped by phone, family chips, "Documents disagree",
+    "Before filling a form" (missing details, closest forms), documents, details. `FillDialog`
+    shows what is missing, then simulates the real flow: the portal opens, the person is picked in
+    the extension side panel, the panel fills, the operator types OTP / CAPTCHA and submits.
+  - Photo & Print lists the existing tools (their inside is not redesigned); Files is phone, then
+    person and Unsorted folders, then files.
+  - Styles: `demo.css` (`ui-*`), meant to replace `cx-` / `td-` / `fd-` once agreed. Dialogs render
+    outside `.ui-app`, so its colour variables live on `:root`; width rules use `ui-hide-*` /
+    `ui-only-*` because Tailwind's `hidden` loses to the `display` of `ui-*` classes.
 - **Today page** (`src/features/dashboard/`, route `/app`): a search (forms from `/forms/search`,
   customers from the queue by name or phone digits; Esc clears), the setup steps until they are all
   done (`SetupChecklist.tsx`), then two lists from `/dashboard/queue`: "Needs action" (first 8) and

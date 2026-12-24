@@ -1,30 +1,32 @@
 /** State of the /demo prototype: in memory only, reset on reload. No API calls. */
 import { create } from 'zustand';
-import { ARRIVALS, DOC_FIELDS, FORMS, seedCustomers, type Customer, type Doc, type DocKind } from './data';
-
-export type Status = 'new' | 'details' | 'ready';
-export const STATUS_LABEL: Record<Status, string> = { new: 'New documents', details: 'Needs details', ready: 'Ready to fill' };
+import { ARRIVALS, DOC_FIELDS, FORMS, seed, type Doc, type DocKind, type Person, type Sender } from './data';
 
 export interface Toast { id: number; text: string; action?: { label: string; to: string } }
-export interface Fill { customerId: string; formId: string; done: number; total: number; step: 'opening' | 'filling' | 'check' }
+/** A fill handed to the extension: the side panel fills, the operator finishes. */
+export interface Fill { personId: string; formId: string; done: number; total: number; step: 'opening' | 'filling' | 'check' }
 export interface Reading { key: string; value: string; old?: string; from: DocKind }
 
 interface State {
-  customers: Customer[];
+  senders: Sender[];
+  persons: Person[];
+  docs: Doc[];
   toasts: Toast[];
   fill: Fill | null;
   arrivals: number;
   whatsapp: boolean;
   extension: boolean;
-  seen: (id: string) => void;
-  setKind: (cid: string, docId: string, kind: DocKind) => void;
-  read: (cid: string, docIds: string[]) => Reading[];
-  save: (cid: string, values: Record<string, string>, docIds: string[]) => void;
-  setDetail: (cid: string, key: string, value: string) => void;
-  upload: (cid: string) => void;
-  removeDoc: (cid: string, docId: string) => void;
+  seen: (phone: string) => void;
+  setKind: (ids: string[], kind: DocKind) => void;
+  fileTo: (ids: string[], personId: string | null) => void;
+  addPerson: (phone: string, name: string, relation: string) => string;
+  read: (personId: string, ids: string[]) => Reading[];
+  save: (personId: string, values: Record<string, string>, ids: string[]) => void;
+  setDetail: (personId: string, key: string, value: string) => void;
+  upload: (phone: string, personId: string | null) => void;
+  removeDoc: (id: string) => void;
   arrive: () => void;
-  startFill: (cid: string, formId: string) => void;
+  startFill: (personId: string, formId: string) => void;
   closeFill: () => void;
   toast: (text: string, action?: Toast['action']) => void;
   dropToast: (id: number) => void;
@@ -32,87 +34,92 @@ interface State {
 }
 
 let toastId = 0;
-const NO_DETAILS: DocKind[] = ['photo', 'signature'];
+let idSeq = 1000;
+const initial = seed();
 
 export const useDemo = create<State>((set, get) => {
-  const patch = (cid: string, fn: (c: Customer) => Customer) =>
-    set((s) => ({ customers: s.customers.map((c) => (c.id === cid ? fn(c) : c)) }));
+  const patchPerson = (id: string, fn: (p: Person) => Person) => set((s) => ({ persons: s.persons.map((p) => (p.id === id ? fn(p) : p)) }));
+  const patchDocs = (ids: string[], fn: (d: Doc) => Doc) => set((s) => ({ docs: s.docs.map((d) => (ids.includes(d.id) ? fn(d) : d)) }));
 
   return {
-    customers: seedCustomers(),
+    ...initial,
     toasts: [],
     fill: null,
     arrivals: 0,
     whatsapp: true,
     extension: true,
 
-    seen: (id) => patch(id, (c) => (c.docs.some((d) => d.unseen) ? { ...c, docs: c.docs.map((d) => ({ ...d, unseen: false })) } : c)),
-    setKind: (cid, docId, kind) => patch(cid, (c) => ({ ...c, docs: c.docs.map((d) => (d.id === docId ? { ...d, kind } : d)) })),
+    seen: (phone) => set((s) => (s.docs.some((d) => d.phone === phone && d.unseen) ? { docs: s.docs.map((d) => (d.phone === phone ? { ...d, unseen: false } : d)) } : s)),
+    setKind: (ids, kind) => patchDocs(ids, (d) => ({ ...d, kind, read: false })),
+    fileTo: (ids, personId) => patchDocs(ids, (d) => ({ ...d, personId })),
+    addPerson: (phone, name, relation) => {
+      const id = `p${++idSeq}`;
+      const truth: Record<string, string> = { name, mobile: phone };
+      // Documents that arrive for a new person carry made-up values the demo can "read".
+      Object.assign(truth, { father_name: 'Ramesh Prasad', mother_name: 'Kiran Devi', dob: '15/08/2002', gender: 'Male', category: 'BC',
+        village: 'Rampur', post_office: 'Rampur', district: 'Nalanda', state: 'Bihar', pin: '801302', aadhaar: 'XXXX XXXX 0042',
+        board_10: 'BSEB Patna', year_10: '2018', roll_10: '0000-2210', percent_10: '64.0', board_12: 'BSEB Patna', year_12: '2020', percent_12: '61.8' });
+      set((s) => ({ persons: [...s.persons, { id, phone, name, relation, details: { name, mobile: phone }, truth, fills: [], conflicts: [] }] }));
+      return id;
+    },
 
-    read: (cid, docIds) => {
-      const c = get().customers.find((x) => x.id === cid);
-      if (!c) return [];
+    read: (personId, ids) => {
+      const p = get().persons.find((x) => x.id === personId);
+      if (!p) return [];
       const out = new Map<string, Reading>();
-      for (const d of c.docs.filter((x) => docIds.includes(x.id))) {
+      for (const d of get().docs.filter((x) => ids.includes(x.id))) {
         for (const key of DOC_FIELDS[d.kind]) {
-          const value = c.truth[key];
+          const value = p.truth[key];
           if (!value || out.has(key)) continue;
-          const old = c.details[key];
+          const old = p.details[key];
           out.set(key, { key, value, from: d.kind, ...(old && old !== value ? { old } : {}) });
         }
       }
-      return [...out.values()].filter((r) => c.details[r.key] !== r.value);
+      return [...out.values()].filter((r) => p.details[r.key] !== r.value);
     },
-
-    save: (cid, values, docIds) => patch(cid, (c) => ({
-      ...c,
-      name: values.name || c.name,
-      details: { ...c.details, ...values, mobile: c.details.mobile || c.phone },
-      docs: c.docs.map((d) => (docIds.includes(d.id) ? { ...d, read: true, unseen: false } : d)),
-    })),
-
-    setDetail: (cid, key, value) => patch(cid, (c) => {
-      const details = { ...c.details };
+    save: (personId, values, ids) => {
+      patchPerson(personId, (p) => ({ ...p, name: values.name || p.name, details: { ...p.details, ...values } }));
+      patchDocs(ids, (d) => ({ ...d, read: true, unseen: false, personId }));
+    },
+    setDetail: (personId, key, value) => patchPerson(personId, (p) => {
+      const details = { ...p.details };
       if (value.trim()) details[key] = value.trim(); else delete details[key];
-      return { ...c, details, name: key === 'name' && value.trim() ? value.trim() : c.name };
+      return { ...p, details, name: key === 'name' && value.trim() ? value.trim() : p.name };
     }),
 
-    upload: (cid) => patch(cid, (c) => ({ ...c, docs: [{ id: `u${Date.now()}`, kind: 'unknown', at: Date.now(), read: false, unseen: false }, ...c.docs] })),
-    removeDoc: (cid, docId) => patch(cid, (c) => ({ ...c, docs: c.docs.filter((d) => d.id !== docId) })),
+    upload: (phone, personId) => set((s) => ({ docs: [{ id: `u${++idSeq}`, phone, kind: 'unknown', at: Date.now(), read: false, unseen: false, personId, source: 'upload' }, ...s.docs] })),
+    removeDoc: (id) => set((s) => ({ docs: s.docs.filter((d) => d.id !== id) })),
 
     arrive: () => {
       const i = get().arrivals;
       const a = ARRIVALS[i % ARRIVALS.length];
-      const id = `n${i}`;
-      const docs: Doc[] = a.kinds.map((kind, j) => ({ id: `${id}-${j}`, kind, at: Date.now(), read: false, unseen: true }));
-      set((s) => ({
-        arrivals: i + 1,
-        customers: [{ id, name: a.name, phone: a.phone, truth: { ...a.truth, mobile: a.phone }, details: {}, docs, fills: [] }, ...s.customers],
-      }));
-      get().toast(`${a.name} sent ${docs.length} documents on WhatsApp`, { label: 'Open', to: `/demo/c/${id}` });
+      const phone = `+91 90000 001${String(i).padStart(2, '0')}`;
+      const docs: Doc[] = a.kinds.map((kind) => ({ id: `n${++idSeq}`, phone, kind, at: Date.now(), read: false, unseen: true, personId: null, source: 'whatsapp' }));
+      set((s) => ({ arrivals: i + 1, senders: [{ phone, waName: a.waName, hue: (i * 97) % 360 }, ...s.senders], docs: [...docs, ...s.docs] }));
+      get().toast(`${a.waName} sent ${docs.length} files on WhatsApp`, { label: 'Open chat', to: `/demo/wa/${encodeURIComponent(phone)}` });
     },
 
-    startFill: (cid, formId) => {
+    startFill: (personId, formId) => {
       const form = FORMS.find((f) => f.id === formId);
-      const c = get().customers.find((x) => x.id === cid);
-      if (!form || !c) return;
+      const p = get().persons.find((x) => x.id === personId);
+      if (!form || !p) return;
       const total = form.needs.length;
-      const have = form.needs.filter((k) => c.details[k]).length;
-      set({ fill: { customerId: cid, formId, done: 0, total, step: 'opening' } });
+      const have = form.needs.filter((k) => p.details[k]).length;
+      set({ fill: { personId, formId, done: 0, total, step: 'opening' } });
       let n = 0;
       const tick = () => {
         const f = get().fill;
-        if (!f || f.customerId !== cid || f.formId !== formId) return;
+        if (!f || f.personId !== personId || f.formId !== formId) return;
         if (n >= have) {
           set({ fill: { ...f, done: have, step: 'check' } });
-          patch(cid, (x) => ({ ...x, fills: [{ formId, at: Date.now(), filled: have, total }, ...x.fills] }));
+          patchPerson(personId, (x) => ({ ...x, fills: [{ formId, at: Date.now(), filled: have, total }, ...x.fills] }));
           return;
         }
         n += 1;
         set({ fill: { ...f, done: n, step: 'filling' } });
-        setTimeout(tick, 220);
+        setTimeout(tick, 200);
       };
-      setTimeout(tick, 1200);
+      setTimeout(tick, 1400);
     },
     closeFill: () => set({ fill: null }),
 
@@ -125,38 +132,3 @@ export const useDemo = create<State>((set, get) => {
     toggle: (k) => set((s) => ({ [k]: !s[k] }) as Partial<State>),
   };
 });
-
-/* ---------- Derived values ---------- */
-
-export function statusOf(c: Customer): Status {
-  if (c.docs.some((d) => d.unseen)) return 'new';
-  if (c.docs.some((d) => !d.read && !NO_DETAILS.includes(d.kind))) return 'details';
-  return Object.keys(c.details).length >= 8 ? 'ready' : 'details';
-}
-
-export const lastActivity = (c: Customer) => Math.max(0, ...c.docs.map((d) => d.at), ...c.fills.map((f) => f.at));
-export const toRead = (c: Customer) => c.docs.filter((d) => !d.read && !NO_DETAILS.includes(d.kind));
-
-export function readiness(c: Customer, formId: string) {
-  const form = FORMS.find((f) => f.id === formId)!;
-  const missing = form.needs.filter((k) => !c.details[k]);
-  const docsMissing = form.docs.filter((k) => !c.docs.some((d) => d.kind === k));
-  return { form, missing, docsMissing, have: form.needs.length - missing.length, total: form.needs.length };
-}
-
-/** Forms this customer is closest to, best first. */
-export function bestForms(c: Customer, n = 3) {
-  return FORMS.map((f) => readiness(c, f.id)).sort((a, b) => b.have / b.total - a.have / a.total).slice(0, n);
-}
-
-export function ago(at: number): string {
-  const m = Math.round((Date.now() - at) / 60_000);
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
-  const days = Math.round(h / 24);
-  return days === 1 ? 'yesterday' : `${days} days ago`;
-}
-
-export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';

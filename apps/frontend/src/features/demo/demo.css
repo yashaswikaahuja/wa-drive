@@ -72,7 +72,7 @@ html[data-theme="dark"] { --ui-accent-ink: var(--marigold-deep); --ui-warn: 35 9
 
 /* Phone bottom navigation: four big targets where the thumb is. */
 .ui-bottomnav {
-  grid-area: nav; display: grid; grid-template-columns: repeat(4, 1fr); padding-bottom: env(safe-area-inset-bottom);
+  grid-area: nav; display: grid; grid-template-columns: repeat(5, 1fr); padding-bottom: env(safe-area-inset-bottom);
   background: hsl(var(--pt-card)); border-top: 1px solid hsl(var(--pt-border));
 }
 @media (min-width: 768px) { .ui-bottomnav { display: none; } }
@@ -143,33 +143,6 @@ html[data-theme="dark"] .ui-btn.primary { color: hsl(0 0% 6%); }
 .ui-bar > span { display: block; height: 100%; border-radius: inherit; background: hsl(var(--ui-ok)); transition: width 0.25s ease-out; }
 .ui-bar.warn > span { background: hsl(var(--marigold)); }
 
-/* ---------- Desk ---------- */
-.desk { min-height: 100%; }
-@media (min-width: 768px) {
-  .desk { height: 100%; display: grid; grid-template-columns: 20rem minmax(0, 1fr); }
-  .desk > * { min-height: 0; overflow-y: auto; }
-  .desk-list { border-right: 1px solid hsl(var(--pt-border)); background: hsl(var(--pt-card)); }
-}
-@media (min-width: 1280px) { .desk { grid-template-columns: 21rem minmax(0, 1fr); } }
-.desk-listhead { position: sticky; top: 0; z-index: 5; background: hsl(var(--pt-card)); padding: 1rem 1rem 0.75rem; border-bottom: 1px solid hsl(var(--pt-border)); }
-@media (max-width: 767px) { .desk-listhead { background: hsl(var(--paper) / 0.96); backdrop-filter: blur(6px); } }
-
-/* Customer: one column with tabs below 1280 px; documents and the details/forms column side by side above. */
-.cust-cols { display: block; }
-@media (min-width: 1280px) {
-  .cust { height: 100%; display: flex; flex-direction: column; }
-  .cust-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 26rem; }
-  .cust-cols > * { min-height: 0; overflow-y: auto; }
-  .cust-side { border-left: 1px solid hsl(var(--pt-border)); background: hsl(var(--pt-card)); }
-}
-.cust-head { position: sticky; top: 0; z-index: 6; background: hsl(var(--paper) / 0.96); backdrop-filter: blur(6px); border-bottom: 1px solid hsl(var(--pt-border)); }
-@media (min-width: 1280px) { .cust-head { position: static; } }
-.cust-actionbar {
-  position: sticky; bottom: 0; z-index: 6; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem;
-  padding: 0.625rem 0.75rem calc(0.625rem + env(safe-area-inset-bottom)); background: hsl(var(--pt-card)); border-top: 1px solid hsl(var(--pt-border));
-}
-@media (min-width: 768px) { .cust-actionbar { display: none; } }
-
 /* Documents grid */
 .docs { display: grid; gap: 0.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 640px) { .docs { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -212,11 +185,78 @@ html[data-theme="dark"] .ui-btn.primary { color: hsl(0 0% 6%); }
 
 .ui-app :focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: 2px; }
 
-/* Phones: the waiting list is a card on the paper background. */
-@media (max-width: 767px) { .desk-rows { margin: 0.75rem; background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border)); border-radius: 0.875rem; overflow: hidden; box-shadow: var(--shadow-paper); } }
 
 /* Show / hide by width. Tailwind's hidden / md:flex lose to the display set by ui-* classes, so use these. */
 @media (max-width: 639px) { .ui-hide-xs { display: none !important; } }
 @media (max-width: 767px) { .ui-hide-phone { display: none !important; } }
 @media (min-width: 768px) { .ui-only-phone { display: none !important; } }
 @media (max-width: 1023px) { .ui-only-lg { display: none !important; } }
+
+/* ---------- v2 shell additions ---------- */
+.ui-brand-word { display: none; }
+@media (min-width: 1280px) { .ui-brand-word { display: inline; } }
+.ui-count {
+  min-width: 1.15rem; height: 1.15rem; padding: 0 0.3rem; border-radius: 999px; display: inline-grid; place-items: center;
+  font-size: 10.5px; font-weight: 700; background: hsl(var(--whatsapp)); color: #fff; position: absolute; top: 0.3rem; right: 0.9rem;
+}
+@media (min-width: 1280px) { .ui-sidelink .ui-count { position: static; margin-left: auto; } }
+.ui-bottomlink .ui-count { top: 0.35rem; right: auto; left: calc(50% + 0.4rem); }
+.ui-bottomlink { background: none; border: 0; }
+.ui-status { text-decoration: none; }
+.ui-search { top: 6vh; bottom: auto; }
+@media (max-width: 639px) { .ui-search { top: 0.5rem; bottom: auto; border-radius: 1rem; max-height: 80vh; } }
+
+/* Two-pane screens (WhatsApp, Customers): list + open item from 768 px. */
+.wa-split { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .wa-split { grid-template-columns: 19rem minmax(0, 1fr); } .wa-split > * { min-height: 0; overflow-y: auto; } }
+@media (min-width: 1280px) { .wa-split { grid-template-columns: 22rem minmax(0, 1fr); } }
+.wa-list { background: hsl(var(--pt-card)); min-height: 100%; }
+@media (min-width: 768px) { .wa-list { border-right: 1px solid hsl(var(--pt-border)); } }
+.wa-listhead { position: sticky; top: 0; z-index: 5; background: hsl(var(--pt-card)); padding: 1rem 1rem 0.75rem; border-bottom: 1px solid hsl(var(--pt-border)); }
+.wa-unread { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; border-radius: 999px; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; background: hsl(var(--whatsapp)); color: #fff; }
+
+/* Chat */
+.chat { min-height: 100%; display: flex; flex-direction: column; }
+.chat-head { position: sticky; top: 0; z-index: 6; background: hsl(var(--paper) / 0.96); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-bottom: 1px solid hsl(var(--pt-border)); }
+.chat-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 767px) { .chat-actions { display: none; } }
+.chat-body { padding: 1rem; flex: 1; }
+@media (max-width: 767px) { .chat-body { padding-bottom: 6rem; } }
+
+/* Phone: chat and customer actions move to a bottom bar. */
+@media (max-width: 767px) {
+  .chat-head .ui-chips, .cust-head .ui-chips { padding-left: 1rem; padding-right: 1rem; }
+}
+
+/* Selected documents: a floating bar near the thumb. */
+.ui-selbar {
+  position: sticky; bottom: 0.75rem; z-index: 10; margin: 1rem auto 0; width: fit-content; max-width: 100%;
+  display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; justify-content: center;
+  padding: 0.5rem 0.6rem; border-radius: 1rem; background: hsl(var(--chrome)); color: #fff; box-shadow: var(--shadow-lift);
+}
+@media (max-width: 767px) { .ui-selbar { position: fixed; left: 0.5rem; right: 0.5rem; bottom: calc(5rem + env(safe-area-inset-bottom)); width: auto; } }
+
+/* Customer */
+.cust { min-height: 100%; }
+.cust-head { position: sticky; top: 0; z-index: 6; background: hsl(var(--paper) / 0.96); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border-bottom: 1px solid hsl(var(--pt-border)); }
+.cust-cols { display: block; }
+@media (min-width: 1280px) {
+  .cust-cols { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; align-items: start; }
+  .cust-side { position: sticky; top: 9rem; border-left: 1px solid hsl(var(--pt-border)); min-height: calc(100dvh - 12rem); }
+}
+
+/* Files */
+.folders { display: grid; gap: 0.75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 640px) { .folders { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .folders { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.folder {
+  width: 100%; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; padding: 1rem 0.75rem; text-align: center;
+  border-radius: 0.875rem; background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border));
+}
+.folder:hover { border-color: hsl(var(--ink) / 0.25); }
+
+/* Phone action bar under a chat or a customer (the header buttons hide below 768 px). */
+.ui-actionbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0.5rem; padding: 0.625rem 0.75rem calc(0.625rem + env(safe-area-inset-bottom)); background: hsl(var(--pt-card)); border-top: 1px solid hsl(var(--pt-border)); }
+@media (min-width: 768px) { .ui-actionbar { display: none; } }
+
+@media (max-width: 767px) { .cust { padding-bottom: 5.5rem; } }
