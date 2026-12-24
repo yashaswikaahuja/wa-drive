@@ -1,36 +1,44 @@
 /**
  * Made-up data for the /demo prototype. No real customer: names are common, phones follow the
- * dummy pattern 90000 000NN and identity numbers are masked.
+ * dummy pattern 90000 000NN, identity numbers are masked. WhatsApp display names imitate what
+ * cafes really see ("papa 🙏", ".", emoji) because that is the problem the desk has to solve.
  */
 
-export type DocKind = 'aadhaar' | 'pan' | 'marksheet_10' | 'marksheet_12' | 'photo' | 'signature' | 'caste' | 'income' | 'unknown';
+export type DocKind = 'aadhaar' | 'pan' | 'marksheet_10' | 'marksheet_12' | 'photo' | 'signature' | 'caste' | 'income' | 'form' | 'unknown';
 
 export interface Doc {
   id: string;
+  phone: string;
   kind: DocKind;
   /** Received at (epoch ms). */
   at: number;
   /** Details from this document are saved in the profile. */
   read: boolean;
-  /** Arrived after the operator last opened the customer. */
+  /** Arrived after the operator last opened the chat. */
   unseen: boolean;
+  /** Filed to this person; null = Unsorted. */
+  personId: string | null;
+  source: 'whatsapp' | 'upload' | 'photo-editor';
 }
 
 export interface FillRecord { formId: string; at: number; filled: number; total: number }
 
-export interface Customer {
+export interface Conflict { field: string; values: { value: string; from: string }[] }
+
+export interface Person {
   id: string;
-  name: string;
   phone: string;
-  relation?: string;
-  /** Saved profile values. */
+  name: string;
+  relation: string;
   details: Record<string, string>;
-  /** What the documents say (the demo's "reading" copies from here). */
+  /** What this person's documents say (the demo's "reading" copies from here). */
   truth: Record<string, string>;
-  docs: Doc[];
   fills: FillRecord[];
-  note?: string;
+  conflicts: Conflict[];
 }
+
+/** One WhatsApp chat = one phone. `waName` is the sender's own WhatsApp name. */
+export interface Sender { phone: string; waName: string; hue: number }
 
 export interface FieldDef { key: string; label: string; section: Section }
 export type Section = 'Personal' | 'Address' | 'Education' | 'ID numbers';
@@ -68,7 +76,7 @@ export const fieldLabel = (k: string) => FIELDS.find((f) => f.key === k)?.label 
 
 export const DOC_LABEL: Record<DocKind, string> = {
   aadhaar: 'Aadhaar card', pan: 'PAN card', marksheet_10: '10th marksheet', marksheet_12: '12th marksheet',
-  photo: 'Photo', signature: 'Signature', caste: 'Caste certificate', income: 'Income certificate', unknown: 'Not sure yet',
+  photo: 'Photo', signature: 'Signature', caste: 'Caste certificate', income: 'Income certificate', form: 'Filled form', unknown: 'Needs type',
 };
 export const DOC_KINDS: DocKind[] = ['aadhaar', 'pan', 'marksheet_10', 'marksheet_12', 'caste', 'income', 'photo', 'signature'];
 
@@ -80,7 +88,7 @@ export const DOC_FIELDS: Record<DocKind, string[]> = {
   marksheet_12: ['board_12', 'year_12', 'percent_12'],
   caste: ['category', 'caste_cert', 'block', 'police_station'],
   income: ['income'],
-  photo: [], signature: [], unknown: [],
+  photo: [], signature: [], form: [], unknown: [],
 };
 
 export interface Form {
@@ -124,6 +132,7 @@ export const FORMS: Form[] = [
     docs: ['aadhaar', 'marksheet_10', 'marksheet_12', 'photo', 'signature'], photo: 'Passport and postcard size', signature: '10–30 KB', filledByCafe: 2 },
 ];
 
+
 const T = (name: string, father: string, mother: string, extra: Record<string, string> = {}): Record<string, string> => ({
   name, father_name: father, mother_name: mother, dob: '12/03/2003', gender: 'Male', category: 'BC', mobile: '',
   email: '', village: 'Rampur', post_office: 'Rampur', police_station: 'Sadar', block: 'Hilsa', district: 'Nalanda',
@@ -131,43 +140,75 @@ const T = (name: string, father: string, mother: string, extra: Record<string, s
   board_12: 'BSEB Patna', year_12: '2021', percent_12: '68.2', aadhaar: 'XXXX XXXX 0001', pan: 'XXXXX0001X',
   caste_cert: 'BCCCO/2024/00011', income: '₹72,000', ...extra,
 });
-const minsAgo = (m: number) => Date.now() - m * 60_000;
-const d = (id: string, kind: DocKind, ago: number, read = false, unseen = false): Doc => ({ id, kind, at: minsAgo(ago), read, unseen });
-const f = (formId: string, ago: number, total: number): FillRecord => ({ formId, at: minsAgo(ago), filled: total, total });
-const pick = (t: Record<string, string>, keys: string[]) => Object.fromEntries(keys.filter((k) => t[k]).map((k) => [k, t[k]]));
+const ago = (m: number) => Date.now() - m * 60_000;
+const pick = (t: Record<string, string>, kinds: DocKind[]) =>
+  Object.fromEntries(kinds.flatMap((k) => DOC_FIELDS[k]).filter((k) => t[k]).map((k) => [k, t[k]]));
 
-function customer(id: string, name: string, phone: string, truth: Record<string, string>, docs: Doc[], savedFrom: DocKind[], extra: Partial<Customer> = {}): Customer {
-  const keys = savedFrom.flatMap((k) => DOC_FIELDS[k]);
-  return { id, name, phone, truth: { ...truth, mobile: phone }, details: { ...pick(truth, keys), ...(keys.length ? { mobile: phone } : {}) }, docs, fills: [], ...extra };
+export interface Seed { senders: Sender[]; persons: Person[]; docs: Doc[] }
+
+export function seed(): Seed {
+  const senders: Sender[] = [];
+  const persons: Person[] = [];
+  const docs: Doc[] = [];
+  let n = 0;
+  const phone = (i: number) => `+91 90000 000${String(i).padStart(2, '0')}`;
+  const sender = (i: number, waName: string, hue: number) => { senders.push({ phone: phone(i), waName, hue }); return phone(i); };
+  const person = (p: string, id: string, name: string, relation: string, truth: Record<string, string>, saved: DocKind[], extra: Partial<Person> = {}) => {
+    persons.push({ id, phone: p, name, relation, truth: { ...truth, mobile: p }, details: saved.length ? { ...pick(truth, saved), mobile: p } : {}, fills: [], conflicts: [], ...extra });
+    return id;
+  };
+  /** kind, minutes ago, person (null = Unsorted), read, unseen */
+  const doc = (p: string, kind: DocKind, m: number, personId: string | null, read = false, unseen = false, source: Doc['source'] = 'whatsapp') =>
+    docs.push({ id: `d${++n}`, phone: p, kind, at: ago(m), personId, read, unseen, source });
+
+  // A family phone: five people, a backlog of unsorted and untyped files (like the real "papa" chat).
+  const a = sender(1, 'papa 🙏🥰', 280);
+  const sunita = person(a, 'p1', 'Sunita Devi', 'Self', T('Sunita Devi', 'Gopal Ram', 'Lakshmi Devi', { gender: 'Female', dob: '02/01/1976', category: 'SC' }), ['aadhaar']);
+  const rohit = person(a, 'p2', 'Rohit Kumar', 'Son', T('Rohit Kumar', 'Mohan Lal', 'Sunita Devi', { category: 'SC' }), ['aadhaar', 'marksheet_10', 'marksheet_12']);
+  const priya = person(a, 'p3', 'Priya Kumari', 'Daughter', T('Priya Kumari', 'Mohan Lal', 'Sunita Devi', { gender: 'Female', dob: '28/07/2005', category: 'SC' }), ['aadhaar'], {
+    conflicts: [
+      { field: 'name', values: [{ value: 'Priya Kumari', from: 'Aadhaar card' }, { value: 'PRIYA KUMARI SINGH', from: '10th marksheet' }] },
+      { field: 'dob', values: [{ value: '28/07/2005', from: 'Aadhaar card' }, { value: '14/01/2005', from: '10th marksheet' }] },
+    ],
+  });
+  const mohan = person(a, 'p4', 'Mohan Lal', 'Husband', T('Mohan Lal', 'Shiv Ram', 'Phool Devi', { dob: '10/10/1970', category: 'SC', income: '₹48,000' }), ['aadhaar', 'income']);
+  person(a, 'p5', 'Lalita Devi', 'Mother-in-law', T('Lalita Devi', 'Ram Prasad', 'Sita Devi', { gender: 'Female', dob: '01/01/1950', category: 'SC' }), []);
+  doc(a, 'aadhaar', 20, null, false, true); doc(a, 'unknown', 19, null, false, true); doc(a, 'photo', 19, null, false, true);
+  doc(a, 'unknown', 18, null, false, true); doc(a, 'marksheet_12', 300, null); doc(a, 'caste', 310, null); doc(a, 'unknown', 2900, null);
+  doc(a, 'aadhaar', 3000, sunita, true); doc(a, 'photo', 3000, sunita, true);
+  doc(a, 'aadhaar', 4000, rohit, true); doc(a, 'marksheet_10', 4000, rohit, true); doc(a, 'marksheet_12', 4000, rohit, true); doc(a, 'photo', 4001, rohit, true); doc(a, 'signature', 4001, rohit, true);
+  doc(a, 'aadhaar', 5000, priya, true); doc(a, 'marksheet_10', 5000, priya); doc(a, 'form', 5100, null);
+  doc(a, 'aadhaar', 6000, mohan, true); doc(a, 'income', 6000, mohan, true);
+
+  // New senders the cafe has never named.
+  const k = sender(2, 'King', 0); doc(k, 'aadhaar', 120, null, false, true);
+  const s = sender(3, '18ādh1', 200);
+  doc(s, 'aadhaar', 125, null, false, true); doc(s, 'marksheet_10', 125, null, false, true); doc(s, 'marksheet_12', 124, null, false, true);
+  doc(s, 'photo', 124, null, false, true); doc(s, 'signature', 123, null, false, true); doc(s, 'unknown', 123, null, false, true);
+  const dot = sender(4, '.', 30); doc(dot, 'pan', 7000, null); doc(dot, 'unknown', 7000, null); doc(dot, 'photo', 7001, null);
+  const al = sender(5, '~Aliza ✨', 320); doc(al, 'aadhaar', 9000, null); doc(al, 'photo', 9000, null);
+  const su = sender(6, 'Surya NARAYAN', 40);
+  doc(su, 'aadhaar', 8600, null); doc(su, 'marksheet_10', 8600, null); doc(su, 'caste', 8601, null); doc(su, 'income', 8601, null);
+
+  // Named customers.
+  const l = sender(7, 'Lakshita Garg', 340);
+  const lak = person(l, 'p6', 'Lakshita Garg', 'Self', T('Lakshita Garg', 'Rajesh Garg', 'Meena Garg', { gender: 'Female', category: 'General' }), ['aadhaar', 'marksheet_10', 'marksheet_12', 'pan']);
+  ['aadhaar', 'marksheet_10', 'marksheet_12', 'pan', 'photo', 'signature'].forEach((kk, i) => doc(l, kk as DocKind, 7200 + i, lak, true));
+  persons.find((p) => p.id === lak)!.fills.push({ formId: 'ssc-chsl', at: ago(6900), filled: 15, total: 17 });
+  const dr = sender(8, 'Dr. Praveen Kumar Singh.', 200);
+  const pk = person(dr, 'p7', 'Praveen Kumar Singh', 'Self', T('Praveen Kumar Singh', 'Ramesh Singh', 'Usha Singh', { category: 'General', dob: '05/05/1985' }), ['aadhaar']);
+  doc(dr, 'aadhaar', 7300, pk, true); doc(dr, 'pan', 7300, pk); doc(dr, 'photo', 7301, pk, true);
+
+  // A walk-in without WhatsApp: files came from the cafe's own scanner.
+  person('+91 90000 00009', 'p8', 'Anil Sharma', 'Self', T('Anil Sharma', 'Mahesh Sharma', 'Usha Sharma', { category: 'General', dob: '21/07/1998' }), ['aadhaar', 'pan', 'marksheet_10', 'marksheet_12']);
+  ['aadhaar', 'pan', 'marksheet_10', 'marksheet_12', 'photo'].forEach((kk) => doc('+91 90000 00009', kk as DocKind, 1500, 'p8', kk !== 'photo', false, 'upload'));
+
+  return { senders, persons, docs };
 }
 
-export function seedCustomers(): Customer[] {
-  return [
-    customer('c1', 'Rahul Kumar', '+91 90000 00001', T('Rahul Kumar', 'Suresh Prasad', 'Sunita Devi'),
-      [d('c1a', 'aadhaar', 4, false, true), d('c1b', 'marksheet_10', 4, false, true), d('c1c', 'unknown', 3, false, true)], []),
-    customer('c2', 'Priya Kumari', '+91 90000 00002', T('Priya Kumari', 'Ramesh Yadav', 'Kiran Devi', { gender: 'Female', category: 'EBC', dob: '05/11/2004' }),
-      [d('c2a', 'aadhaar', 26, true), d('c2b', 'marksheet_12', 25, false, true), d('c2c', 'caste', 24, false, true), d('c2d', 'photo', 24, true)], ['aadhaar'], { note: 'Wants Bihar Police form today' }),
-    customer('c3', 'Anil Sharma', '+91 90000 00003', T('Anil Sharma', 'Mahesh Sharma', 'Usha Sharma', { category: 'General', dob: '21/07/1998' }),
-      [d('c3a', 'aadhaar', 60, true), d('c3b', 'pan', 59, true), d('c3c', 'marksheet_10', 58, true), d('c3d', 'marksheet_12', 58, true), d('c3e', 'photo', 57, true), d('c3f', 'signature', 57, true)],
-      ['aadhaar', 'pan', 'marksheet_10', 'marksheet_12']),
-    customer('c4', 'Sunita Devi', '+91 90000 00004', T('Sunita Devi', 'Gopal Ram', 'Lakshmi Devi', { gender: 'Female', category: 'SC', dob: '02/01/1976' }),
-      [d('c4a', 'aadhaar', 140, true), d('c4b', 'photo', 139, true)], ['aadhaar']),
-    customer('c5', 'Mohit Raj', '+91 90000 00005', T('Mohit Raj', 'Vinod Kumar', 'Rekha Devi', { category: 'BC', dob: '15/08/2002' }),
-      [d('c5a', 'aadhaar', 300, true), d('c5b', 'marksheet_10', 299, true), d('c5c', 'marksheet_12', 298, true), d('c5d', 'photo', 298, true), d('c5e', 'signature', 297, true)],
-      ['aadhaar', 'marksheet_10', 'marksheet_12'], { fills: [f('rrb-ntpc', 280, 17)] }),
-    customer('c6', 'Ramesh Paswan', '+91 90000 00006', T('Ramesh Paswan', 'Jagdish Paswan', 'Phool Devi', { category: 'SC', dob: '10/10/1969', income: '₹48,000' }),
-      [d('c6a', 'aadhaar', 1500, true)], ['aadhaar'], { fills: [f('pm-kisan', 1450, 11)] }),
-    customer('c7', 'Neha Gupta', '+91 90000 00007', T('Neha Gupta', 'Rajesh Gupta', 'Meena Gupta', { gender: 'Female', category: 'General' }),
-      [d('c7a', 'marksheet_12', 2900, false), d('c7b', 'photo', 2900, true)], []),
-    customer('c8', 'Vikash Yadav', '+91 90000 00008', T('Vikash Yadav', 'Shiv Yadav', 'Geeta Devi', { dob: '01/01/2001' }),
-      [d('c8a', 'aadhaar', 4300, true), d('c8b', 'marksheet_10', 4300, true), d('c8c', 'caste', 4299, true), d('c8d', 'income', 4299, true), d('c8e', 'photo', 4298, true)],
-      ['aadhaar', 'marksheet_10', 'caste', 'income'], { fills: [f('caste-cert', 4200, 12)] }),
-  ];
-}
-
-/** Customers who "send" documents when the operator presses "Simulate a new document". */
-export const ARRIVALS: { name: string; phone: string; truth: Record<string, string>; kinds: DocKind[] }[] = [
-  { name: 'Pooja Singh', phone: '+91 90000 00011', truth: T('Pooja Singh', 'Ajay Singh', 'Savita Singh', { gender: 'Female', category: 'General' }), kinds: ['aadhaar', 'marksheet_12'] },
-  { name: 'Deepak Mandal', phone: '+91 90000 00012', truth: T('Deepak Mandal', 'Naresh Mandal', 'Kamla Devi', { category: 'EBC' }), kinds: ['aadhaar', 'caste', 'photo'] },
-  { name: 'Kajal Kumari', phone: '+91 90000 00013', truth: T('Kajal Kumari', 'Manoj Das', 'Rinku Devi', { gender: 'Female', category: 'SC' }), kinds: ['marksheet_10', 'unknown'] },
+/** Senders who "write" when the operator presses "Simulate a WhatsApp message". */
+export const ARRIVALS: { waName: string; kinds: DocKind[] }[] = [
+  { waName: 'Pooja 🌸', kinds: ['aadhaar', 'marksheet_12', 'photo'] },
+  { waName: 'Deepak', kinds: ['aadhaar', 'caste', 'unknown'] },
+  { waName: '❤️', kinds: ['unknown', 'unknown'] },
 ];

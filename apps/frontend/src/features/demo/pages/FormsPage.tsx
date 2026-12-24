@@ -1,12 +1,13 @@
 /**
  * Forms: find a form, see what it needs, and start it for a customer ("Fill for a customer" picks
- * who, then opens that customer's Fill a form tab on this form).
+ * who, then opens that customer with the fill checklist for this form).
  */
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowSquareOut, CheckCircle, MagnifyingGlass } from '@phosphor-icons/react';
 import { DOC_LABEL, FORMS, fieldLabel } from '../data';
-import { initials, readiness, useDemo } from '../store';
+import { initials, readiness } from '../model';
+import { useDemo } from '../store';
 import { Dialog } from '../ui';
 
 export default function FormsPage() {
@@ -73,12 +74,13 @@ export default function FormsPage() {
 }
 
 function PickCustomer({ open, formId, onClose }: { open: boolean; formId: string; onClose: () => void }) {
-  const customers = useDemo((s) => s.customers);
+  const persons = useDemo((s) => s.persons);
+  const docs = useDemo((s) => s.docs);
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const rows = useMemo(() => customers.map((c) => ({ c, r: readiness(c, formId) }))
+  const rows = useMemo(() => persons.map((c) => ({ c, r: readiness(c, docs, formId) }))
     .filter(({ c }) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase()) || c.phone.replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§'))
-    .sort((a, b) => a.r.missing.length - b.r.missing.length), [customers, formId, q]);
+    .sort((a, b) => a.r.missing.length - b.r.missing.length), [persons, docs, formId, q]);
   const form = FORMS.find((f) => f.id === formId)!;
   return (
     <Dialog open={open} onClose={onClose} title={`Fill ${form.short} for…`} description="Customers with the most details saved come first.">
@@ -86,7 +88,7 @@ function PickCustomer({ open, formId, onClose }: { open: boolean; formId: string
       <ul className="ui-list">
         {rows.map(({ c, r }) => (
           <li key={c.id}>
-            <button type="button" className="ui-row rounded-xl" onClick={() => { onClose(); navigate(`/demo/c/${c.id}?tab=fill&form=${formId}`); }}>
+            <button type="button" className="ui-row rounded-xl" onClick={() => { onClose(); navigate(`/demo/c/${c.id}?fill=${formId}`); }}>
               <span className="ui-avatar" style={{ width: '2.25rem', height: '2.25rem', fontSize: 13 }} aria-hidden>{initials(c.name)}</span>
               <span className="flex-1 min-w-0"><span className="block text-[14px] font-semibold truncate">{c.name}</span><span className="block text-[12px] ui-muted">{c.phone}</span></span>
               <span className={`text-[12px] font-semibold ${r.missing.length ? 'ui-muted' : 'ui-ok'}`}>{r.missing.length ? `${r.missing.length} missing` : 'Ready'}</span>

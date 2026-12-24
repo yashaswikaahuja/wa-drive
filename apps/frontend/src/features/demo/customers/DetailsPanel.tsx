@@ -4,10 +4,10 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { Copy, PencilSimple } from '@phosphor-icons/react';
-import { FIELDS, SECTIONS, type Customer, type FieldDef } from '../data';
+import { FIELDS, SECTIONS, type FieldDef, type Person } from '../data';
 import { useDemo } from '../store';
 
-export function DetailsPanel({ customer: c, focusKey }: { customer: Customer; focusKey: string | null }) {
+export function DetailsPanel({ person: c, focusKey }: { person: Person; focusKey: string | null }) {
   const [editing, setEditing] = useState<string | null>(focusKey);
   const [openSections, setOpen] = useState<string[]>([]);
   useEffect(() => {
@@ -51,7 +51,7 @@ export function DetailsPanel({ customer: c, focusKey }: { customer: Customer; fo
   );
 }
 
-function Field({ c, f, editing, onEdit }: { c: Customer; f: FieldDef; editing: boolean; onEdit: (on: boolean) => void }) {
+function Field({ c, f, editing, onEdit }: { c: Person; f: FieldDef; editing: boolean; onEdit: (on: boolean) => void }) {
   const setDetail = useDemo((s) => s.setDetail);
   const toast = useDemo((s) => s.toast);
   const value = c.details[f.key] || '';

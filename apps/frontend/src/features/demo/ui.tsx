@@ -1,10 +1,10 @@
-/** Small shared pieces of the /demo prototype: dialog, toasts, document thumbnail, status badge. */
+/** Small shared pieces of the /demo prototype: dialog, toasts, document thumbnail. */
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as D from '@radix-ui/react-dialog';
-import { Certificate, IdentificationCard, Image, Question, Signature, X, CreditCard, Student, Money } from '@phosphor-icons/react';
+import { Certificate, IdentificationCard, Image, Question, Signature, X, CreditCard, Student, Money, FileText } from '@phosphor-icons/react';
 import { DOC_LABEL, type DocKind } from './data';
-import { STATUS_LABEL, useDemo, type Status } from './store';
+import { useDemo } from './store';
 
 export function Dialog({ open, onClose, title, description, children, footer, wide }: {
   open: boolean; onClose: () => void; title: string; description?: string; children?: ReactNode; footer?: ReactNode; wide?: boolean;
@@ -52,10 +52,6 @@ export function Toasts() {
   );
 }
 
-export function StatusBadge({ status }: { status: Status }) {
-  return <span className={`ui-badge ${status}`}>{STATUS_LABEL[status]}</span>;
-}
-
 const KIND_STYLE: Record<DocKind, { icon: typeof Image; hue: string }> = {
   aadhaar: { icon: IdentificationCard, hue: '28 80% 52%' },
   pan: { icon: CreditCard, hue: '210 60% 45%' },
@@ -65,6 +61,7 @@ const KIND_STYLE: Record<DocKind, { icon: typeof Image; hue: string }> = {
   income: { icon: Money, hue: '45 75% 40%' },
   photo: { icon: Image, hue: '200 25% 45%' },
   signature: { icon: Signature, hue: '220 20% 40%' },
+  form: { icon: FileText, hue: '200 40% 40%' },
   unknown: { icon: Question, hue: '30 10% 50%' },
 };
 
