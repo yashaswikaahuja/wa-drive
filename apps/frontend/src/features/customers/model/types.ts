@@ -54,8 +54,16 @@ export const RELATIONSHIPS = [
   { value: 'other', label: 'Other' },
 ] as const;
 
+/** A name the server may send as text, as `{ value }` (older imports), or as the literal text
+ *  "[object Object]" that an old bug stored as the label. */
+export function nameText(v: unknown): string {
+  const s = typeof v === 'string' ? v : v && typeof v === 'object' && typeof (v as any).value === 'string' ? (v as any).value : '';
+  const t = s.trim();
+  return t === '[object Object]' ? '' : t;
+}
+
 export function personLabel(p: Pick<Person, 'name' | 'displayLabel' | 'display_label'> | null | undefined): string {
-  return (p?.displayLabel || p?.display_label || p?.name || '').trim() || 'Unnamed';
+  return nameText(p?.displayLabel) || nameText(p?.display_label) || nameText(p?.name) || 'Unnamed';
 }
 
 export function relationshipLabel(r?: string): string {

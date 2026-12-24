@@ -20,12 +20,16 @@ html[data-theme="dark"] .cx-page { --cx-accent-ink: var(--marigold-deep); }
 }
 .cx-link:hover { text-decoration-thickness: 2px; }
 
-/* Layout: list and profile side by side from 1024 px; one at a time below. */
-.cx-split { display: grid; gap: 1.5rem; }
+/* Layout: list and profile side by side from 1024 px; one at a time below. The single column is
+   minmax(0, 1fr): an `auto` column grows to the longest name (rows do not wrap) and pushes the
+   list past the right edge of a phone. */
+.cx-split { display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr); }
+.cx-list-col { min-width: 0; }
 @media (min-width: 1024px) {
   .cx-split { grid-template-columns: 20rem minmax(0, 1fr); align-items: start; }
   .cx-list-col { position: sticky; top: 0; max-height: calc(100dvh - 3.5rem); display: flex; flex-direction: column; min-height: 0; }
 }
+@media (min-width: 1440px) { .cx-split { grid-template-columns: 22rem minmax(0, 1fr); } }
 
 /* Inputs and buttons */
 .cx-input {
@@ -188,7 +192,15 @@ html[data-theme="dark"] .cx-page .cx-chip.warn { color: hsl(var(--saffron)); }
   .cx-dialog.lg { width: calc(100vw - 1.5rem); }
 }
 
-.cx-stack > div > [data-doc-conflicts], .cx-stack > div > [data-doc-conflicts-unavailable] { margin-bottom: 0; }
+.cx-stack > div > [data-doc-conflicts], .cx-stack > div > [data-doc-conflicts-unavailable], .cx-stack > div > .mb-5 { margin-bottom: 0; }
+/* Nothing to warn about: no empty row (and no gap) for the conflicts slot. */
+.cx-span:empty { display: none; }
+/* Wide screens: the short cards "Before filling a form" and "Documents" side by side, the rest full width. */
+@media (min-width: 1440px) {
+  .cx-stack:not([role]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .cx-stack:not([role]) > * { grid-column: 1 / -1; }
+  .cx-stack:not([role]) > [aria-labelledby="cx-before-h"], .cx-stack:not([role]) > [aria-labelledby="cx-docs-h"] { grid-column: auto; }
+}
 
 /*
  * Phone layout (one screen at a time, below 1024 px). `main` (shared/Layout.tsx) is the scroll

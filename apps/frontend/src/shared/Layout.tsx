@@ -7,6 +7,8 @@ import LocationBanner from './LocationBanner';
 
 /** Full-bleed panes — no Layout main padding (avoids white gap above toolbars). */
 const FULL_BLEED = new Set(['/app/files', '/app/whatsapp', '/app/photos/doc-print', '/app/photos/printdoc']);
+/** Two-pane pages (list + open item) that use a wide screen instead of the 72 rem column. */
+const WIDE_PREFIXES = ['/app/customers'];
 import {
   Users, ChatCircle, Camera, Gear, FolderOpen,
   UserCircle, SignOut, Lightning, Plugs, MagnifyingGlass,
@@ -196,6 +198,7 @@ export default function Layout() {
   const { user, logout } = useAuthStore();
   const { pathname } = useLocation();
   const fullBleed = FULL_BLEED.has(pathname) || pathname.startsWith('/app/photos/pdf');
+  const wide = WIDE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pinned, setPinned] = useState(readPinnedPreference);
   const [hovered, setHovered] = useState(false);
@@ -298,7 +301,7 @@ export default function Layout() {
             <LocationBanner />
           </>
         )}
-        <div className={fullBleed ? 'flex-1 min-h-0 flex flex-col' : 'mx-auto w-full max-w-6xl'}>
+        <div className={fullBleed ? 'flex-1 min-h-0 flex flex-col' : `mx-auto w-full ${wide ? 'max-w-[100rem]' : 'max-w-6xl'}`}>
           <Outlet />
         </div>
       </main>

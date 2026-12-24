@@ -54,6 +54,12 @@ Only parts documented so far:
     (missing + to-check count), and a bottom bar with WhatsApp, Files and Upload (camera or gallery).
     A "To do" chip switches to Details and opens that field. Document conflicts stay mounted on other
     tabs so their re-checks after an upload keep running. Desktop keeps the one-page layout.
+  - Width: the page grid's single phone column is `minmax(0, 1fr)`; an `auto` column grew to the
+    longest name and pushed the list past the right edge. `shared/Layout.tsx` lets `/app/customers`
+    use up to 100 rem (other pages keep 72 rem). On desktop, with no customer in the URL, the most
+    recent one opens, so the right side is never an empty card. From 1440 px "Before filling a form"
+    and "Documents" sit side by side. Names stored as `{ value }` or as the text "[object Object]"
+    (an old import bug) are shown and searched by their real value (`nameText` in `model/types.ts`).
   - `shared/LocationBanner.tsx` on phones (below 768 px) is one line, "Add your shop location", until
     tapped.
   - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps

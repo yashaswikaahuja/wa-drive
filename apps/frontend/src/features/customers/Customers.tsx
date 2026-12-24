@@ -42,6 +42,13 @@ export default function Customers() {
   const showList = wide || !phone;
   const showDetail = wide || !!phone;
 
+  // Desktop: never leave the right side empty. With no customer in the URL, open the most recent
+  // one (the server lists households newest first). Phones keep the list as its own screen.
+  const first = households.data[0];
+  useEffect(() => {
+    if (wide && !phone && !households.loading && first?.persons?.[0]) open(first.phone, first.persons[0].id, true);
+  }, [wide, phone, households.loading, first]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Phone: going back to the list returns to the row the operator came from.
   // Desktop: a newly opened customer starts at their name, not halfway down the last profile.
   const listScroll = useRef(0);
