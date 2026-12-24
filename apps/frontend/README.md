@@ -15,6 +15,18 @@
 
 Only parts documented so far:
 
+- **Shell** (`src/shared/Layout.tsx`, styles `src/shared/shell.css`): a menu with words: Today,
+  WhatsApp (`/app/whatsapp`), Customers, Forms, Photo & Print (`/app/photos`), Files, Settings, and
+  Operators for admins. From 768 px a side menu that is always visible (label under each icon, full
+  rows from 1280 px) with the extension status and log out at the bottom. On phones a slim top strip
+  (brand and extension status) and a bottom menu with Today, WhatsApp, Customers, Photo & Print and
+  More (a sheet with the rest, extension status and log out). Deep phone screens hide the bottom menu
+  so the page owns the bottom edge: an open customer (`/app/customers/:id`), any `/app/photos/*`
+  tool, and an open WhatsApp chat (the page calls `setHubDeep` from `src/shared/hubNav.ts`, which
+  sets `html[data-hub-deep]`). While the bottom menu shows, `--hub-nav-h` holds its height so fixed
+  page buttons (Customers "New") sit above it. The WhatsApp unread badge reads `cc-wa-unread`;
+  `setWaUnread` writes it and tells the shell to refresh.
+
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
   clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
   WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand

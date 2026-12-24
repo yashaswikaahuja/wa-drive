@@ -7,6 +7,7 @@ import { DocTypePickerModal } from '../../shared/DocTypePicker';
 import { ExtractProfileTarget, type ExtractSaveTarget } from '../../shared/ExtractProfileTarget';
 import { QrNote } from '../../shared/QrNote';
 import { toast } from '../../shared/toast';
+import { setHubDeep, setWaUnread } from '../../shared/hubNav';
 import { getCachedBlob, prefetchDriveFile, printBlob } from '../../shared/fileCache';
 import { formatPhoneDisplay, phonesMatch } from '../../shared/phone';
 import { useReveal } from '../../shared/useReveal';
@@ -726,6 +727,8 @@ export default function WhatsApp() {
   const [selectedDocs, setSelectedDocs] = useState<Map<string, Message>>(new Map());
   const [showPicker, setShowPicker] = useState(false);
   const [unread, setUnread] = useState<Map<string, number>>(new Map());
+  // Phone: an open chat fills the screen, so the shell hides its bottom menu.
+  useEffect(() => { setHubDeep(!!selectedChat); return () => setHubDeep(false); }, [selectedChat]);
   const [chatSearch, setChatSearch] = useState('');
   const [pinnedChats, setPinnedChats] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('cc-pinned-chats') || '[]')); } catch { return new Set(); }
@@ -887,7 +890,7 @@ export default function WhatsApp() {
         new Audio('/notify.mp3').play().catch(() => {});
       }
       // Track unread
-      setUnread(prev => { const m = new Map(prev); m.set(phone, (m.get(phone) || 0) + 1); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); localStorage.setItem('cc-wa-unread', String(total)); return m; });
+      setUnread(prev => { const m = new Map(prev); m.set(phone, (m.get(phone) || 0) + 1); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); setWaUnread(total); return m; });
     });
     // The worker has the customer's file and is downloading it (or it failed / waits for Drive).
     socket.on('whatsapp_file_status', (s: any) => {
@@ -1028,7 +1031,7 @@ export default function WhatsApp() {
   const handleSelectChat = useCallback((phone: string) => {
     setSelectedChat(phone);
     setSelectedDocs(new Map());
-    setUnread(prev => { const m = new Map(prev); m.delete(phone); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); localStorage.setItem('cc-wa-unread', String(total)); return m; });
+    setUnread(prev => { const m = new Map(prev); m.delete(phone); const total = Array.from(m.values()).reduce((a,b)=>a+b,0); setWaUnread(total); return m; });
     userScrolledUpRef.current = false;
     setMsgSearch('');
     setMemberFilter(null);
