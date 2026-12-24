@@ -4,11 +4,11 @@
  * list and its search. Below that the list and the profile are separate screens. The URL is the
  * state: Dashboard and WhatsApp links open a customer directly.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Users } from '@phosphor-icons/react';
 import PageHeader from '../../shared/PageHeader';
-import { phonesMatch } from '../../shared/phone';
+import { phoneDigits, phonesMatch } from '../../shared/phone';
 import { useIsNarrow } from '../../shared/useIsNarrow';
 import { CustomerDetailPane } from './detail/CustomerDetailPane';
 import { useHouseholds } from './model/useHouseholds';
@@ -26,7 +26,14 @@ export default function Customers() {
 
   const phone = id ? decodeURIComponent(id) : null;
   const personParam = params.get('person');
-  const household = phone ? households.data.find((h) => phonesMatch(h.phone, phone)) || null : null;
+  // The server keeps "9876543210" and "919876543210" as separate phones. Resolve the household that
+  // holds the requested person first, then the exact number, then the loose match.
+  const household = phone ? (
+    households.data.find((h) => !!personParam && h.persons.some((p) => p.id === personParam))
+    || households.data.find((h) => phoneDigits(h.phone) === phoneDigits(phone))
+    || households.data.find((h) => phonesMatch(h.phone, phone))
+    || null
+  ) : null;
   const selectedPersonId = household ? (personParam && household.persons.some((p) => p.id === personParam) ? personParam : household.persons[0]?.id) : null;
 
   const open = (p: string, personId: string, replace = false) =>
@@ -34,6 +41,24 @@ export default function Customers() {
 
   const showList = wide || !phone;
   const showDetail = wide || !!phone;
+
+  // Phone: going back to the list returns to the row the operator came from.
+  // Desktop: a newly opened customer starts at their name, not halfway down the last profile.
+  const listScroll = useRef(0);
+  const mainEl = () => document.querySelector('main');
+  const wasPhone = useRef<string | null>(null);
+  useEffect(() => {
+    const main = mainEl();
+    if (!main) return;
+    if (!wide) {
+      if (!phone && wasPhone.current) requestAnimationFrame(() => main.scrollTo(0, listScroll.current));
+    } else if (phone && phone !== wasPhone.current) {
+      const header = document.getElementById('cx-customer-title');
+      if (!header || header.getBoundingClientRect().top < 0) main.scrollTo(0, 0);
+    }
+    wasPhone.current = phone;
+  }, [phone, wide]);
+  const rememberListScroll = () => { if (!wide) listScroll.current = mainEl()?.scrollTop || 0; };
 
   let detail = null;
   if (showDetail) {
@@ -94,7 +119,7 @@ export default function Customers() {
               error={households.error}
               onRetry={() => void households.reload()}
               selected={household && selectedPersonId ? { phone: household.phone, personId: selectedPersonId } : null}
-              onOpen={(row) => open(row.household.phone, row.person.id)}
+              onOpen={(row) => { rememberListScroll(); open(row.household.phone, row.person.id); }}
               onNew={() => setCreating(true)}
             />
           </div>

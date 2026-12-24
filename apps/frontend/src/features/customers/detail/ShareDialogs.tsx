@@ -87,7 +87,7 @@ export function ImportDialog({ open, onClose, onImported }: { open: boolean; onC
         <>
           <label htmlFor="cx-import-code" className="block text-[12px] font-semibold cx-ink mb-1">Share code</label>
           <input id="cx-import-code" className="cx-input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off"
-            onKeyDown={(e) => { if (e.key === 'Enter') void run(); }} />
+            onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
           {error && <p role="alert" className="text-[13px] mt-2" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
         </>
       )}

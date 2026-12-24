@@ -12,48 +12,58 @@ export function usePerson(personId: string | null) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const latest = useRef(0);
+  // The person on screen now. A late answer for someone else (a reload after a save on the person
+  // the operator just left) must never replace it.
+  const want = useRef(personId);
+  want.current = personId;
 
   const load = useCallback(async (id: string, keep: boolean) => {
     const req = ++latest.current;
     if (!keep) { setPerson(null); setLoading(true); setError(''); }
     try {
       const p = await customersApi.person(id);
-      if (req !== latest.current) return;
+      if (id !== want.current || (req !== latest.current && !keep)) return;
       setPerson(p);
       setError('');
     } catch (e) {
-      if (req === latest.current) setError(errorText(e, 'Could not load this profile.'));
+      if (id !== want.current) return;
+      const msg = errorText(e, 'Could not load this profile.');
+      setError(msg);
+      // A refresh after a save: the save went through, so say the screen may be out of date.
+      if (keep) throw new Error('Saved, but the profile did not refresh. Reload the page to see it.');
     } finally {
-      if (req === latest.current) setLoading(false);
+      if (id === want.current) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { if (personId) void load(personId, false); }, [personId, load]);
+  useEffect(() => { if (personId) void load(personId, false).catch(() => {}); }, [personId, load]);
 
   const reload = useCallback(() => (personId ? load(personId, true) : Promise.resolve()), [personId, load]);
   return { person, loading, error, reload };
 }
 
-/** Files of one phone (all of its people), newest first. */
+/** Files of one phone (all of its people), newest first. Shows the last list at once, then refreshes. */
 export function usePhoneFiles(phone: string) {
   const [files, setFiles] = useState<DriveFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async (force: boolean) => {
+  const load = useCallback(async () => {
+    const mine = (all: DriveFile[]) => all.filter((f) => phonesMatch(f.customerId, phone));
+    const cached = customersApi.cachedFiles();
+    if (cached) { setFiles(mine(cached)); setLoading(false); }
     try {
-      const all = await customersApi.files(force);
-      setFiles(all.filter((f) => phonesMatch(f.customerId, phone)));
+      setFiles(mine(await customersApi.files()));
       setError('');
     } catch (e) {
-      setError(errorText(e, 'Could not load documents.'));
+      if (!cached) setError(errorText(e, 'Could not load documents.'));
     } finally {
       setLoading(false);
     }
   }, [phone]);
 
-  useEffect(() => { setLoading(true); void load(false); }, [load]);
-  return { files, loading, error, reload: () => load(true), setFiles };
+  useEffect(() => { setLoading(true); void load(); }, [load]);
+  return { files, loading, error, reload: load, setFiles };
 }
 
 /** Which listed forms this phone's profile can already fill. Per phone, as the server keys it. */

@@ -8,8 +8,12 @@ import type { DriveFile, FormReadiness, Household, PersonDetail } from './types'
 
 const quiet = { skipErrorToast: true } as any;
 
-/** The workspace file list is one call for every customer; keep it for the page session. */
-let filesCache: Promise<DriveFile[]> | null = null;
+/**
+ * The workspace file list is one call for every customer. The last answer is shown at once
+ * (stale-while-revalidate) and every open fetches again, so files that arrived on WhatsApp appear.
+ */
+let lastFiles: DriveFile[] | null = null;
+let inflight: Promise<DriveFile[]> | null = null;
 
 export const customersApi = {
   households: async (): Promise<Household[]> => {
@@ -46,12 +50,15 @@ export const customersApi = {
   deletePerson: (id: string) => api.delete(`/customers/persons/${encodeURIComponent(id)}`, quiet),
   deleteHousehold: (phone: string) => api.delete(`/customers/households/${encodeURIComponent(phone)}`, quiet),
 
-  files: (force = false): Promise<DriveFile[]> => {
-    if (force || !filesCache) {
-      filesCache = api.get('/drive/files/ws', quiet).then((r) => (Array.isArray(r.data) ? r.data : []));
-      filesCache.catch(() => { filesCache = null; });
+  cachedFiles: (): DriveFile[] | null => lastFiles,
+  files: (): Promise<DriveFile[]> => {
+    // One request at a time; callers that arrive while it runs share it.
+    if (!inflight) {
+      inflight = api.get('/drive/files/ws', quiet)
+        .then((r) => { lastFiles = Array.isArray(r.data) ? r.data : []; return lastFiles; })
+        .finally(() => { inflight = null; });
     }
-    return filesCache;
+    return inflight;
   },
   deleteFile: (id: string) => api.delete(`/drive/files/${encodeURIComponent(id)}`, quiet),
   upload: (fd: FormData) => api.post('/customers/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' }, ...quiet }),

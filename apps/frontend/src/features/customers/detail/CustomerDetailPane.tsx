@@ -37,7 +37,9 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
   const meta = people.find((p) => p.id === selectedId) || people[0];
   const name = personLabel(meta);
 
-  const { person, loading, error, reload } = usePerson(selectedId);
+  const { person: loaded, error, reload } = usePerson(selectedId);
+  // Never show (or save through) one person's profile under another person's tab.
+  const person = loaded && loaded.id === selectedId ? loaded : null;
   const files = usePhoneFiles(household.phone);
   const readiness = useReadiness(household.phone);
   const [editing, setEditing] = useState<string | null>(null);
@@ -48,14 +50,18 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
 
   useEffect(() => { setEditing(null); setOpenSections({}); }, [selectedId]);
   // On a phone the profile replaces the list: start screen readers and keyboards at its name.
-  useEffect(() => { if (showBack) document.getElementById('cx-customer-title')?.focus(); }, [showBack, selectedId]);
+  // Only when the screen opens; switching people with the tab arrows keeps focus on the tabs.
+  useEffect(() => { if (showBack) document.getElementById('cx-customer-title')?.focus(); }, [showBack]);
 
   const model = useMemo(() => (person ? buildProfile(person.data) : null), [person]);
   const att = useMemo(() => (model ? attention(model.sections) : null), [model]);
 
   const actions = useProfileActions({
     personId: selectedId, personName: name, phone: household.phone,
-    afterProfileChange: async () => { await reload(); void readiness.reload(); },
+    afterProfileChange: async () => {
+      try { await reload(); } catch (e: any) { toast.error(e?.message || 'Saved, but the profile did not refresh.'); }
+      void readiness.reload();
+    },
     afterFilesChange: () => files.reload(),
     onSavedElsewhere: async (id) => { await reloadHouseholds(); onSelectPerson(id); void readiness.reload(); },
   });
@@ -84,7 +90,7 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
       />
       <PeopleTabs people={people} selectedId={selectedId} onSelect={onSelectPerson} onAdd={() => setModal('add')} />
 
-      {loading && !person ? (
+      {!person && !error ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading profile">
           <div className="cx-skel h-24" /><div className="cx-skel h-64" />
         </div>
@@ -102,7 +108,7 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
           <ProfileSections
             sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
             onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !(o[id] ?? model.sections.find((s) => s.id === id)?.openByDefault) }))}
-            onEdit={setEditing} onDone={() => setEditing(null)} onSave={actions.saveField} onSaveMany={actions.saveFields}
+            onEdit={setEditing} onDone={(key) => setEditing((k) => (k === key ? null : k))} onSave={actions.saveField} onSaveMany={actions.saveFields}
           />
           <DocumentsSection
             files={files.files} loading={files.loading} error={files.error} personId={person.id} personName={name}
@@ -139,7 +145,8 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
         body={`${people.map((p) => personLabel(p)).join(', ')}: profile details are removed. Files received on this phone are not deleted.`}
         onConfirm={async () => {
           await customersApi.deleteHousehold(household.phone).catch((e) => fail(e, 'Not deleted. Try again.'));
-          await reloadHouseholds(); onGone(); toast.success('Deleted');
+          // Leave first: reloading while this customer is still open would flash "Customer not found".
+          onGone(); toast.success('Deleted'); void reloadHouseholds();
         }} />
       <ConfirmDialog open={!!fileToDelete} onClose={() => setFileToDelete(null)} danger confirmLabel="Delete file"
         title="Delete this file?" body="The file is deleted from this customer's documents and the File Manager."
