@@ -1,0 +1,154 @@
+/** The open customer: header, people, what needs attention, profile, documents, form readiness. */
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toast } from '../../../shared/toast';
+import { customersApi } from '../model/customersApi';
+import { errorText, personLabel, type DriveFile, type Household } from '../model/types';
+import { usePerson, usePhoneFiles, useReadiness } from '../model/usePerson';
+import { DocumentConflicts } from '../DocumentConflicts';
+import { ConfirmDialog } from '../ui/Dialog';
+import { AttentionCard } from './AttentionCard';
+import { CustomerHeader } from './CustomerHeader';
+import { DocumentsSection } from './DocumentsSection';
+import { ExtractReviewDialog } from './ExtractReviewDialog';
+import { FormReadiness } from './FormReadiness';
+import { PeopleTabs } from './PeopleTabs';
+import { AddPersonDialog, RenameDialog } from './PersonDialogs';
+import { ProfileSections } from './ProfileSections';
+import { attention, buildProfile } from './profileModel';
+import { ImportDialog, ShareDialog } from './ShareDialogs';
+import { useProfileActions } from './useProfileActions';
+
+type Modal = 'add' | 'rename' | 'share' | 'import' | 'deletePerson' | 'deleteFamily' | null;
+
+export function CustomerDetailPane({ household, personParam, showBack, onBack, onSelectPerson, reloadHouseholds, onGone }: {
+  household: Household;
+  personParam: string | null;
+  showBack: boolean;
+  onBack: () => void;
+  onSelectPerson: (id: string) => void;
+  reloadHouseholds: () => Promise<void>;
+  /** The whole phone was deleted. */
+  onGone: () => void;
+}) {
+  const navigate = useNavigate();
+  const people = household.persons;
+  const selectedId = (personParam && people.some((p) => p.id === personParam) ? personParam : people[0]?.id) || '';
+  const meta = people.find((p) => p.id === selectedId) || people[0];
+  const name = personLabel(meta);
+
+  const { person, loading, error, reload } = usePerson(selectedId);
+  const files = usePhoneFiles(household.phone);
+  const readiness = useReadiness(household.phone);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
+  const [modal, setModal] = useState<Modal>(null);
+  const [fileToDelete, setFileToDelete] = useState<DriveFile | null>(null);
+
+  useEffect(() => { setEditing(null); setOpenSections({}); }, [selectedId]);
+  // On a phone the profile replaces the list: start screen readers and keyboards at its name.
+  useEffect(() => { if (showBack) document.getElementById('cx-customer-title')?.focus(); }, [showBack, selectedId]);
+
+  const model = useMemo(() => (person ? buildProfile(person.data) : null), [person]);
+  const att = useMemo(() => (model ? attention(model.sections) : null), [model]);
+
+  const actions = useProfileActions({
+    personId: selectedId, personName: name, phone: household.phone,
+    afterProfileChange: async () => { await reload(); void readiness.reload(); },
+    afterFilesChange: () => files.reload(),
+    onSavedElsewhere: async (id) => { await reloadHouseholds(); onSelectPerson(id); void readiness.reload(); },
+  });
+
+  const jump = (key: string) => {
+    const section = model?.sections.find((s) => s.fields.some((f) => f.key === key));
+    if (section) setOpenSections((o) => ({ ...o, [section.id]: true }));
+    setEditing(key);
+    setFlash(key);
+    window.setTimeout(() => setFlash((k) => (k === key ? null : k)), 1500);
+    requestAnimationFrame(() => document.getElementById(`field-${key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  };
+
+  const fail = (e: unknown, msg: string): never => { throw new Error(errorText(e, msg)); };
+
+  return (
+    <div className="space-y-4 min-w-0">
+      <CustomerHeader
+        name={name} phone={household.phone} relationship={meta?.relationship} people={people.length}
+        progress={att ? { filled: att.requiredFilled, total: att.requiredTotal } : null}
+        showBack={showBack} onBack={onBack}
+        onWhatsApp={() => navigate(`/app/whatsapp?phone=${encodeURIComponent(household.phone)}`)}
+        onFiles={() => navigate(`/app/files?phone=${encodeURIComponent(household.phone)}`)}
+        onShare={() => setModal('share')} onImport={() => setModal('import')} onRename={() => setModal('rename')}
+        onDeletePerson={() => setModal('deletePerson')} onDeleteFamily={() => setModal('deleteFamily')}
+      />
+      <PeopleTabs people={people} selectedId={selectedId} onSelect={onSelectPerson} onAdd={() => setModal('add')} />
+
+      {loading && !person ? (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading profile">
+          <div className="cx-skel h-24" /><div className="cx-skel h-64" />
+        </div>
+      ) : error && !person ? (
+        <div role="alert" className="cx-card p-5 text-center">
+          <p className="text-[14px] font-semibold cx-ink">Could not load {name}'s profile</p>
+          <p className="text-[13px] cx-muted mt-1">{error}</p>
+          <button type="button" className="cx-btn mt-3" onClick={() => void reload()}>Try again</button>
+        </div>
+      ) : person && model && att ? (
+        <>
+          <DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} />
+          <AttentionCard missing={att.missing} review={att.review} onJump={jump} />
+          <FormReadiness items={readiness.items} failed={readiness.failed} />
+          <ProfileSections
+            sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
+            onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !(o[id] ?? model.sections.find((s) => s.id === id)?.openByDefault) }))}
+            onEdit={setEditing} onDone={() => setEditing(null)} onSave={actions.saveField} onSaveMany={actions.saveFields}
+          />
+          <DocumentsSection
+            files={files.files} loading={files.loading} error={files.error} personId={person.id} personName={name}
+            uploading={actions.uploading} extractingId={actions.extractingId}
+            onUpload={(f) => void actions.upload(f)} onExtract={(f) => void actions.extract(f)} onDelete={setFileToDelete}
+          />
+        </>
+      ) : null}
+
+      <ExtractReviewDialog suggestions={actions.suggestions} phone={household.phone} saving={actions.savingExtract} error={actions.extractError}
+        onClose={actions.closeExtract} onConfirm={(f, t) => void actions.confirmExtract(f, t)} />
+      <AddPersonDialog open={modal === 'add'} onClose={() => setModal(null)} onAdd={async (n, rel) => {
+        const r = await customersApi.createPerson({ phone: household.phone, name: n, relationship: rel }).catch((e) => fail(e, 'Not added. Try again.'));
+        await reloadHouseholds(); setModal(null); onSelectPerson(r.id); toast.success(`${n} added`);
+      }} />
+      <RenameDialog open={modal === 'rename'} current={name} onClose={() => setModal(null)} onRename={async (n) => {
+        await customersApi.rename(selectedId, n).catch((e) => fail(e, 'Not renamed. Try again.'));
+        await reloadHouseholds(); await reload(); setModal(null); toast.success('Renamed');
+      }} />
+      <ShareDialog open={modal === 'share'} onClose={() => setModal(null)} personId={selectedId} personName={name} />
+      <ImportDialog open={modal === 'import'} onClose={() => setModal(null)} onImported={() => void reloadHouseholds()} />
+      <ConfirmDialog open={modal === 'deletePerson'} onClose={() => setModal(null)} danger confirmLabel={`Remove ${name}`}
+        title={`Remove ${name}?`} body="Their profile details are removed. Files on this phone are not deleted."
+        onConfirm={async () => {
+          await customersApi.deletePerson(selectedId).catch((e) => fail(e, 'Not removed. Try again.'));
+          const next = people.find((p) => p.id !== selectedId);
+          await reloadHouseholds();
+          if (next) onSelectPerson(next.id);
+          toast.success(`${name} removed`);
+        }} />
+      <ConfirmDialog open={modal === 'deleteFamily'} onClose={() => setModal(null)} danger
+        confirmLabel={people.length > 1 ? `Delete ${people.length} people` : 'Delete customer'}
+        title={people.length > 1 ? `Delete everyone on ${household.phone}?` : `Delete ${name}?`}
+        body={`${people.map((p) => personLabel(p)).join(', ')}: profile details are removed. Files received on this phone are not deleted.`}
+        onConfirm={async () => {
+          await customersApi.deleteHousehold(household.phone).catch((e) => fail(e, 'Not deleted. Try again.'));
+          await reloadHouseholds(); onGone(); toast.success('Deleted');
+        }} />
+      <ConfirmDialog open={!!fileToDelete} onClose={() => setFileToDelete(null)} danger confirmLabel="Delete file"
+        title="Delete this file?" body="The file is deleted from this customer's documents and the File Manager."
+        onConfirm={async () => {
+          const f = fileToDelete!;
+          await customersApi.deleteFile(f.id).catch((e) => fail(e, 'Not deleted. Try again.'));
+          files.setFiles((prev) => prev.filter((x) => x.id !== f.id));
+          void files.reload();
+        }} />
+    </div>
+  );
+}

@@ -15,6 +15,32 @@
 
 Only parts documented so far:
 
+- **Customers page** (`src/features/customers/`, route `/app/customers/:phone?`, `?person=<id>` picks
+  the person): one route for the list and the open customer, so the list keeps its search while
+  switching. From 1024 px the list (sticky, its own scroll) and the profile sit side by side; below
+  that they are separate screens with a Back button. Files:
+  - `Customers.tsx` page and layout; `list/` (one row per person, search by name or phone digits,
+    sort Recent/A–Z, arrow keys; `NewCustomerDialog` checks a 10-digit mobile and, when the phone is
+    already on file, adds the person to that family with its stored phone format).
+  - `detail/`: header (phone with copy, core details "7 of 12", WhatsApp documents, Files, and a More
+    menu with share, import, rename, remove person, delete phone), people tabs (WAI-ARIA tabs),
+    "Needs attention" (empty required fields and values flagged for review; a chip opens that field),
+    document conflicts, form readiness, profile sections, documents.
+  - Profile sections list every schema field, empty ones too ("Add"), plus keys documents added
+    (`detail/profileModel.ts` on `shared/profileSchema.ts`). Sections with no value other than Personal,
+    Identity and Contact start folded. A value is a button: edit in place, Enter or leaving the box
+    saves, Esc cancels, each value has a copy icon (the toast names the field, never the value).
+    Manual edits send `createIfMissing: false`, so editing the name never moves the save to another
+    family member; values read from a document keep the server's name matching.
+  - Documents show the open person's files, files on the phone not filed to anyone, or the whole
+    phone (`personId` from `/drive/files/ws`, loaded once per page session). A tile opens
+    `@cybercontrol/media-viewer`; "Read details" runs `/process/extract` and opens the review dialog.
+  - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps
+    the dialog open with the error when a delete fails. Styles: `customers.css` on the `--pt-*`
+    tokens; `--cx-accent-ink` is the marigold text colour with 4.5:1 on white cards.
+  - Data: `model/customersApi.ts` holds every call (all existing routes; no new server contract).
+  Tests: `e2e/customer-document-conflicts.spec.ts`, `e2e/village-field.spec.ts`,
+  `e2e/mobile-overflow.spec.ts`.
 - **Profile village field** (`src/features/customers/village-field/`): while the operator types a
   village, LGD villages, hamlets and towns (with PIN) are suggested (`GET /api/address/villages`),
   nearest to the cafe first, with an approximate distance ("~40 km") when the server sends one. Picking one offers
