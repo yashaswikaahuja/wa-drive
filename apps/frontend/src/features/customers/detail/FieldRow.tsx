@@ -81,11 +81,11 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
       <>
         <button ref={valueBtn} type="button" className={`cx-value ${field.value ? '' : 'empty'} ${field.required ? 'req' : ''}`} onClick={onEdit}
           aria-label={field.value ? `${field.label}: ${field.value}. Edit` : `Add ${field.label}${field.required ? ' (required)' : ''}`}>
-          {field.value || 'Add'}
+          {field.value || '+ Add'}
           {field.needsReview && <span className="cx-chip warn ml-2 align-middle">Check this</span>}
         </button>
         {field.fromDocument && !field.needsReview && (
-          <span className="mt-2 cx-accent" title="Read from a document"><Sparkle size={12} weight="fill" aria-label="Read from a document" /></span>
+          <span className="mt-1.5 cx-accent" title="Read from a document"><Sparkle size={12} weight="fill" aria-label="Read from a document" /></span>
         )}
         {field.value && <CopyButton value={field.value} label={field.label} />}
       </>
@@ -93,12 +93,12 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
   }
 
   return (
-    <div className="cx-field" data-field={field.key} data-flash={flash ? 'true' : undefined} id={`field-${field.key}`}>
-      <span className="cx-field-label">{field.label}</span>
-      <div className="cx-field-value">
-        {control}
-        {field.required && !field.value && !editing && <span className="cx-req mt-2" aria-hidden>Required</span>}
-      </div>
+    <div className="cx-field" data-field={field.key} data-flash={flash ? 'true' : undefined} data-editing={editing ? 'true' : undefined} id={`field-${field.key}`}>
+      <span className="cx-field-label">
+        {field.label}
+        {field.required && !field.value && !editing && <span className="cx-req" aria-hidden>Required</span>}
+      </span>
+      <div className="cx-field-value">{control}</div>
     </div>
   );
 }

@@ -67,7 +67,7 @@ export default function Customers() {
         <div className="cx-card p-10 text-center">
           <Users size={36} className="mx-auto cx-muted" aria-hidden />
           <p className="text-[15px] font-semibold cx-ink mt-3">Pick a customer</p>
-          <p className="text-[13px] cx-muted mt-1">Their details, documents and form readiness open here.</p>
+          <p className="text-[13px] cx-muted mt-1">Their details and documents open here.</p>
         </div>
       );
     } else if (households.loading) {
@@ -106,7 +106,7 @@ export default function Customers() {
       {showList && (
         <PageHeader
           title="Customers"
-          subtitle="Everyone the cafe fills forms for, with their family on the same phone."
+          subtitle="Find a customer by name or phone."
           actions={<button type="button" className="btn-primary flex items-center gap-2" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> New customer</button>}
         />
       )}

@@ -92,31 +92,32 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
   const step = (d: number) => { if (index >= 0 && shown.length) void open(shown[(index + d + shown.length) % shown.length]); };
 
   return (
-    <section aria-labelledby="cx-docs-h" className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 px-1">
-        <h2 id="cx-docs-h" className="cx-eyebrow flex-1">Documents</h2>
+    <section aria-labelledby="cx-docs-h" className="cx-card p-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="cx-docs-h" className="text-[14px] font-semibold cx-ink flex-1">Documents</h2>
         <label className={`cx-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
           <UploadSimple size={15} aria-hidden className="shrink-0" />
-          <span className="truncate">{uploading ? 'Uploading…' : `Upload for ${personName}`}</span>
+          <span className="truncate">{uploading ? 'Uploading…' : <>Upload<span className="sr-only"> for {personName}</span></>}</span>
           <input type="file" accept="image/*,.pdf" className="sr-only" disabled={uploading}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onUpload(f); }} />
         </label>
       </div>
-      {files.length > 0 && (
+      {/* The groups only matter when the phone has files that are not this person's. */}
+      {counts.all > counts.person && (
         <div className="cx-seg" role="group" aria-label="Which documents">
           <button type="button" aria-pressed={scope === 'person'} onClick={() => setScope('person')}>
-            <span className="inline-block max-w-[9rem] truncate align-bottom">{personName}</span> ({counts.person})
+            <span className="inline-block max-w-[7rem] truncate align-bottom">{personName.split(/\s+/)[0]}</span> ({counts.person})
           </button>
           <button type="button" aria-pressed={scope === 'unfiled'} onClick={() => setScope('unfiled')}>Not filed ({counts.unfiled})</button>
-          <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>Whole phone ({counts.all})</button>
+          <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')} title="Everyone on this phone">All ({counts.all})</button>
         </div>
       )}
       {loading ? (
         <div className="cx-docs" aria-busy="true" aria-label="Loading documents">{[0, 1, 2].map((i) => <div key={i} className="cx-skel aspect-[4/3]" />)}</div>
       ) : error ? (
-        <p role="alert" className="cx-card p-4 text-[13px] cx-muted">{error}</p>
+        <p role="alert" className="text-[13px] cx-muted">{error}</p>
       ) : !shown.length ? (
-        <div className="cx-card p-6 text-center text-[13px] cx-muted">
+        <div className="py-3 text-center text-[13px] cx-muted">
           {files.length ? 'Nothing here. Pick another group above.' : 'No documents yet. Upload a scan, or the customer can send them on WhatsApp.'}
         </div>
       ) : (

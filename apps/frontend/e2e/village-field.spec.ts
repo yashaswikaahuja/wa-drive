@@ -48,8 +48,9 @@ test('picking a village saves the village and the ticked address fields', async 
   });
 
   await page.goto(`/app/customers/${PHONE}?person=p1`, { waitUntil: 'domcontentloaded' });
-  const villageRow = page.locator('div', { has: page.locator('span', { hasText: /^Village$/ }) }).filter({ has: page.locator('button') }).last();
-  await villageRow.getByRole('button').first().click();
+  // Empty fields are hidden until the section shows them.
+  await page.locator('[data-section="contact"]').getByRole('button', { name: /Show \d+ empty/ }).click();
+  await page.locator('[data-field="village"] .cx-value').click();
   await page.getByRole('combobox', { name: 'Village' }).fill('bika');
   await page.getByRole('option', { name: /Bikaipur/ }).click();
   await expect(page.getByText('Muhra', { exact: true })).toBeVisible();
@@ -85,8 +86,9 @@ test('a differing value is ticked and replaces the old one; a doubtful learned v
     return json([]);
   });
   await page.goto(`/app/customers/${PHONE}?person=p1`, { waitUntil: 'domcontentloaded' });
-  const villageRow = page.locator('div', { has: page.locator('span', { hasText: /^Village$/ }) }).filter({ has: page.locator('button') }).last();
-  await villageRow.getByRole('button').first().click();
+  // Empty fields are hidden until the section shows them.
+  await page.locator('[data-section="contact"]').getByRole('button', { name: /Show \d+ empty/ }).click();
+  await page.locator('[data-field="village"] .cx-value').click();
   await page.getByRole('combobox', { name: 'Village' }).fill('charw');
   await page.getByRole('option', { name: /Charwara/ }).click();
   await expect(page.getByRole('checkbox', { name: /Circle \(Anchal\) \/ Tehsil/ })).toBeChecked();
@@ -117,8 +119,9 @@ test('picking a town fills city, post office and PIN from India Post', async ({ 
     return json([]);
   });
   await page.goto(`/app/customers/${PHONE}?person=p1`, { waitUntil: 'domcontentloaded' });
-  const villageRow = page.locator('div', { has: page.locator('span', { hasText: /^Village$/ }) }).filter({ has: page.locator('button') }).last();
-  await villageRow.getByRole('button').first().click();
+  // Empty fields are hidden until the section shows them.
+  await page.locator('[data-section="contact"]').getByRole('button', { name: /Show \d+ empty/ }).click();
+  await page.locator('[data-field="village"] .cx-value').click();
   await page.getByRole('combobox', { name: 'Village' }).fill('Rajgir');
   await expect(page.getByRole('option', { name: /town .* PIN 803116/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /~40 km/ }), 'distance from the cafe').toBeVisible();

@@ -18,11 +18,7 @@ export interface SectionView {
   title: string;
   fields: FieldView[];
   filled: number;
-  /** Open on first view: it has a value, or it is one most forms need. */
-  openByDefault: boolean;
 }
-
-const ALWAYS_OPEN = new Set(['personal', 'identity', 'contact']);
 
 function meta(raw: any) {
   const o = raw && typeof raw === 'object' ? raw : null;
@@ -45,12 +41,12 @@ export function buildProfile(data: Record<string, any>): { sections: SectionView
         .map((k) => view(k, k.replace(/_(10th|12th|grad)$/, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()))),
     ];
     const filled = fields.filter((f) => f.value).length;
-    return { id: s.id, title: s.title, fields, filled, openByDefault: ALWAYS_OPEN.has(s.id) || filled > 0 };
+    return { id: s.id, title: s.title, fields, filled };
   });
 
   for (const v of visible.filter((x) => x.dynamic)) {
     const fields = v.fields.filter((f) => flat[f.key]).map((f) => view(f.key, f.label || labelForProfileKey(f.key)));
-    if (fields.length) sections.push({ id: v.id, title: v.title, fields, filled: fields.length, openByDefault: true });
+    if (fields.length) sections.push({ id: v.id, title: v.title, fields, filled: fields.length });
   }
   return { sections, flat };
 }

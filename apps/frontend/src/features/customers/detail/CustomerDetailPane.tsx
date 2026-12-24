@@ -1,4 +1,4 @@
-/** The open customer: header, people, what needs attention, profile, documents, form readiness. */
+/** The open customer: header and people, what to do before a form, documents, then the details. */
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from '../../../shared/toast';
@@ -7,11 +7,10 @@ import { errorText, personLabel, type DriveFile, type Household } from '../model
 import { usePerson, usePhoneFiles, useReadiness } from '../model/usePerson';
 import { DocumentConflicts } from '../DocumentConflicts';
 import { ConfirmDialog } from '../ui/Dialog';
-import { AttentionCard } from './AttentionCard';
+import { BeforeForms } from './BeforeForms';
 import { CustomerHeader } from './CustomerHeader';
 import { DocumentsSection } from './DocumentsSection';
 import { ExtractReviewDialog } from './ExtractReviewDialog';
-import { FormReadiness } from './FormReadiness';
 import { PeopleTabs } from './PeopleTabs';
 import { AddPersonDialog, RenameDialog } from './PersonDialogs';
 import { ProfileSections } from './ProfileSections';
@@ -67,8 +66,9 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
   });
 
   const jump = (key: string) => {
+    // The section shows the field being edited even while its other empty fields stay hidden.
     const section = model?.sections.find((s) => s.fields.some((f) => f.key === key));
-    if (section) setOpenSections((o) => ({ ...o, [section.id]: true }));
+    if (!section) return;
     setEditing(key);
     setFlash(key);
     window.setTimeout(() => setFlash((k) => (k === key ? null : k)), 1500);
@@ -81,7 +81,6 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
     <div className="space-y-4 min-w-0">
       <CustomerHeader
         name={name} phone={household.phone} relationship={meta?.relationship} people={people.length}
-        progress={att ? { filled: att.requiredFilled, total: att.requiredTotal } : null}
         showBack={showBack} onBack={onBack}
         onWhatsApp={() => navigate(`/app/whatsapp?phone=${encodeURIComponent(household.phone)}`)}
         onFiles={() => navigate(`/app/files?phone=${encodeURIComponent(household.phone)}`)}
@@ -103,17 +102,16 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
       ) : person && model && att ? (
         <>
           <DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} />
-          <AttentionCard missing={att.missing} review={att.review} onJump={jump} />
-          <FormReadiness items={readiness.items} failed={readiness.failed} />
-          <ProfileSections
-            sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
-            onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !(o[id] ?? model.sections.find((s) => s.id === id)?.openByDefault) }))}
-            onEdit={setEditing} onDone={(key) => setEditing((k) => (k === key ? null : k))} onSave={actions.saveField} onSaveMany={actions.saveFields}
-          />
+          <BeforeForms missing={att.missing} review={att.review} forms={readiness.items} formsFailed={readiness.failed} onJump={jump} />
           <DocumentsSection
             files={files.files} loading={files.loading} error={files.error} personId={person.id} personName={name}
             uploading={actions.uploading} extractingId={actions.extractingId}
             onUpload={(f) => void actions.upload(f)} onExtract={(f) => void actions.extract(f)} onDelete={setFileToDelete}
+          />
+          <ProfileSections
+            sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
+            onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !o[id] }))}
+            onEdit={setEditing} onDone={(key) => setEditing((k) => (k === key ? null : k))} onSave={actions.saveField} onSaveMany={actions.saveFields}
           />
         </>
       ) : null}

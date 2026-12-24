@@ -1,7 +1,7 @@
 /**
- * Profile data, grouped as on government forms. Every field of a section is listed, empty ones
- * included, so the operator can see and fill what a form will ask. Sections with nothing in them
- * (beyond Personal, Identity and Contact) start folded.
+ * Profile data, grouped as on government forms. A section shows only what is filled; "Show N empty"
+ * opens the rest for filling. Sections with nothing in them are listed as buttons under "Add more
+ * details", so a new customer is a short page instead of a wall of empty rows.
  */
 import { useState } from 'react';
 import { Plus } from '@phosphor-icons/react';
@@ -13,6 +13,7 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
   flat: Record<string, string>;
   editing: string | null;
   flash: string | null;
+  /** Section id -> its empty fields are shown. */
   open: Record<string, boolean>;
   onToggle: (id: string) => void;
   onEdit: (key: string) => void;
@@ -20,34 +21,60 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
   onSave: (key: string, value: string) => Promise<void>;
   onSaveMany: (fields: Record<string, any>) => Promise<void>;
 }) {
+  const visible = (s: SectionView) => s.filled > 0 || !!open[s.id] || s.fields.some((f) => f.key === editing);
+  const shown = sections.filter(visible);
+  const unused = sections.filter((s) => !visible(s));
+
   return (
     <section aria-labelledby="cx-profile-h" className="space-y-3">
-      <h2 id="cx-profile-h" className="cx-eyebrow px-1">Profile details</h2>
-      {sections.map((s) => {
-        const isOpen = open[s.id] ?? s.openByDefault;
+      <h2 id="cx-profile-h" className="cx-eyebrow px-1">Details</h2>
+      {shown.map((s) => {
+        const showEmpty = !!open[s.id];
+        const empty = s.fields.length - s.filled;
+        // A field being edited stays on screen even if it is still empty.
+        const fields = showEmpty ? s.fields : s.fields.filter((f) => f.value || f.key === editing);
         const bodyId = `cx-sec-${s.id}`;
         return (
-          <div key={s.id} className="cx-card overflow-hidden">
-            <button type="button" className="cx-section-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={() => onToggle(s.id)}>
-              <span className="flex-1 min-w-0 text-[14px] font-semibold cx-ink">{s.title}</span>
-              <span className={`cx-chip ${s.filled === s.fields.length ? 'ok' : ''}`}>{s.filled} of {s.fields.length}</span>
-              <span className="cx-chevron" aria-hidden />
-            </button>
-            {isOpen && (
-              <div id={bodyId}>
-                {s.fields.map((f) => (
-                  <FieldRow
-                    key={f.key} field={f} flat={flat} editing={editing === f.key} flash={flash === f.key}
-                    onEdit={() => onEdit(f.key)} onDone={() => onDone(f.key)}
-                    onSave={(v) => onSave(f.key, v)} onSaveMany={onSaveMany}
-                  />
-                ))}
-                <AddField onAdd={onSave} />
-              </div>
-            )}
+          <div key={s.id} className="cx-card overflow-hidden" data-section={s.id}>
+            <div className="flex items-center gap-3 px-4 pt-3.5 pb-1">
+              <h3 className="flex-1 min-w-0 text-[14px] font-semibold cx-ink truncate">{s.title}</h3>
+              {empty > 0 && (
+                <button type="button" className="cx-link shrink-0" aria-expanded={showEmpty} aria-controls={bodyId} onClick={() => onToggle(s.id)}>
+                  {showEmpty ? 'Hide empty' : `Show ${empty} empty`}
+                </button>
+              )}
+            </div>
+            <div id={bodyId} className="cx-fields">
+              {fields.map((f) => (
+                <FieldRow
+                  key={f.key} field={f} flat={flat} editing={editing === f.key} flash={flash === f.key}
+                  onEdit={() => onEdit(f.key)} onDone={() => onDone(f.key)}
+                  onSave={(v) => onSave(f.key, v)} onSaveMany={onSaveMany}
+                />
+              ))}
+            </div>
           </div>
         );
       })}
+      <div className="cx-card p-4">
+        <h3 className="text-[14px] font-semibold cx-ink">Add more details</h3>
+        <div className="flex flex-wrap gap-2 mt-2.5">
+          {unused.map((s) => (
+            <button key={s.id} type="button" className="cx-btn" onClick={() => {
+              onToggle(s.id);
+              // The button leaves with the click; continue at the first field of the new section.
+              requestAnimationFrame(() => {
+                const sec = document.getElementById(`cx-sec-${s.id}`);
+                sec?.querySelector<HTMLElement>('.cx-value')?.focus({ preventScroll: true });
+                sec?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+              });
+            }}>
+              <Plus size={14} aria-hidden /> {s.title}
+            </button>
+          ))}
+          <AddField onAdd={onSave} />
+        </div>
+      </div>
     </section>
   );
 }
@@ -61,11 +88,7 @@ function AddField({ onAdd }: { onAdd: (key: string, value: string) => Promise<vo
   const [error, setError] = useState('');
   const key = fieldKeyFrom(name);
   if (!adding) {
-    return (
-      <div className="px-4 py-2.5 border-t" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
-        <button type="button" className="cx-link inline-flex items-center gap-1" onClick={() => setAdding(true)}><Plus size={13} aria-hidden /> Add another field</button>
-      </div>
-    );
+    return <button type="button" className="cx-btn ghost" onClick={() => setAdding(true)}><Plus size={14} aria-hidden /> Other field</button>;
   }
   const save = async () => {
     if (!key || !value.trim()) { setError('Enter a field name and a value.'); return; }
@@ -73,7 +96,7 @@ function AddField({ onAdd }: { onAdd: (key: string, value: string) => Promise<vo
     try { await onAdd(key, value.trim()); setAdding(false); setName(''); setValue(''); } catch (e: any) { setError(e?.message || 'Not saved.'); } finally { setBusy(false); }
   };
   return (
-    <div className="px-4 py-3 border-t space-y-2" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
+    <div className="w-full space-y-2 pt-1">
       <div className="grid gap-2 sm:grid-cols-2">
         <input className="cx-input" placeholder="Field name, e.g. Caste certificate no." aria-label="New field name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
         <input className="cx-input" placeholder="Value" aria-label="New field value" value={value} onChange={(e) => setValue(e.target.value)}
