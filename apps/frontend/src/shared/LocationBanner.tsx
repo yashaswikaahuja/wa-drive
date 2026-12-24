@@ -10,6 +10,7 @@ import { MapPin, Crosshair } from '@phosphor-icons/react';
 import api from './api';
 import { toast } from './toast';
 import { hasMapsKey, loadGoogleMaps } from './googleMaps';
+import { useIsNarrow } from './useIsNarrow';
 
 type Payload = { location: string | null; lat?: number | null; lng?: number | null; source: 'gps' | 'manual' };
 
@@ -30,6 +31,10 @@ export default function LocationBanner() {
   const [dismissed, setDismissed] = useState(false);
   const hostRef = useRef<HTMLDivElement>(null);
   const maps = hasMapsKey();
+  // Phones: one short line until tapped, so the page itself starts on the first screen.
+  const narrow = useIsNarrow();
+  const [opened, setOpened] = useState(false);
+  const expanded = !narrow || opened;
 
   // Show only when there's no location yet or it's a coarse IP guess (nudge to improve it).
   useEffect(() => {
@@ -40,7 +45,7 @@ export default function LocationBanner() {
 
   // New Places UI: PlaceAutocompleteElement (legacy Autocomplete is deprecated for new customers).
   useEffect(() => {
-    if (!needed || !maps || !hostRef.current) return;
+    if (!needed || !maps || !expanded || !hostRef.current) return;
     let disposed = false;
     let el: HTMLElement | null = null;
 
@@ -81,7 +86,7 @@ export default function LocationBanner() {
       el?.remove();
       if (hostRef.current) hostRef.current.innerHTML = '';
     };
-  }, [needed, maps]);
+  }, [needed, maps, expanded]);
 
   if (!needed || dismissed) return null;
 
@@ -103,6 +108,20 @@ export default function LocationBanner() {
       (pos) => { void save({ location: null, lat: pos.coords.latitude, lng: pos.coords.longitude, source: 'gps' }); },
       (err) => { setBusy(false); toast.error(err.code === 1 ? 'Location permission denied' : 'Could not get your location'); },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
+  }
+
+  if (!expanded) {
+    return (
+      <div className="mb-3 flex items-center gap-2 rounded-xl border pl-3 pr-1 py-1"
+        style={{ background: 'hsl(var(--pt-marigold) / 0.1)', borderColor: 'hsl(var(--pt-marigold) / 0.4)' }}>
+        <MapPin size={16} weight="fill" style={{ color: 'hsl(var(--pt-marigold-deep))' }} className="shrink-0" aria-hidden />
+        <button type="button" onClick={() => setOpened(true)} className="flex-1 min-w-0 text-left text-[13px] font-semibold py-2 truncate"
+          style={{ color: 'hsl(var(--pt-ink))' }} aria-expanded={false}>
+          Add your shop location
+        </button>
+        <button type="button" onClick={() => setDismissed(true)} className="text-xs pt-muted shrink-0 px-3 py-2">Later</button>
+      </div>
     );
   }
 

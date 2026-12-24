@@ -12,6 +12,7 @@ import { CustomerHeader } from './CustomerHeader';
 import { DocumentsSection } from './DocumentsSection';
 import { ExtractReviewDialog } from './ExtractReviewDialog';
 import { PeopleTabs } from './PeopleTabs';
+import { PhoneActionBar, PhoneSectionTabs, type PhoneTab } from './PhoneBars';
 import { AddPersonDialog, RenameDialog } from './PersonDialogs';
 import { ProfileSections } from './ProfileSections';
 import { attention, buildProfile } from './profileModel';
@@ -46,6 +47,10 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const [modal, setModal] = useState<Modal>(null);
   const [fileToDelete, setFileToDelete] = useState<DriveFile | null>(null);
+  // Phone only: one part of the profile at a time. Kept when switching people.
+  const phone = showBack;
+  const [tab, setTab] = useState<PhoneTab>('details');
+  const show = (t: PhoneTab) => !phone || tab === t;
 
   useEffect(() => { setEditing(null); setOpenSections({}); }, [selectedId]);
   // On a phone the profile replaces the list: start screen readers and keyboards at its name.
@@ -65,10 +70,23 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
     onSavedElsewhere: async (id) => { await reloadHouseholds(); onSelectPerson(id); void readiness.reload(); },
   });
 
+  // Switching tabs further down the page starts the new tab at its top, under the stuck tabs.
+  const openTab = (t: PhoneTab) => {
+    setTab(t);
+    const main = document.querySelector('main');
+    const panel = document.getElementById('cx-phone-panel');
+    if (!main || !panel) return;
+    const stuck = (document.querySelector<HTMLElement>('.cx-appbar')?.offsetHeight || 0)
+      + (document.querySelector<HTMLElement>('.cx-phone-tabs')?.offsetHeight || 0);
+    const y = panel.getBoundingClientRect().top - main.getBoundingClientRect().top - stuck - 12;
+    if (y < 0) main.scrollBy(0, y);
+  };
+
   const jump = (key: string) => {
     // The section shows the field being edited even while its other empty fields stay hidden.
     const section = model?.sections.find((s) => s.fields.some((f) => f.key === key));
     if (!section) return;
+    if (phone) setTab('details');
     setEditing(key);
     setFlash(key);
     window.setTimeout(() => setFlash((k) => (k === key ? null : k)), 1500);
@@ -78,10 +96,10 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
   const fail = (e: unknown, msg: string): never => { throw new Error(errorText(e, msg)); };
 
   return (
-    <div className="space-y-4 min-w-0">
+    <div className={`space-y-4 min-w-0 ${phone ? 'cx-phone' : ''}`} data-cx-ready={person ? 'true' : undefined}>
       <CustomerHeader
         name={name} phone={household.phone} relationship={meta?.relationship} people={people.length}
-        showBack={showBack} onBack={onBack}
+        compact={phone} onBack={onBack}
         onWhatsApp={() => navigate(`/app/whatsapp?phone=${encodeURIComponent(household.phone)}`)}
         onFiles={() => navigate(`/app/files?phone=${encodeURIComponent(household.phone)}`)}
         onShare={() => setModal('share')} onImport={() => setModal('import')} onRename={() => setModal('rename')}
@@ -101,20 +119,40 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
         </div>
       ) : person && model && att ? (
         <>
-          <DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} />
-          <BeforeForms missing={att.missing} review={att.review} forms={readiness.items} formsFailed={readiness.failed} onJump={jump} />
-          <DocumentsSection
-            files={files.files} loading={files.loading} error={files.error} personId={person.id} personName={name}
-            uploading={actions.uploading} extractingId={actions.extractingId}
-            onUpload={(f) => void actions.upload(f)} onExtract={(f) => void actions.extract(f)} onDelete={setFileToDelete}
-          />
-          <ProfileSections
-            sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
-            onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !o[id] }))}
-            onEdit={setEditing} onDone={(key) => setEditing((k) => (k === key ? null : k))} onSave={actions.saveField} onSaveMany={actions.saveFields}
-          />
+          {phone && (
+            <PhoneSectionTabs tab={tab} onTab={openTab}
+              documents={files.files.filter((f) => f.personId === person.id).length}
+              todo={att.missing.length + att.review.length} />
+          )}
+          <div className="cx-stack flex flex-col gap-4" {...(phone ? { id: 'cx-phone-panel', role: 'tabpanel', 'aria-labelledby': `cx-ptab-${tab}` } : {})}>
+            {/* Disagreeing documents are about the details, so on a phone they head the Details tab. */}
+            {/* Kept mounted while hidden, so its re-checks after an upload keep running. */}
+            <div style={{ display: show('details') ? 'contents' : 'none' }}><DocumentConflicts personId={person.id} version={person} uploadCount={actions.uploadCount} /></div>
+            {show('todo') && <BeforeForms missing={att.missing} review={att.review} forms={readiness.items} formsFailed={readiness.failed} onJump={jump} />}
+            {show('documents') && (
+              <DocumentsSection
+                files={files.files} loading={files.loading} error={files.error} personId={person.id} personName={name}
+                uploading={actions.uploading} extractingId={actions.extractingId} hideUpload={phone}
+                onUpload={(f) => void actions.upload(f)} onExtract={(f) => void actions.extract(f)} onDelete={setFileToDelete}
+              />
+            )}
+            {show('details') && (
+              <ProfileSections
+                sections={model.sections} flat={model.flat} editing={editing} flash={flash} open={openSections}
+                onToggle={(id) => setOpenSections((o) => ({ ...o, [id]: !o[id] }))}
+                onEdit={setEditing} onDone={(key) => setEditing((k) => (k === key ? null : k))} onSave={actions.saveField} onSaveMany={actions.saveFields}
+              />
+            )}
+          </div>
         </>
       ) : null}
+
+      {phone && (
+        <PhoneActionBar uploading={actions.uploading}
+          onWhatsApp={() => navigate(`/app/whatsapp?phone=${encodeURIComponent(household.phone)}`)}
+          onFiles={() => navigate(`/app/files?phone=${encodeURIComponent(household.phone)}`)}
+          onUpload={(f) => void actions.upload(f)} />
+      )}
 
       <ExtractReviewDialog suggestions={actions.suggestions} phone={household.phone} saving={actions.savingExtract} error={actions.extractError}
         onClose={actions.closeExtract} onConfirm={(f, t) => void actions.confirmExtract(f, t)} />

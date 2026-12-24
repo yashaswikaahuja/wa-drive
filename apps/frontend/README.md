@@ -44,11 +44,18 @@ Only parts documented so far:
     then the exact phone digits, because `98…` and `9198…` are separate phones on the server.
   - Dialogs return focus to the button that opened them (the More button for menu items) and start
     in their first text box.
-  - Phones and touch screens: a one-row title with "New customer"; text boxes at 16 px (iOS does not
-    zoom); tap targets about 40 px; field edits show Save and Cancel buttons (the Enter/Esc hint only
+  - Phones and touch screens: text boxes at 16 px (iOS does not zoom); tap targets about 40 px; field edits show Save and Cancel buttons (the Enter/Esc hint only
     shows with a mouse); dialogs sit near the top, above the keyboard; documents two per row. The
     people tabs scroll to the open person, and "Self" is not repeated on tabs or list rows: only the
     first person on a phone shows "+N family", the others show a relationship other than self.
+  - Phone layout (below 1024 px, `detail/PhoneBars.tsx`): the list keeps its search pinned at the top
+    and has a round "New" button at the bottom right. An open customer gets a sticky app bar (Back,
+    the name once the name card scrolls away, More), section tabs Details / Documents (count) / To do
+    (missing + to-check count), and a bottom bar with WhatsApp, Files and Upload (camera or gallery).
+    A "To do" chip switches to Details and opens that field. Document conflicts stay mounted on other
+    tabs so their re-checks after an upload keep running. Desktop keeps the one-page layout.
+  - `shared/LocationBanner.tsx` on phones (below 768 px) is one line, "Add your shop location", until
+    tapped.
   - Dialogs (`ui/Dialog.tsx`) are Radix Dialog; `ConfirmDialog` replaces `window.confirm` and keeps
     the dialog open with the error when a delete fails. Styles: `customers.css` on the `--pt-*`
     tokens; `--cx-accent-ink` is the marigold text colour with 4.5:1 on white cards.

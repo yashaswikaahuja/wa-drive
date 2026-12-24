@@ -52,6 +52,8 @@ export default function Customers() {
     if (!main) return;
     if (!wide) {
       if (!phone && wasPhone.current) requestAnimationFrame(() => main.scrollTo(0, listScroll.current));
+      // A customer opened from halfway down the list starts at their name.
+      else if (phone && phone !== wasPhone.current) main.scrollTo(0, 0);
     } else if (phone && phone !== wasPhone.current) {
       const header = document.getElementById('cx-customer-title');
       if (!header || header.getBoundingClientRect().top < 0) main.scrollTo(0, 0);
@@ -110,11 +112,12 @@ export default function Customers() {
           actions={<button type="button" className="btn-primary flex items-center gap-2" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> New customer</button>}
         />
       ) : (
-        // Phone: one short row, so the search and the list start on the first screen.
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h1 className="pt-display text-[1.5rem] font-bold tracking-tight leading-tight cx-ink">Customers</h1>
-          <button type="button" className="cx-btn primary" onClick={() => setCreating(true)}><Plus size={15} aria-hidden /> New customer</button>
-        </div>
+        // Phone: just the title, so the search and the list start on the first screen. New customer
+        // is the round button at the bottom right, where the thumb is.
+        <>
+          <h1 className="pt-display text-[1.5rem] font-bold tracking-tight leading-tight cx-ink mb-3">Customers</h1>
+          <button type="button" className="cx-fab" onClick={() => setCreating(true)} aria-label="New customer"><Plus size={20} weight="bold" aria-hidden /><span>New</span></button>
+        </>
       ))}
       <div className="cx-split">
         {showList && (
