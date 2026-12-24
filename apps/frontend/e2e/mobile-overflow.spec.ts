@@ -144,54 +144,46 @@ test.describe('File Manager phone folders drawer', () => {
   });
 });
 
-/**
- * NPCI-style desktop rail: icon strip by default, expands while the pointer
- * is over it, collapses when the pointer leaves (unless pinned).
- */
-test.describe('Desktop sidebar hover', () => {
-  test.use({
-    viewport: { width: 1280, height: 800 },
-    isMobile: false,
-    hasTouch: false,
+/** Shell menu: words on every width, a bottom menu on phones, a side menu from 768 px. */
+test.describe('Shell menu on a phone', () => {
+  test('bottom menu has the daily screens and More opens the rest', async ({ page }) => {
+    await page.goto('/app', { waitUntil: 'domcontentloaded' });
+    const bar = page.locator('nav.hub-bottomnav');
+    await expect(bar).toBeVisible();
+    for (const label of ['Today', 'WhatsApp', 'Customers', 'Photo & Print']) {
+      await expect(bar.getByRole('link', { name: label })).toBeVisible();
+    }
+    await expect(bar.getByRole('link', { name: 'Today' })).toHaveAttribute('aria-current', 'page');
+
+    await bar.getByRole('button', { name: 'More' }).click();
+    const sheet = page.getByRole('dialog', { name: 'More' });
+    await expect(sheet.getByRole('link', { name: 'Forms' })).toBeVisible();
+    await expect(sheet.getByRole('link', { name: 'Files' })).toBeVisible();
+    await sheet.getByRole('link', { name: 'Settings' }).click();
+    await expect(page).toHaveURL(/\/app\/settings/);
+    await expect(sheet).toHaveCount(0);
+    await expect(bar.getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page');
   });
 
-  test('expands on hover and collapses on leave', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('cc-sidebar-pinned', '0');
-      localStorage.removeItem('cc-sidebar-collapsed');
-    });
-    await page.goto('/app', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(400);
-
-    const aside = page.locator('aside[data-sidebar]');
-    await expect(aside).toBeVisible();
-    await expect(aside).toHaveAttribute('data-sidebar', 'rail');
-    await expect(aside).toHaveAttribute('aria-expanded', 'false');
-
-    await aside.hover();
-    await expect(aside).toHaveAttribute('data-sidebar', 'hover');
-    await expect(aside).toHaveAttribute('aria-expanded', 'true');
-    await expect(aside.getByText('Documents', { exact: true })).toBeVisible();
-
-    await page.locator('main').hover({ position: { x: 200, y: 200 } });
-    await expect(aside).toHaveAttribute('data-sidebar', 'rail');
-    await expect(aside).toHaveAttribute('aria-expanded', 'false');
+  test('photo tools hide the bottom menu', async ({ page }) => {
+    await page.goto('/app/photos/print', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('nav.hub-bottomnav')).toBeHidden();
   });
+});
 
-  test('pin keeps sidebar open after pointer leaves', async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('cc-sidebar-pinned', '0');
-    });
-    await page.goto('/app', { waitUntil: 'domcontentloaded' });
-    await page.waitForTimeout(400);
+test.describe('Shell menu on a desktop', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false });
 
-    const aside = page.locator('aside[data-sidebar]');
-    await aside.hover();
-    await aside.getByRole('button', { name: 'Pin sidebar open' }).click();
-    await expect(aside).toHaveAttribute('data-sidebar', 'pinned');
-
-    await page.locator('main').hover({ position: { x: 200, y: 200 } });
-    await expect(aside).toHaveAttribute('data-sidebar', 'pinned');
-    await expect(aside).toHaveAttribute('aria-expanded', 'true');
+  test('side menu shows every screen with its name', async ({ page }) => {
+    await page.goto('/app/whatsapp', { waitUntil: 'domcontentloaded' });
+    const side = page.getByRole('complementary', { name: 'Main menu' });
+    await expect(side).toBeVisible();
+    for (const label of ['Today', 'WhatsApp', 'Customers', 'Forms', 'Photo & Print', 'Files', 'Settings']) {
+      await expect(side.getByRole('link', { name: label })).toBeVisible();
+    }
+    await expect(side.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('nav.hub-bottomnav')).toBeHidden();
+    await expect(side.getByRole('button', { name: 'Log out' })).toBeVisible();
   });
 });
