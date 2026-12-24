@@ -103,13 +103,19 @@ export default function Customers() {
 
   return (
     <div className="cx-page">
-      {showList && (
+      {showList && (wide ? (
         <PageHeader
           title="Customers"
           subtitle="Find a customer by name or phone."
           actions={<button type="button" className="btn-primary flex items-center gap-2" onClick={() => setCreating(true)}><Plus size={16} aria-hidden /> New customer</button>}
         />
-      )}
+      ) : (
+        // Phone: one short row, so the search and the list start on the first screen.
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h1 className="pt-display text-[1.5rem] font-bold tracking-tight leading-tight cx-ink">Customers</h1>
+          <button type="button" className="cx-btn primary" onClick={() => setCreating(true)}><Plus size={15} aria-hidden /> New customer</button>
+        </div>
+      ))}
       <div className="cx-split">
         {showList && (
           <div className="cx-list-col">

@@ -100,9 +100,11 @@ export function CustomerList({ households, loading, error, onRetry, selected, on
           const name = personLabel(person);
           const family = (household.persons?.length || 1) - 1;
           const current = !!selected && selected.personId === person.id;
-          // The phone owner's row says how many others share the phone; the others say who they are.
-          const isOwner = (person.relationship || 'self') === 'self' || household.persons?.[0]?.id === person.id;
-          const chip = isOwner ? (family > 0 ? `+${family} family` : '') : relationshipLabel(person.relationship);
+          // Only the first person on a phone carries the family count. Imported families often mark
+          // everyone "self", so the others show their relationship only when it says something.
+          const isOwner = household.persons?.[0]?.id === person.id;
+          const rel = person.relationship && person.relationship !== 'self' ? relationshipLabel(person.relationship) : '';
+          const chip = isOwner ? (family > 0 ? `+${family} family` : '') : rel;
           return (
             <li key={person.id}>
               <button type="button" className="cx-row" aria-current={current ? 'true' : undefined} onClick={() => onOpen({ person, household })}>
