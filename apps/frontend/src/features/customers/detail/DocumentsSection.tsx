@@ -36,7 +36,7 @@ function Thumb({ f }: { f: DriveFile }) {
   return <FileIcon size={30} className="cx-muted" aria-hidden />;
 }
 
-export function DocumentsSection({ files, loading, error, personId, personName, uploading, extractingId, onUpload, onExtract, onDelete }: {
+export function DocumentsSection({ files, loading, error, personId, personName, uploading, extractingId, onUpload, onExtract, onDelete, hideUpload = false }: {
   files: DriveFile[];
   loading: boolean;
   error: string;
@@ -47,6 +47,8 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
   onUpload: (file: File) => void;
   onExtract: (f: DriveFile) => void;
   onDelete: (f: DriveFile) => void;
+  /** Phone: the bottom bar has the Upload button. */
+  hideUpload?: boolean;
 }) {
   const counts = useMemo(() => ({
     person: files.filter((f) => f.personId === personId).length,
@@ -95,12 +97,12 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
     <section aria-labelledby="cx-docs-h" className="cx-card p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="cx-docs-h" className="text-[14px] font-semibold cx-ink flex-1">Documents</h2>
-        <label className={`cx-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+        {!hideUpload && <label className={`cx-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
           <UploadSimple size={15} aria-hidden className="shrink-0" />
           <span className="truncate">{uploading ? 'Uploading…' : <>Upload<span className="sr-only"> for {personName}</span></>}</span>
           <input type="file" accept="image/*,.pdf" className="sr-only" disabled={uploading}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onUpload(f); }} />
-        </label>
+        </label>}
       </div>
       {/* The groups only matter when the phone has files that are not this person's. */}
       {counts.all > counts.person && (

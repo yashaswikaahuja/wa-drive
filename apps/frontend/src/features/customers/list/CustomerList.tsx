@@ -126,8 +126,8 @@ export function CustomerList({ households, loading, error, onRetry, selected, on
   }
 
   return (
-    <div className="cx-card flex flex-col min-h-0 overflow-hidden lg:h-full">
-      <div className="p-3 space-y-2.5 border-b" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
+    <div className="cx-card cx-list-card flex flex-col min-h-0 lg:h-full">
+      <div className="cx-list-head p-3 space-y-2.5 border-b" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
         <div className="relative">
           <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 cx-muted" aria-hidden />
           <input

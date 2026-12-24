@@ -187,3 +187,73 @@ html[data-theme="dark"] .cx-page .cx-chip.warn { color: hsl(var(--saffron)); }
   .cx-dialog { top: 0.75rem; transform: translateX(-50%); width: calc(100vw - 1.5rem); max-height: calc(100dvh - 1.5rem); }
   .cx-dialog.lg { width: calc(100vw - 1.5rem); }
 }
+
+.cx-stack > div > [data-doc-conflicts], .cx-stack > div > [data-doc-conflicts-unavailable] { margin-bottom: 0; }
+
+/*
+ * Phone layout (one screen at a time, below 1024 px). `main` (shared/Layout.tsx) is the scroll
+ * container with 1 rem padding. Sticky offsets count from inside that padding, so the bars use
+ * -1rem to reach the real edge, and pull out over the padding with negative margins.
+ */
+@media (max-width: 1023px) {
+  /* List: the search stays at the top while the list scrolls. `clip` keeps the rounded corners
+     without making the card a scroll box, which would stop the sticky search. */
+  .cx-list-card { overflow: clip; }
+  .cx-list-head { position: sticky; top: -1rem; z-index: 5; background: hsl(var(--pt-card)); }
+  .cx-list { padding-bottom: 5rem; }
+  .cx-fab {
+    position: fixed; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 20;
+    display: inline-flex; align-items: center; gap: 0.375rem; height: 3.25rem; padding: 0 1.25rem 0 1rem;
+    border-radius: 999px; font-size: 15px; font-weight: 700;
+    background: hsl(var(--cx-accent-ink)); color: #fff; box-shadow: var(--shadow-lift);
+  }
+  html[data-theme="dark"] .cx-fab { color: hsl(0 0% 6%); }
+  .cx-fab:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: 3px; }
+
+  /* Profile: app bar at the top, section tabs under it, actions at the bottom. */
+  .cx-appbar {
+    position: sticky; top: -1rem; z-index: 15; display: flex; align-items: center; gap: 0.25rem;
+    height: 3rem; margin: -1rem -1rem 0; padding: 0 0.5rem;
+    background: hsl(var(--pt-bg) / 0.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid hsl(var(--pt-border-soft));
+  }
+  .cx-appbar-title {
+    flex: 1; min-width: 0; font-size: 15px; font-weight: 700; color: hsl(var(--pt-ink));
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    opacity: 0; transform: translateY(4px); transition: opacity 0.15s, transform 0.15s;
+  }
+  .cx-appbar-title.on { opacity: 1; transform: none; }
+  .cx-phone-tabs {
+    position: sticky; top: 2rem; z-index: 14; display: flex; margin: 0 -1rem; padding: 0 0.5rem;
+    background: hsl(var(--pt-bg) / 0.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid hsl(var(--pt-border));
+  }
+  .cx-phone-tabs button {
+    flex: 1; height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem;
+    font-size: 14px; font-weight: 600; color: hsl(var(--pt-muted));
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .cx-phone-tabs button[aria-selected="true"] { color: hsl(var(--cx-accent-ink)); border-bottom-color: hsl(var(--marigold)); }
+  .cx-phone-tabs button:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: -2px; border-radius: 0.5rem; }
+  .cx-count {
+    display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.25rem; padding: 0 0.375rem; border-radius: 999px;
+    font-size: 11px; font-weight: 700; background: hsl(var(--pt-secondary)); color: hsl(var(--pt-ink-soft));
+  }
+  .cx-count.alert { background: hsl(var(--chaos) / 0.14); color: hsl(var(--chaos)); }
+  .cx-page .cx-phone > .cx-bottombar {
+    position: sticky; bottom: -1rem; z-index: 15; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem;
+    margin: 1rem -1rem -1rem; padding: 0.25rem 0.5rem calc(0.25rem + env(safe-area-inset-bottom));
+    background: hsl(var(--pt-card)); border-top: 1px solid hsl(var(--pt-border));
+    box-shadow: 0 -6px 18px -14px hsl(220 30% 8% / 0.35);
+  }
+  .cx-bottombar > button, .cx-bottombar > label {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    height: 3.5rem; border-radius: 0.75rem; font-size: 12px; font-weight: 600; color: hsl(var(--pt-ink-soft)); cursor: pointer;
+  }
+  .cx-bottombar > :active { background: hsl(var(--pt-secondary)); }
+  .cx-bottombar > label.busy { opacity: 0.6; pointer-events: none; }
+  .cx-bottombar > :focus-visible, .cx-bottombar > label:has(input:focus-visible) { outline: 2px solid hsl(var(--marigold)); outline-offset: -2px; }
+  /* Fields scrolled to from "To do" land below the two bars. */
+  .cx-phone .cx-field { scroll-margin-top: 7.5rem; scroll-margin-bottom: 5rem; }
+  .cx-phone #cx-profile-h { display: none; }
+}

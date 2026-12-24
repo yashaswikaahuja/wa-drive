@@ -66,7 +66,7 @@ test('documents that disagree are listed with their sources', async ({ page }) =
 test('no warning when the documents agree', async ({ page }) => {
   await setup(page, []);
   await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('[data-cx-ready]')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('[data-doc-conflicts]')).toHaveCount(0);
 });
 
@@ -98,7 +98,7 @@ test('the warning appears after an upload once background extraction has run', a
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, fileId: 'f1', fileName: 'scan.jpg' }) });
   });
   await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('[data-cx-ready]')).toBeVisible({ timeout: 30000 });
   await page.locator('input[type="file"][accept="image/*,.pdf"]').first().setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBe(1);
   expect(uploadBody).toMatch(/name="personId"\r\n\r\np-ravi\r\n/);
@@ -131,7 +131,7 @@ test('an extraction still pending after 15 minutes is shown, not read as agreeme
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, fileId: 'f2', fileName: 'scan.jpg' }) });
   });
   await page.goto(`/app/customers/${PHONE}?person=${PERSON.id}`, { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Form readiness')).toBeVisible({ timeout: 30000 });
+  await expect(page.locator('[data-cx-ready]')).toBeVisible({ timeout: 30000 });
   await page.locator('input[type="file"][accept="image/*,.pdf"]').first().setInputFiles({ name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });
   await expect.poll(() => checksAfterUpload, { timeout: 10000 }).toBe(1);
   await expect(page.locator('[data-doc-conflicts-reading]')).toHaveCount(0);
