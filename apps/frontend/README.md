@@ -65,7 +65,9 @@ Only parts documented so far:
 
 - **Settings** (`src/features/settings/Settings.tsx`, styles `settings.css`): Connections first
   (WhatsApp linked or not, from `/whatsapp/status`; the Chrome extension, from
-  `extensionBridge.onStatus`; Google Drive with Connect for admins), then Account (password create or
+  `extensionBridge.onStatus`; Google Drive with Connect for admins. When `/drive/status` answers
+  `revoked: true` (Google refused the saved sign-in), Drive shows "Not connected" and says new
+  WhatsApp files are waiting until Drive is connected again), then Account (password create or
   change with a one-time code), Contact verification, Appearance (Light / Dark / Same as device),
   About (server and workspace for support), and the AI privacy gate: an on/off switch (admins) for
   letting MCP agents ask for customer profiles, with active grants and Revoke. On phones a row's

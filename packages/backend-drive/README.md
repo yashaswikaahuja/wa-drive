@@ -32,5 +32,13 @@ Download with fit: `GET /api/drive/download/:fileId?fit=1&minKb=&maxKb=&w=&h=&fo
 
 Error pages never echo error text from Google or the request.
 
+Revoked sign-in: when Google answers `invalid_grant` (the cafe revoked access, or the refresh token
+expired, e.g. after 7 days while the OAuth app is in Testing), callers run `isDriveGrantError` and
+`markDriveRevoked(wsId)`. That saves a `drive_revoked_at` row in `workspace_secrets` (no migration;
+the tokens are kept but no longer used). While it exists, `getDriveForWorkspace` returns null and
+`GET /api/drive/status` answers `{ connected: false, revoked: true }`, so Settings shows "Not
+connected" with a hint instead of "Connected" while every upload fails. The OAuth callback clears
+the mark (`clearDriveRevoked`). Tests: `src/revoked.test.ts`.
+
 Every file route checks that the file belongs to the caller's workspace. Deleting a file also
 deletes its extraction cache row for that workspace only, and only when the file was this cafe's.

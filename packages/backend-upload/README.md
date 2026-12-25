@@ -31,3 +31,7 @@ queued, and `new_whatsapp_file` is pushed to the cafe's Socket.IO room.
   a name that is still uploading gets 503, so the worker comes back later. Tested in
   `src/dedup.test.ts`.
 - A cafe without Drive gets 401 `Not connected to Drive`; the worker keeps the file and retries.
+- When Google refuses the cafe's Drive sign-in (`invalid_grant`), the route marks Drive revoked
+  (`markDriveRevoked` from backend-drive) and answers 401 `Not connected to Drive`. The worker's
+  outbox keeps the file and retries with growing waits until the cafe links Drive again; later
+  uploads get the 401 at once without calling Google.

@@ -36,6 +36,8 @@ export default function Settings() {
   const { user, logout, setUser } = useAuthStore();
   const isAdmin = user?.role === 'admin';
   const [driveStatus, setDriveStatus] = useState<'disconnected' | 'connected' | 'loading'>('loading');
+  // Google refused the saved sign-in (invalid_grant); the backend stops using it until Drive is linked again.
+  const [driveRevoked, setDriveRevoked] = useState(false);
   const [waStatus, setWaStatus] = useState<'loading' | 'linked' | 'not-linked'>('loading');
   const [ext, setExt] = useState<{ status: ExtStatus; version: string | null }>({ status: 'unknown', version: null });
   const [vstatus, setVstatus] = useState<VerifyStatus | null>(null);
@@ -128,7 +130,7 @@ export default function Settings() {
 
   useEffect(() => {
     api.get('/drive/status')
-      .then(r => setDriveStatus(r.data.connected ? 'connected' : 'disconnected'))
+      .then(r => { setDriveStatus(r.data.connected ? 'connected' : 'disconnected'); setDriveRevoked(!r.data.connected && r.data.revoked === true); })
       .catch(() => setDriveStatus('disconnected'));
   }, []);
 
@@ -136,7 +138,7 @@ export default function Settings() {
     const apiOrigin = (() => { try { return new URL(SOCKET_URL).origin; } catch { return ''; } })();
     function onMessage(e: MessageEvent) {
       if (apiOrigin && e.origin !== apiOrigin) return;
-      if (e.data?.type === 'DRIVE_CONNECTED') setDriveStatus('connected');
+      if (e.data?.type === 'DRIVE_CONNECTED') { setDriveStatus('connected'); setDriveRevoked(false); }
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -176,7 +178,7 @@ export default function Settings() {
     // even inside try/catch. Completion is via postMessage (DRIVE_CONNECTED) and status polls.
     const finish = () => {
       api.get('/drive/status')
-        .then(r => setDriveStatus(r.data.connected ? 'connected' : 'disconnected'))
+        .then(r => { setDriveStatus(r.data.connected ? 'connected' : 'disconnected'); setDriveRevoked(!r.data.connected && r.data.revoked === true); })
         .catch(() => setDriveStatus('disconnected'));
     };
     const timer = setInterval(finish, 2000);
@@ -234,7 +236,7 @@ export default function Settings() {
               <span className="st-row-icon" aria-hidden><GoogleDriveLogo size={20} weight="fill" style={{ color: 'hsl(var(--wa-avatar-fg))' }} /></span>
               <div className="min-w-0 flex-1">
                 <p className="st-label">Google Drive</p>
-                <p className="st-sub">Where WhatsApp files are saved.</p>
+                <p className="st-sub">{driveRevoked ? 'Google stopped Drive access, so new WhatsApp files are waiting. Connect Drive again to save them.' : 'Where WhatsApp files are saved.'}</p>
               </div>
               <div className="st-actions">
               <span className={`hub-status dot ${driveStatus === 'connected' ? 'ok' : driveStatus === 'loading' ? 'muted' : 'off'}`} role="status">
