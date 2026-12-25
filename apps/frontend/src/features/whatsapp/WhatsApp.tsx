@@ -29,6 +29,7 @@ import {
   FileVideo, FileAudio, File as FileIcon, Play, DotsThree, Check, CaretLeft,
   SpinnerGap, WarningCircle, MagnifyingGlass, PushPin, X, CheckCircle,
 } from '@phosphor-icons/react';
+import { LinkQr } from './LinkQr';
 import './wa.css';
 
 const DOCS_RETURN = '/app/whatsapp';
@@ -1573,11 +1574,11 @@ export default function WhatsApp() {
             </p>
             {qrCode && !qrExpired ? (
               <div className="p-4 rounded-2xl mb-4" style={{ background: 'hsl(var(--pt-card))', boxShadow: 'var(--shadow-lift)', border: '1px solid hsl(var(--pt-border))' }}>
-                <img src={qrCode.startsWith('data:') ? qrCode : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrCode)}`} alt="QR" className="w-48 h-48 bg-white rounded-lg" />
+                <LinkQr code={qrCode} alt="QR" className="w-48 h-48 bg-white rounded-lg" />
               </div>
             ) : qrExpired ? (
               <div className="relative p-4 rounded-2xl mb-4" style={{ background: 'hsl(var(--pt-card))', boxShadow: 'var(--shadow-lift)', border: '1px solid hsl(var(--pt-border))' }}>
-                <img src={qrCode?.startsWith('data:') ? qrCode : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(qrCode || '')}`} alt="QR expired" className="w-48 h-48 blur-sm" />
+                <LinkQr code={qrCode || ''} alt="QR expired" className="w-48 h-48 bg-white rounded-lg blur-sm" />
                 <div className="absolute inset-0 flex flex-col items-center justify-center">
                   <p className="text-xs font-medium mb-2" style={{ color: 'hsl(var(--ink))' }}>QR code expired</p>
                   <button
