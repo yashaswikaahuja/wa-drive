@@ -44,6 +44,15 @@ Only parts documented so far:
   (when the phone has people) and Clear. Build Profile asks whose documents they are (searchable
   people list or a new person), reads them, and shows "Check the details" before saving.
 
+- **Files** (`src/features/files/FileManager.tsx`, styles `files.css`): `/app/files`, a folder per
+  customer phone (and per person when the phone has people, plus Unsorted), Recent, and Unassigned.
+  Desktop has a folder pane and a breadcrumb; phones open the folders from the header menu. Every
+  file tile and list row has a tick (select several to Download, Move to… or Delete) and a "⋯"
+  button with the same actions as a right-click: Open, Show in folder (Recent), Download, Open in
+  Photo Editor, Open in Print Doc, Move to…, Select, Delete. Ctrl/Shift+click, long-press on phones,
+  arrow keys, Enter, Ctrl+A and Delete still work. Sources read "WhatsApp" / "Uploaded" (`sourceLabel`).
+  Deep links: `?phone=` opens that customer's folder, `?view=recent` opens Recent.
+
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
   clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
   WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand
