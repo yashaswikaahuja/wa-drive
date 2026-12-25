@@ -76,7 +76,7 @@ jobs:
 
           echo "=== files stored per day (last 30 days) ==="
           sql <<SQL
-          SELECT date_trunc('day', uploaded_at)::date day, coalesce(source,'whatsapp') source, count(*)
+          SELECT date_trunc('day', uploaded_at)::date AS on_day, coalesce(source,'whatsapp') AS src, count(*) AS n
           FROM drive_files WHERE workspace_id::text LIKE '${WS}%' AND uploaded_at > now() - interval '30 days'
           GROUP BY 1,2 ORDER BY 1 DESC;
           SELECT count(*) all_files, min(uploaded_at) first_file, max(uploaded_at) last_file
@@ -96,6 +96,14 @@ jobs:
           echo "=== hub log lines for WS, 7 days (no QR cached) ==="
           docker compose logs --timestamps --since 168h backend 2>&1 | grep -F "$WS" | grep -v "QR cached" \
             | sed -E 's/^[^|]*\| ([0-9T:-]+)\.[0-9]+Z /\1 /' | mask | cut -c1-220 | squash | tail -n 150 || true
+
+          # Baileys (pino JSON) warnings/errors carry no workspace id: count them by message, per hour.
+          echo "=== WhatsApp library warnings/errors, 72h, by hour and message ==="
+          docker compose logs --timestamps --since 72h whatsapp-service 2>&1 | grep -E '"level":(40|50|60)' \
+            | sed -E 's/^[^|]*\| ([0-9-]+T[0-9]{2}).*"msg":"([^"]{0,90}).*/\1h \2/' | mask | sort | uniq -c | sort -k2 | tail -n 120 || true
+          echo "=== library lines mentioning decrypt/session/prekey, 72h (last 40) ==="
+          docker compose logs --timestamps --since 72h whatsapp-service 2>&1 | grep -iE 'decrypt|bad mac|no session|prekey|identity' \
+            | mask | cut -c1-260 | tail -n 40 || true
 
           echo "=== container start times ==="
           docker inspect -f '{{.Name}} started={{.State.StartedAt}} restarts={{.RestartCount}}' \
