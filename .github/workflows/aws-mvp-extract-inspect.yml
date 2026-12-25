@@ -46,8 +46,9 @@ jobs:
           sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' | mask; }
           F="f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'"
 
+          # The script itself arrives on stdin, so a docker exec without its own stdin would eat the rest.
           echo "=== vision config in the backend (names and set/unset only) ==="
-          docker compose exec -T backend sh -c 'for k in MISTRAL_API_KEY AI_API_KEY LLM_API_KEY GROQ_API_KEY GROQ_API_KEY_2; do eval v=\${$k:-}; [ -n "$v" ] && echo "$k=set" || echo "$k=unset"; done; echo "MISTRAL_VISION_MODEL=${MISTRAL_VISION_MODEL:-<default>}"; echo "GROQ_VISION_MODEL=${GROQ_VISION_MODEL:-<default>}"' || true
+          docker compose exec -T backend sh -c 'for k in MISTRAL_API_KEY AI_API_KEY LLM_API_KEY GROQ_API_KEY GROQ_API_KEY_2; do eval v=\${$k:-}; [ -n "$v" ] && echo "$k=set" || echo "$k=unset"; done; echo "MISTRAL_VISION_MODEL=${MISTRAL_VISION_MODEL:-<default>}"; echo "GROQ_VISION_MODEL=${GROQ_VISION_MODEL:-<default>}"' </dev/null || true
 
           echo "=== files by source, file kind and tag ==="
           sql <<SQL
