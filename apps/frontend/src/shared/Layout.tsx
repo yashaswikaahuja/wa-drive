@@ -1,15 +1,16 @@
 /**
  * Hub shell: a menu with words (Today, WhatsApp, Customers, Forms, Photo & Print, Files, Settings).
- * Tablet and desktop: a side menu that is always visible (labels under icons up to 1279 px, full rows
- * from 1280 px). Phones: a slim top strip and a bottom menu with the four daily screens plus "More".
+ * Tablet and desktop: an icon strip that opens over the page while the pointer is on it (or
+ * keyboard focus is inside) and closes when it leaves; "Keep open" pins it open. Phones: a slim top
+ * strip and a bottom menu with the four daily screens plus "More".
  * Deep phone screens (an open customer, a photo or PDF tool, an open WhatsApp chat) hide the bottom
  * menu so the page can use the bottom edge for its own buttons. Styles: shell.css.
  */
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { memo, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import {
   Camera, ChatsCircle, DotsThreeOutline, FileText, FolderOpen, Gear, House,
-  Lightning, SignOut, UserCircle, Users, X, type Icon,
+  Lightning, PushPin, PushPinSlash, SignOut, UserCircle, Users, X, type Icon,
 } from '@phosphor-icons/react';
 import { useAuthStore } from '../features/auth/store';
 import { extensionBridge } from './extensionBridge';
@@ -54,6 +55,18 @@ function isDeep(pathname: string) {
 
 type ExtState = 'unknown' | 'connecting' | 'connected' | 'disconnected';
 
+/** Pinned = the side menu stays open. Default: an icon strip that opens on hover. */
+function readPinned(): boolean {
+  try {
+    const v = localStorage.getItem('cc-sidebar-pinned');
+    if (v === '1') return true;
+    if (v === '0') return false;
+    // Older key: collapsed=0 meant a permanently wide menu.
+    if (localStorage.getItem('cc-sidebar-collapsed') === '0') return true;
+  } catch { /* private mode */ }
+  return false;
+}
+
 function useExtension() {
   const [status, setStatus] = useState<ExtState>('unknown');
   const [version, setVersion] = useState<string | null>(null);
@@ -91,7 +104,7 @@ function NavLinkItem({ n, cls, pathname, unread, onNavigate }: { n: NavEntry; cl
   return (
     <Link to={n.to} className={cls} aria-current={active ? 'page' : undefined} onClick={onNavigate}>
       <NavIcon size={22} weight={active ? 'fill' : 'regular'} aria-hidden />
-      <span>{n.label}</span>
+      <span className="hub-linklabel">{n.label}</span>
       {count > 0 && <span className="hub-count" aria-label={`${count} unread`}>{count > 99 ? '99+' : count}</span>}
     </Link>
   );
@@ -153,7 +166,22 @@ export default function Layout() {
   const { pathname } = useLocation();
   const unread = useWaUnread();
   const [more, setMore] = useState(false);
-  useEffect(() => setMore(false), [pathname]);
+  const [pinned, setPinned] = useState(readPinned);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const expanded = pinned || hovered || focused;
+  // A tap on a tablet counts as hover; after choosing a screen the strip closes again.
+  useEffect(() => { setMore(false); setHovered(false); setFocused(false); }, [pathname]);
+  const togglePin = useCallback(() => {
+    setPinned((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('cc-sidebar-pinned', next ? '1' : '0');
+        localStorage.removeItem('cc-sidebar-collapsed');
+      } catch { /* private mode */ }
+      return next;
+    });
+  }, []);
 
   const fullBleed = FULL_BLEED.has(pathname) || pathname.startsWith('/app/photos/pdf');
   const wide = WIDE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -163,8 +191,20 @@ export default function Layout() {
   const moreActive = moreItems.some((n) => n.match(pathname));
 
   return (
-    <div className="hub-app pt-paper" data-deep={deep ? '1' : undefined}>
-      <aside className="hub-side" aria-label="Main menu">
+    <div className="hub-app pt-paper" data-deep={deep ? '1' : undefined} data-pinned={pinned ? '1' : undefined}>
+      <div
+        className="hub-sidewrap"
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={(e) => { if ((e.target as HTMLElement).matches?.(':focus-visible')) setFocused(true); }}
+        onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
+      >
+      <aside
+        className="hub-side"
+        aria-label="Main menu"
+        aria-expanded={expanded}
+        data-sidebar={pinned ? 'pinned' : expanded ? 'hover' : 'rail'}
+      >
         <div className="hub-brand"><Brand /></div>
         <nav className="hub-sidenav">
           {NAV.map((n) => <NavLinkItem key={n.to} n={n} cls="hub-sidelink" pathname={pathname} unread={unread} />)}
@@ -176,6 +216,17 @@ export default function Layout() {
           )}
         </nav>
         <div className="hub-sidefoot">
+          <button
+            type="button"
+            className="hub-pin"
+            onClick={togglePin}
+            aria-pressed={pinned}
+            aria-label={pinned ? 'Unpin sidebar' : 'Pin sidebar open'}
+            title={pinned ? 'Close the menu when the pointer leaves' : 'Keep the menu open'}
+          >
+            {pinned ? <PushPinSlash size={18} aria-hidden /> : <PushPin size={18} aria-hidden />}
+            <span className="hub-pinlabel">{pinned ? 'Unpin' : 'Keep open'}</span>
+          </button>
           <ExtensionStatus />
           <div className="hub-me">
             <span className="hub-avatar" title={user?.name || 'Operator'} aria-hidden>{user?.name?.[0]?.toUpperCase() || '?'}</span>
@@ -189,6 +240,7 @@ export default function Layout() {
           </div>
         </div>
       </aside>
+      </div>
 
       <header className="hub-top">
         <Link to="/app" className="flex items-center gap-2" aria-label="CyberControl, go to Today">

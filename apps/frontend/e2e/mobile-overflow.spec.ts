@@ -186,4 +186,35 @@ test.describe('Shell menu on a desktop', () => {
     await expect(page.locator('nav.hub-bottomnav')).toBeHidden();
     await expect(side.getByRole('button', { name: 'Log out' })).toBeVisible();
   });
+
+  test('icon strip opens on hover and closes when the pointer leaves', async ({ page }) => {
+    await page.addInitScript(() => { localStorage.setItem('cc-sidebar-pinned', '0'); localStorage.removeItem('cc-sidebar-collapsed'); });
+    await page.goto('/app', { waitUntil: 'domcontentloaded' });
+    const aside = page.locator('aside[data-sidebar]');
+    await expect(aside).toHaveAttribute('data-sidebar', 'rail');
+    await expect(aside).toHaveAttribute('aria-expanded', 'false');
+    expect((await aside.boundingBox())!.width).toBeLessThan(100);
+
+    await aside.hover();
+    await expect(aside).toHaveAttribute('data-sidebar', 'hover');
+    await expect(aside).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await aside.boundingBox())!.width).toBeGreaterThan(200);
+
+    await page.locator('main').hover({ position: { x: 400, y: 300 } });
+    await expect(aside).toHaveAttribute('data-sidebar', 'rail');
+    await expect(aside).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  test('Keep open pins the menu after the pointer leaves', async ({ page }) => {
+    await page.addInitScript(() => { localStorage.setItem('cc-sidebar-pinned', '0'); });
+    await page.goto('/app', { waitUntil: 'domcontentloaded' });
+    const aside = page.locator('aside[data-sidebar]');
+    await aside.hover();
+    await aside.getByRole('button', { name: 'Pin sidebar open' }).click();
+    await expect(aside).toHaveAttribute('data-sidebar', 'pinned');
+    await page.locator('main').hover({ position: { x: 400, y: 300 } });
+    await expect(aside).toHaveAttribute('data-sidebar', 'pinned');
+    await expect(aside).toHaveAttribute('aria-expanded', 'true');
+    expect(await page.evaluate(() => localStorage.getItem('cc-sidebar-pinned'))).toBe('1');
+  });
 });
