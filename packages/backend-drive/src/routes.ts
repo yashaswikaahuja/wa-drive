@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
-import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail, clearDriveRevoked } from './service.js';
+import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail, clearDriveRevoked, checkDriveGrant } from './service.js';
 import { parseFitQuery, fitFile, FIT_MAX_BYTES, type FitResult } from './fit.js';
 
 const router: ExpressRouter = Router();
@@ -90,7 +90,12 @@ router.get('/status', authMiddleware, async (req: any, res) => {
     const keys: Record<string, string> = {};
     r.rows.forEach((row: any) => (keys[row.key] = row.value));
     if (keys.drive_revoked_at) return res.json({ connected: false, revoked: true });
-    if (keys.drive_refresh_token) return res.json({ connected: true });
+    if (keys.drive_refresh_token) {
+      // Ask Google, so access removed from the Google account shows at once (cached 60 s).
+      const grant = await checkDriveGrant(wsId, keys.drive_refresh_token);
+      if (grant === 'revoked') return res.json({ connected: false, revoked: true });
+      return res.json({ connected: true });
+    }
   } catch {}
   const drive = await getDriveForWorkspace(wsId);
   res.json({ connected: !!drive });
