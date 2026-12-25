@@ -1,7 +1,14 @@
+/**
+ * Settings (/app/settings). What an operator checks first comes first:
+ * Connections (WhatsApp, the Chrome extension, Google Drive), then the account, contact
+ * verification, how the Hub looks, the AI privacy gate (admins), and About. Styles: settings.css.
+ */
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import {
-  User, GoogleDriveLogo, SignOut, CloudCheck, CloudSlash, Spinner, SealCheck,
-  WarningCircle, EnvelopeSimple, Phone, PencilSimple, Key, MoonStars, Sun, Desktop,
+  User, GoogleDriveLogo, SignOut, SealCheck, WarningCircle, EnvelopeSimple, Phone, PencilSimple,
+  Key, MoonStars, Sun, Desktop, WhatsappLogo, PuzzlePiece, PlugsConnected, ShieldCheck, Info, X,
 } from '@phosphor-icons/react';
 import api, { API_URL, SOCKET_URL } from '../../shared/api';
 import { useAuthStore } from '../../features/auth/store';
@@ -9,21 +16,28 @@ import PageHeader from '../../shared/PageHeader';
 import { VerifyModal, type VerifyStatus, type Channel } from '../../shared/VerifyBanner';
 import { toast } from '../../shared/toast';
 import { useReveal } from '../../shared/useReveal';
+import { extensionBridge } from '../../shared/extensionBridge';
 import {
   getThemePreference,
   setThemePreference,
   type ThemePreference,
 } from '../../shared/theme';
+import './settings.css';
 
 const THEME_OPTIONS: { id: ThemePreference; label: string; Icon: typeof Sun }[] = [
   { id: 'light', label: 'Light', Icon: Sun },
   { id: 'dark', label: 'Dark', Icon: MoonStars },
-  { id: 'system', label: 'System', Icon: Desktop },
+  { id: 'system', label: 'Same as device', Icon: Desktop },
 ];
+
+type ExtStatus = 'unknown' | 'connecting' | 'connected' | 'disconnected';
 
 export default function Settings() {
   const { user, logout, setUser } = useAuthStore();
+  const isAdmin = user?.role === 'admin';
   const [driveStatus, setDriveStatus] = useState<'disconnected' | 'connected' | 'loading'>('loading');
+  const [waStatus, setWaStatus] = useState<'loading' | 'linked' | 'not-linked'>('loading');
+  const [ext, setExt] = useState<{ status: ExtStatus; version: string | null }>({ status: 'unknown', version: null });
   const [vstatus, setVstatus] = useState<VerifyStatus | null>(null);
   const [verifyChannel, setVerifyChannel] = useState<Channel | null>(null);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
@@ -33,6 +47,14 @@ export default function Settings() {
   const [profileConsents, setProfileConsents] = useState<any[]>([]);
   const [profileConsentsLoading, setProfileConsentsLoading] = useState(true);
   const { reveal } = useReveal();
+
+  useEffect(() => extensionBridge.onStatus((status, version) => setExt({ status, version })), []);
+
+  useEffect(() => {
+    api.get('/whatsapp/status', { skipErrorToast: true } as any)
+      .then((r) => setWaStatus(r.data?.connected ? 'linked' : 'not-linked'))
+      .catch(() => setWaStatus('not-linked'));
+  }, []);
 
   const loadVerify = useCallback(() => {
     api.get('/auth/verify-status', { skipErrorToast: true } as any).then(r => setVstatus(r.data)).catch(() => setVstatus(null));
@@ -96,7 +118,7 @@ export default function Settings() {
       const r = await api.patch('/privacy/profile-policy', { allowMcpProfileRead: enabled }, { skipErrorToast: true } as any);
       setProfilePolicy(r.data?.allowMcpProfileRead === true);
       loadProfileConsents();
-      toast.success(enabled ? 'MCP profile access enabled for this workspace' : 'MCP profile access disabled');
+      toast.success(enabled ? 'AI agents may now ask to read customer profiles' : 'AI agents can no longer read customer profiles');
     } catch (e: any) {
       toast.error(e.response?.data?.error || 'Could not update privacy policy');
     } finally {
@@ -161,205 +183,246 @@ export default function Settings() {
     setTimeout(() => clearInterval(timer), 120_000);
   }
 
+  const activeGrants = profileConsents.filter(
+    (grant) => grant.action === 'read_customer_profile' && !grant.revokedAt && new Date(grant.expiresAt).getTime() > Date.now(),
+  );
+  const extLabel = ext.status === 'connected'
+    ? `Ready${ext.version ? ` · v${ext.version}` : ''}`
+    : ext.status === 'connecting' ? 'Connecting…' : ext.status === 'disconnected' ? 'Not connected' : 'Checking…';
+
   return (
-    <div className="max-w-lg">
+    <div className="st-page">
       <div style={reveal(0)}>
-        <PageHeader title="Settings" />
+        <PageHeader title="Settings" subtitle="Connections, your account and how the Hub looks." />
       </div>
 
-      <section className="card mb-4" style={reveal(1)}>
-        <div className="flex items-center gap-2 mb-4">
-          <User size={16} style={{ color: 'hsl(var(--pt-muted))' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>Account</h3>
-        </div>
-        <div className="space-y-3 text-sm">
-          <div className="flex justify-between gap-3">
-            <span style={{ color: 'hsl(var(--pt-muted))' }}>Name</span>
-            <span className="font-medium text-right" style={{ color: 'hsl(var(--ink))' }}>{user?.name}</span>
+      <div className="st-grid">
+        {/* Connections: the three things that must work for the day's work. */}
+        <section className="st-card st-wide" style={reveal(1)} aria-labelledby="st-conn">
+          <div className="st-cardhead">
+            <PlugsConnected size={18} aria-hidden />
+            <h2 id="st-conn">Connections</h2>
           </div>
-          <div className="flex justify-between gap-3">
-            <span style={{ color: 'hsl(var(--pt-muted))' }}>Email</span>
-            <span className="font-medium text-right truncate" style={{ color: 'hsl(var(--ink))' }}>{user?.email}</span>
-          </div>
-          <div className="flex justify-between gap-3 items-center">
-            <span style={{ color: 'hsl(var(--pt-muted))' }}>Role</span>
-            <span className="badge badge-info capitalize">{user?.role}</span>
-          </div>
-        </div>
-
-        <PasswordPanel
-          hasPassword={!!user?.hasPassword}
-          verifyStatus={vstatus}
-          onChanged={() => {
-            const u = useAuthStore.getState().user;
-            if (u) setUser({ ...u, hasPassword: true });
-          }}
-        />
-
-        <button
-          onClick={logout}
-          className="mt-4 btn-ghost flex items-center gap-2 px-0"
-          style={{ color: 'hsl(var(--chaos))' }}
-        >
-          <SignOut size={14} /> Sign out
-        </button>
-      </section>
-
-      <section className="card mb-4" style={reveal(2)}>
-        <div className="flex items-center gap-2 mb-4">
-          <SealCheck size={16} style={{ color: 'hsl(var(--pt-muted))' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>Contact verification</h3>
-        </div>
-        <div className="space-y-4">
-          <ContactRow channel="email" Icon={EnvelopeSimple} label="Email"
-            value={vstatus?.email ?? user?.email ?? null} verified={!!vstatus?.emailVerified}
-            statusKnown={vstatus !== null}
-            canVerify={!!(vstatus?.canVerifyEmail && vstatus?.email && !vstatus?.emailVerified)}
-            onVerify={() => setVerifyChannel('email')} onSaved={onContactSaved} />
-          <ContactRow channel="phone" Icon={Phone} label="Phone"
-            value={vstatus?.phone ?? null} verified={!!vstatus?.phoneVerified}
-            statusKnown={vstatus !== null}
-            canVerify={!!(vstatus?.canVerifyPhone && vstatus?.phone && !vstatus?.phoneVerified)}
-            onVerify={() => setVerifyChannel('phone')} onSaved={onContactSaved} />
-        </div>
-      </section>
-
-      <section className="card mb-4" style={reveal(3)}>
-        <div className="flex items-center gap-2 mb-4">
-          <MoonStars size={16} style={{ color: 'hsl(var(--pt-muted))' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>Theme</h3>
-        </div>
-        <p className="text-xs mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
-          Choose light, dark, or match this device.
-        </p>
-        <div
-          className="grid grid-cols-3 gap-1.5 p-1 rounded-xl"
-          style={{ background: 'hsl(var(--pt-secondary))', border: '1px solid hsl(var(--pt-border))' }}
-          role="radiogroup"
-          aria-label="Theme"
-        >
-          {THEME_OPTIONS.map(({ id, label, Icon }) => {
-            const active = themePref === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => {
-                  setThemePref(id);
-                  setThemePreference(id);
-                }}
-                className="flex flex-col items-center gap-1.5 rounded-lg px-2 py-2.5 text-[12px] font-semibold transition-all"
-                style={
-                  active
-                    ? {
-                        background: 'hsl(var(--pt-card))',
-                        color: 'hsl(var(--ink))',
-                        boxShadow: 'var(--shadow-paper)',
-                        border: '1px solid hsl(var(--marigold) / 0.35)',
-                      }
-                    : {
-                        background: 'transparent',
-                        color: 'hsl(var(--pt-muted))',
-                        border: '1px solid transparent',
-                      }
-                }
-              >
-                <Icon size={18} weight={active ? 'fill' : 'regular'} style={{ color: active ? 'hsl(var(--marigold-deep))' : undefined }} />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="card mb-4" style={reveal(4)}>
-        <div className="flex items-center gap-2 mb-4">
-          <GoogleDriveLogo size={16} style={{ color: 'hsl(var(--pt-muted))' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>Google Drive</h3>
-        </div>
-        <p className="text-xs mb-4" style={{ color: 'hsl(var(--pt-muted))' }}>Connect Google Drive to receive WhatsApp files</p>
-        <div className="flex items-center gap-3">
-          {driveStatus === 'connected' ? <CloudCheck size={20} className="text-emerald-400" /> : driveStatus === 'loading' ? <Spinner size={20} className="text-amber-400 animate-spin" /> : <CloudSlash size={20} className="text-red-400" />}
-          <span className="text-sm font-medium" style={{ color: 'hsl(var(--ink))' }}>{driveStatus === 'connected' ? 'Connected' : driveStatus === 'loading' ? 'Checking...' : 'Disconnected'}</span>
-          {useAuthStore.getState().user?.role === 'admin' ? (
-            <button onClick={connectDrive} disabled={driveStatus === 'loading'} className="ml-auto btn-primary text-xs">
-              {driveStatus === 'connected' ? 'Reconnect' : 'Connect Drive'}
-            </button>
-          ) : (
-            <span className="ml-auto text-xs pt-muted">Managed by an admin</span>
-          )}
-        </div>
-      </section>
-
-      <section className="card mb-4" style={reveal(5)}>
-        <div className="flex items-center gap-2 mb-2">
-          <SealCheck size={16} style={{ color: 'hsl(var(--pt-muted))' }} />
-          <h3 className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>AI & MCP privacy</h3>
-        </div>
-        <p className="text-xs mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
-          Control whether connected MCP agents may request customer profile fields for visual or manual form filling. This is only the workspace-level gate; each MCP client session and each customer read still require separate operator approval.
-        </p>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-medium" style={{ color: 'hsl(var(--ink))' }}>Allow MCP agents to read customer profiles</p>
-            <p className="text-xs mt-1" style={{ color: 'hsl(var(--pt-muted))' }}>
-              {profilePolicyLoading ? 'Checking policy…' : profilePolicy ? 'Workspace policy enabled' : 'Disabled by default'}
-            </p>
-          </div>
-          {user?.role === 'admin' ? (
-            <button
-              type="button"
-              disabled={profilePolicyLoading || profilePolicySaving}
-              onClick={() => updateProfilePolicy(!profilePolicy)}
-              className={profilePolicy ? 'btn-primary text-xs shrink-0' : 'pt-chip text-xs shrink-0'}
-              aria-pressed={profilePolicy}
-            >
-              {profilePolicySaving ? 'Saving…' : profilePolicy ? 'Enabled' : 'Enable'}
-            </button>
-          ) : (
-            <span className="badge">{profilePolicy ? 'Enabled' : 'Disabled'}</span>
-          )}
-        </div>
-        <p className="text-[11px] mt-3" style={{ color: 'hsl(var(--pt-muted))' }}>
-          Passwords, OTPs, CAPTCHA answers and payment credentials are never available to MCP agents. Screenshot sharing remains a separate permission.
-        </p>
-        <div className="mt-4 pt-3 border-t" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
-          <p className="text-xs font-semibold mb-2" style={{ color: 'hsl(var(--ink))' }}>Active profile-read grants</p>
-          {profileConsentsLoading ? (
-            <p className="text-xs pt-muted">Loading grants…</p>
-          ) : profileConsents.filter((grant) => grant.action === 'read_customer_profile' && !grant.revokedAt && new Date(grant.expiresAt).getTime() > Date.now()).length === 0 ? (
-            <p className="text-xs pt-muted">No active grants.</p>
-          ) : (
-            <div className="space-y-2">
-              {profileConsents.filter((grant) => grant.action === 'read_customer_profile' && !grant.revokedAt && new Date(grant.expiresAt).getTime() > Date.now()).map((grant) => (
-                <div key={grant.id} className="rounded-lg border p-2 flex items-start gap-3" style={{ borderColor: 'hsl(var(--pt-border))' }}>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-medium" style={{ color: 'hsl(var(--ink))' }}>{grant.recipientId || 'MCP client'} · {String(grant.dataSubjectId || 'Customer').slice(0, 12)}</p>
-                    <p className="text-[11px] pt-muted mt-1">{Array.isArray(grant.fields) ? grant.fields.join(', ') : 'Scoped fields'} · expires {new Date(grant.expiresAt).toLocaleTimeString()}</p>
-                  </div>
-                  <button type="button" onClick={() => revokeProfileConsent(grant.id)} className="pt-chip text-[11px] shrink-0">Revoke</button>
-                </div>
-              ))}
+          <p className="st-hint">Customers' files arrive through WhatsApp and are kept in Google Drive. The extension fills forms in Chrome.</p>
+          <div className="st-rows">
+            <div className="st-row">
+              <span className="st-row-icon" aria-hidden><WhatsappLogo size={20} weight="fill" style={{ color: 'hsl(var(--whatsapp))' }} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="st-label">WhatsApp</p>
+                <p className="st-sub">The cafe number customers send documents to.</p>
+              </div>
+              <div className="st-actions">
+              <span className={`st-status ${waStatus === 'linked' ? 'ok' : waStatus === 'loading' ? 'muted' : 'off'}`} role="status">
+                {waStatus === 'linked' ? 'Linked' : waStatus === 'loading' ? 'Checking…' : 'Not linked'}
+              </span>
+              <Link to="/app/whatsapp" className="st-btn sm">{waStatus === 'not-linked' && isAdmin ? 'Link' : 'Open'}</Link>
+              </div>
             </div>
-          )}
-        </div>
-      </section>
+            <div className="st-row">
+              <span className="st-row-icon" aria-hidden><PuzzlePiece size={20} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="st-label">Chrome extension</p>
+                <p className="st-sub">
+                  {ext.status === 'connected'
+                    ? 'Fills government forms with the customer\'s details.'
+                    : 'Open Chrome with the CyberControl extension and sign in to it.'}
+                </p>
+              </div>
+              <div className="st-actions"><span className={`st-status ${ext.status === 'connected' ? 'ok' : ext.status === 'disconnected' ? 'off' : 'wait'}`} role="status">{extLabel}</span></div>
+            </div>
+            <div className="st-row">
+              <span className="st-row-icon" aria-hidden><GoogleDriveLogo size={20} weight="fill" style={{ color: 'hsl(var(--wa-avatar-fg))' }} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="st-label">Google Drive</p>
+                <p className="st-sub">Where WhatsApp files are saved.</p>
+              </div>
+              <div className="st-actions">
+              <span className={`st-status ${driveStatus === 'connected' ? 'ok' : driveStatus === 'loading' ? 'muted' : 'off'}`} role="status">
+                {driveStatus === 'connected' ? 'Connected' : driveStatus === 'loading' ? 'Checking…' : 'Not connected'}
+              </span>
+              {isAdmin ? (
+                <button type="button" onClick={connectDrive} disabled={driveStatus === 'loading'} className={`st-btn sm ${driveStatus === 'connected' ? '' : 'primary'}`}>
+                  {driveStatus === 'connected' ? 'Reconnect' : 'Connect Drive'}
+                </button>
+              ) : (
+                <span className="st-sub">Managed by an admin</span>
+              )}
+              </div>
+            </div>
+          </div>
+        </section>
 
-      <section className="card" style={reveal(6)}>
-        <h3 className="text-sm font-semibold mb-3" style={{ color: 'hsl(var(--ink))' }}>Platform</h3>
-        <div className="space-y-2 text-xs">
-          <div className="flex justify-between gap-3">
-            <span style={{ color: 'hsl(var(--pt-muted))' }}>Backend</span>
-            <span className="font-mono truncate ml-4" style={{ color: 'hsl(var(--ink-soft))' }}>{API_URL}</span>
+        {/* Account */}
+        <section className="st-card" style={reveal(2)} aria-labelledby="st-account">
+          <div className="st-cardhead">
+            <User size={18} aria-hidden />
+            <h2 id="st-account">Account</h2>
           </div>
-          <div className="flex justify-between gap-3">
-            <span style={{ color: 'hsl(var(--pt-muted))' }}>Workspace</span>
-            <span className="font-mono" style={{ color: 'hsl(var(--ink-soft))' }}>{user?.workspaceId?.slice(0, 8)}</span>
+          <div className="st-rows">
+            <div className="st-row">
+              <span className="st-row-icon" aria-hidden style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--st-accent-ink))', fontWeight: 700 }}>
+                {user?.name?.[0]?.toUpperCase() || '?'}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="st-label truncate">{user?.name || 'Operator'}</p>
+                <p className="st-sub truncate">{user?.email}</p>
+              </div>
+              <span className="st-status muted capitalize">{user?.role}</span>
+            </div>
+            <PasswordPanel
+              hasPassword={!!user?.hasPassword}
+              verifyStatus={vstatus}
+              onChanged={() => {
+                const u = useAuthStore.getState().user;
+                if (u) setUser({ ...u, hasPassword: true });
+              }}
+            />
+            <div className="st-row">
+              <button type="button" onClick={logout} className="st-btn danger">
+                <SignOut size={16} aria-hidden /> Sign out
+              </button>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* Contact verification */}
+        <section className="st-card" style={reveal(3)} aria-labelledby="st-contact">
+          <div className="st-cardhead">
+            <SealCheck size={18} aria-hidden />
+            <h2 id="st-contact">Contact verification</h2>
+          </div>
+          <p className="st-hint">Used to send sign-in and password codes.</p>
+          <div className="st-rows">
+            <ContactRow channel="email" Icon={EnvelopeSimple} label="Email"
+              value={vstatus?.email ?? user?.email ?? null} verified={!!vstatus?.emailVerified}
+              statusKnown={vstatus !== null}
+              canVerify={!!(vstatus?.canVerifyEmail && vstatus?.email && !vstatus?.emailVerified)}
+              onVerify={() => setVerifyChannel('email')} onSaved={onContactSaved} />
+            <ContactRow channel="phone" Icon={Phone} label="WhatsApp number"
+              value={vstatus?.phone ?? null} verified={!!vstatus?.phoneVerified}
+              statusKnown={vstatus !== null}
+              canVerify={!!(vstatus?.canVerifyPhone && vstatus?.phone && !vstatus?.phoneVerified)}
+              onVerify={() => setVerifyChannel('phone')} onSaved={onContactSaved} />
+          </div>
+        </section>
+
+        {/* Appearance */}
+        <section className="st-card" style={reveal(4)} aria-labelledby="st-theme">
+          <div className="st-cardhead">
+            <MoonStars size={18} aria-hidden />
+            <h2 id="st-theme">Appearance</h2>
+          </div>
+          <p className="st-hint">Dark is easier on the eyes in a dim shop.</p>
+          <div className="st-theme" role="radiogroup" aria-labelledby="st-theme">
+            {THEME_OPTIONS.map(({ id, label, Icon }) => {
+              const active = themePref === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => {
+                    setThemePref(id);
+                    setThemePreference(id);
+                  }}
+                >
+                  <Icon size={20} weight={active ? 'fill' : 'regular'} aria-hidden />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* About */}
+        <section className="st-card" style={reveal(5)} aria-labelledby="st-about">
+          <div className="st-cardhead">
+            <Info size={18} aria-hidden />
+            <h2 id="st-about">About</h2>
+          </div>
+          <p className="st-hint">Share these with support if something does not work.</p>
+          <div className="st-rows">
+            <div className="st-row">
+              <div className="min-w-0 flex-1">
+                <p className="st-sub">Server</p>
+                <p className="st-value font-mono text-[13px] truncate">{API_URL}</p>
+              </div>
+            </div>
+            <div className="st-row">
+              <div className="min-w-0 flex-1">
+                <p className="st-sub">Workspace</p>
+                <p className="st-value font-mono text-[13px]">{user?.workspaceId?.slice(0, 8) || '—'}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* AI privacy gate */}
+        <section className="st-card st-wide" style={reveal(6)} aria-labelledby="st-ai">
+          <div className="st-cardhead">
+            <ShieldCheck size={18} aria-hidden />
+            <h2 id="st-ai">AI assistants and customer data</h2>
+          </div>
+          <p className="st-hint">
+            Connected AI agents (MCP) can help fill forms. Allow them to ask for customer profile details here.
+            Each agent session and each customer still needs your approval in the extension.
+          </p>
+          <div className="st-rows">
+            <div className="st-row">
+              <div className="min-w-0 flex-1">
+                <p className="st-label" id="st-ai-switch">Let AI agents ask for customer profiles</p>
+                <p className="st-sub">
+                  {profilePolicyLoading ? 'Checking…' : profilePolicy ? 'Allowed for this workspace' : 'Off (default)'}
+                  {!isAdmin && ' · only an admin can change this'}
+                </p>
+              </div>
+              {isAdmin ? (
+                <button
+                  type="button"
+                  role="switch"
+                  className="st-switch"
+                  aria-checked={profilePolicy}
+                  aria-labelledby="st-ai-switch"
+                  disabled={profilePolicyLoading || profilePolicySaving}
+                  onClick={() => updateProfilePolicy(!profilePolicy)}
+                />
+              ) : (
+                <span className={`st-status ${profilePolicy ? 'ok' : 'muted'}`}>{profilePolicy ? 'On' : 'Off'}</span>
+              )}
+            </div>
+            <div className="st-row !items-start">
+              <div className="min-w-0 flex-1">
+                <p className="st-label">Access given now</p>
+                {profileConsentsLoading ? (
+                  <p className="st-sub">Loading…</p>
+                ) : activeGrants.length === 0 ? (
+                  <p className="st-sub">No agent can read a profile right now.</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {activeGrants.map((grant) => (
+                      <li key={grant.id} className="flex items-center gap-3 rounded-xl px-3 py-2" style={{ background: 'hsl(var(--pt-secondary) / 0.6)' }}>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[13px] font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>
+                            {grant.recipientId || 'AI agent'} · {String(grant.dataSubjectId || 'Customer').slice(0, 12)}
+                          </p>
+                          <p className="st-sub">
+                            {Array.isArray(grant.fields) ? grant.fields.join(', ') : 'Some fields'} · until {new Date(grant.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </p>
+                        </div>
+                        <button type="button" onClick={() => revokeProfileConsent(grant.id)} className="st-btn sm danger">Revoke</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+          <p className="st-hint !pt-3 !pb-4">
+            Passwords, OTPs, CAPTCHA answers and payment details are never given to AI agents. Sharing a screenshot is a separate permission.
+          </p>
+        </section>
+      </div>
 
       {verifyChannel && vstatus && (
         <VerifyModal pending={[verifyChannel]} status={vstatus} onClose={() => setVerifyChannel(null)} onChanged={loadVerify} />
@@ -380,30 +443,27 @@ function PasswordPanel({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="mt-5 pt-4 border-t border-[hsl(var(--pt-border-soft))]">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex items-start gap-2">
-          <Key size={14} className="text-gray-400 mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-sm text-gray-200">Password</p>
-            <p className="text-xs text-gray-500 mt-0.5">
-              {hasPassword
-                ? 'Set — used for email sign-in and CLI'
-                : 'Not set — create one to sign in with email or CLI'}
-            </p>
-          </div>
-        </div>
-        <button type="button" onClick={() => setOpen(true)} className="btn-primary text-xs shrink-0">
-          {hasPassword ? 'Update' : 'Create'}
-        </button>
+    <div className="st-row">
+      <span className="st-row-icon" aria-hidden><Key size={18} /></span>
+      <div className="min-w-0 flex-1">
+        <p className="st-label">Password</p>
+        <p className="st-sub">
+          {hasPassword
+            ? 'Set. Used to sign in with email and in the CLI.'
+            : 'Not set. Create one to sign in with email or the CLI.'}
+        </p>
       </div>
-      {open && (
+      <button type="button" onClick={() => setOpen(true)} className={`st-btn sm ${hasPassword ? '' : 'primary'}`}>
+        {hasPassword ? 'Change' : 'Create'}
+      </button>
+      {open && createPortal(
         <PasswordModal
           hasPassword={hasPassword}
           verifyStatus={verifyStatus}
           onClose={() => setOpen(false)}
           onChanged={() => { onChanged(); setOpen(false); }}
-        />
+        />,
+        document.body,
       )}
     </div>
   );
@@ -431,6 +491,12 @@ function PasswordModal({
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   async function sendOtp() {
     setErr('');
@@ -469,31 +535,38 @@ function PasswordModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose} role="dialog" aria-modal="true">
+    <div className="st-overlay" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl border shadow-2xl p-6"
-        style={{ background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))' }}
+        className="st-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="st-pw-title"
       >
-        <h2 className="pt-display text-lg font-bold" style={{ color: 'hsl(var(--pt-ink))' }}>
-          {hasPassword ? 'Update password' : 'Create password'}
-        </h2>
-        <p className="text-xs pt-muted mt-1 mb-4">
+        <div className="flex items-start gap-3">
+          <h2 id="st-pw-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>
+            {hasPassword ? 'Change password' : 'Create password'}
+          </h2>
+          <button type="button" className="st-btn icon -mt-1 -mr-2" style={{ border: 0 }} onClick={onClose} aria-label="Close">
+            <X size={18} aria-hidden />
+          </button>
+        </div>
+        <p className="text-[13px] mt-1 mb-4" style={{ color: 'hsl(var(--pt-muted))' }}>
           {hasPassword
-            ? 'We’ll send a one-time code to your email or WhatsApp to confirm it’s you.'
+            ? 'We send a one-time code to your email or WhatsApp to confirm it is you.'
             : 'Create a password so you can also sign in with email and use the CLI.'}
         </p>
 
         <form onSubmit={submit} className="space-y-3">
           {hasPassword && (
-            <div className="rounded-xl border p-3 space-y-2" style={{ borderColor: 'hsl(var(--pt-border))' }}>
-              <p className="text-xs font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>Verify with</p>
-              <div className="flex gap-2">
+            <div className="rounded-xl p-3 space-y-2.5" style={{ border: '1px solid hsl(var(--pt-border))' }}>
+              <p className="text-[13px] font-semibold">Send the code to</p>
+              <div className="st-seg">
                 <button
                   type="button"
                   disabled={!email}
+                  aria-pressed={channel === 'email'}
                   onClick={() => { setChannel('email'); setOtpSent(false); setCode(''); }}
-                  className={`flex-1 text-xs rounded-lg px-2 py-2 border ${channel === 'email' ? 'btn-primary border-transparent' : 'pt-chip'}`}
                   title={email || 'No email on account'}
                 >
                   Email{email ? '' : ' (missing)'}
@@ -501,39 +574,40 @@ function PasswordModal({
                 <button
                   type="button"
                   disabled={!phone}
+                  aria-pressed={channel === 'phone'}
                   onClick={() => { setChannel('phone'); setOtpSent(false); setCode(''); }}
-                  className={`flex-1 text-xs rounded-lg px-2 py-2 border ${channel === 'phone' ? 'btn-primary border-transparent' : 'pt-chip'}`}
                   title={phone || 'No WhatsApp number on account'}
                 >
                   WhatsApp{phone ? '' : ' (missing)'}
                 </button>
               </div>
               {!email && !phone && (
-                <p className="text-[11px]" style={{ color: 'hsl(0 65% 48%)' }}>
-                  Add an email or WhatsApp number under Contact verification first.
-                </p>
+                <p className="st-error">Add an email or WhatsApp number under Contact verification first.</p>
               )}
               {!otpSent ? (
                 <button
                   type="button"
                   onClick={sendOtp}
                   disabled={busy || (!email && !phone) || (channel === 'email' ? !email : !phone)}
-                  className="btn-primary text-xs w-full"
+                  className="st-btn primary w-full"
                 >
                   {busy ? 'Sending…' : 'Send code'}
                 </button>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-[11px] pt-muted">Code sent{masked ? ` to ${masked}` : ''}</p>
+                  <label className="text-[12.5px] block" style={{ color: 'hsl(var(--pt-muted))' }} htmlFor="pw-code">
+                    Code sent{masked ? ` to ${masked}` : ''}
+                  </label>
                   <input
+                    id="pw-code"
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    className="input-field text-sm"
+                    className="st-input"
                     placeholder="6-digit code"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                   />
-                  <button type="button" onClick={sendOtp} disabled={busy} className="pt-chip text-xs w-full">
+                  <button type="button" onClick={sendOtp} disabled={busy} className="st-btn w-full">
                     Resend code
                   </button>
                 </div>
@@ -542,7 +616,7 @@ function PasswordModal({
           )}
 
           <div>
-            <label className="text-xs pt-muted mb-1 block" htmlFor="pw-new">
+            <label className="text-[12.5px] font-semibold mb-1 block" style={{ color: 'hsl(var(--pt-muted))' }} htmlFor="pw-new">
               {hasPassword ? 'New password' : 'Password'}
             </label>
             <input
@@ -551,37 +625,37 @@ function PasswordModal({
               autoComplete="new-password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
-              className="input-field text-sm"
+              className="st-input"
               placeholder="At least 8 characters"
             />
           </div>
           <div>
-            <label className="text-xs pt-muted mb-1 block" htmlFor="pw-confirm">Confirm password</label>
+            <label className="text-[12.5px] font-semibold mb-1 block" style={{ color: 'hsl(var(--pt-muted))' }} htmlFor="pw-confirm">Confirm password</label>
             <input
               id="pw-confirm"
               type={show ? 'text' : 'password'}
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="input-field text-sm"
-              placeholder="Re-enter password"
+              className="st-input"
+              placeholder="Type it again"
             />
           </div>
-          <label className="flex items-center gap-2 text-xs text-gray-500 cursor-pointer select-none">
-            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+          <label className="flex items-center gap-2 text-[13px] cursor-pointer select-none" style={{ color: 'hsl(var(--ink-soft))' }}>
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} className="w-4 h-4" />
             Show passwords
           </label>
 
-          {err && <p className="text-[11px]" style={{ color: 'hsl(0 65% 48%)' }}>{err}</p>}
+          {err && <p className="st-error" role="alert">{err}</p>}
 
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={onClose} className="pt-chip flex-1">Cancel</button>
+            <button type="button" onClick={onClose} className="st-btn flex-1">Cancel</button>
             <button
               type="submit"
               disabled={busy || (hasPassword && !otpSent)}
-              className="btn-primary text-xs flex-1"
+              className="st-btn primary flex-1"
             >
-              {busy ? 'Saving…' : (hasPassword ? 'Update password' : 'Create password')}
+              {busy ? 'Saving…' : (hasPassword ? 'Change password' : 'Create password')}
             </button>
           </div>
         </form>
@@ -607,6 +681,7 @@ function ContactRow({ channel, Icon, label, value, verified, statusKnown, canVer
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => { setInput(value || ''); }, [value]);
+  const inputId = `st-contact-${channel}`;
 
   async function save() {
     const v = input.trim();
@@ -621,33 +696,39 @@ function ContactRow({ channel, Icon, label, value, verified, statusKnown, canVer
   }
 
   return (
-    <div className="flex items-start gap-3">
-      <Icon size={16} className="text-gray-400 shrink-0 mt-0.5" />
+    <div className="st-row !items-start">
+      <span className="st-row-icon" aria-hidden><Icon size={18} /></span>
       <div className="min-w-0 flex-1">
-        <p className="text-xs text-gray-500">{label}</p>
         {editing ? (
-          <div className="mt-1 flex flex-wrap gap-2">
-            <input value={input} onChange={e => setInput(e.target.value)} type={channel === 'email' ? 'email' : 'tel'}
-              className="input-field text-sm flex-1 min-w-0" placeholder={channel === 'email' ? 'you@example.com' : '9876543210'} autoFocus />
-            <button onClick={save} disabled={busy} className="btn-primary text-xs shrink-0">{busy ? '…' : 'Save'}</button>
-            <button onClick={() => { setEditing(false); setErr(''); setInput(value || ''); }} className="pt-chip text-xs shrink-0">Cancel</button>
-          </div>
+          <>
+            <label htmlFor={inputId} className="st-sub block mb-1">{label}</label>
+            <div className="flex flex-wrap gap-2">
+              <input id={inputId} value={input} onChange={e => setInput(e.target.value)} type={channel === 'email' ? 'email' : 'tel'}
+                className="st-input flex-1 min-w-[10rem]" placeholder={channel === 'email' ? 'you@example.com' : '10-digit mobile'} autoFocus
+                onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setEditing(false); setErr(''); setInput(value || ''); } }} />
+              <button type="button" onClick={save} disabled={busy} className="st-btn primary">{busy ? 'Saving…' : 'Save'}</button>
+              <button type="button" onClick={() => { setEditing(false); setErr(''); setInput(value || ''); }} className="st-btn">Cancel</button>
+            </div>
+          </>
         ) : (
-          <p className="text-sm text-gray-200 truncate">{value || <span className="text-gray-500">Not added</span>}</p>
+          <>
+            <p className="st-sub">{label}</p>
+            <p className="st-value truncate">{value || <span style={{ color: 'hsl(var(--pt-muted))' }}>Not added</span>}</p>
+          </>
         )}
-        {err && <p className="text-[11px] mt-1" style={{ color: 'hsl(0 65% 48%)' }}>{err}</p>}
+        {err && <p className="st-error mt-1" role="alert">{err}</p>}
       </div>
       {!editing && (
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="st-actions">
           {value && statusKnown && (verified ? (
-            <span className="badge badge-success flex items-center gap-1"><SealCheck size={12} weight="fill" /> Verified</span>
+            <span className="st-status ok"><SealCheck size={13} weight="fill" aria-hidden /> Verified</span>
           ) : canVerify ? (
-            <button onClick={onVerify} className="btn-primary text-xs">Verify</button>
+            <button type="button" onClick={onVerify} className="st-btn sm primary">Verify</button>
           ) : (
-            <span className="badge flex items-center gap-1"><WarningCircle size={12} /> Not verified</span>
+            <span className="st-status wait"><WarningCircle size={13} aria-hidden /> Not verified</span>
           ))}
-          <button onClick={() => setEditing(true)} className="pt-muted hover:text-ink transition-colors" title={value ? `Change ${label}` : `Add ${label}`} aria-label={value ? `Change ${label}` : `Add ${label}`}>
-            <PencilSimple size={15} />
+          <button type="button" onClick={() => setEditing(true)} className="st-btn icon" title={value ? `Change ${label}` : `Add ${label}`} aria-label={value ? `Change ${label}` : `Add ${label}`}>
+            <PencilSimple size={16} aria-hidden />
           </button>
         </div>
       )}
