@@ -40,8 +40,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         >
           <div className="flex items-start gap-3 px-5 pt-5 pb-3">
             <div className="flex-1 min-w-0">
-              <D.Title className="pt-display text-[17px] font-bold cx-ink">{title}</D.Title>
-              {description && <D.Description className="text-[13px] cx-muted mt-1">{description}</D.Description>}
+              <D.Title className="pt-display text-[17px] font-bold hub-ink">{title}</D.Title>
+              {description && <D.Description className="text-[13px] hub-muted mt-1">{description}</D.Description>}
             </div>
             <D.Close asChild>
               <button type="button" className="cx-iconbtn sm -mr-1" aria-label="Close"><X size={16} /></button>
@@ -80,8 +80,8 @@ export function ConfirmDialog({ open, onClose, title, body, confirmLabel, danger
       title={title}
       description={body}
       footer={<>
-        <button type="button" className="cx-btn ghost" onClick={close} disabled={busy}>Cancel</button>
-        <button type="button" className={`cx-btn ${danger ? 'danger' : 'primary'}`} onClick={run} disabled={busy}>{busy ? 'Working…' : confirmLabel}</button>
+        <button type="button" className="hub-btn ghost" onClick={close} disabled={busy}>Cancel</button>
+        <button type="button" className={`hub-btn ${danger ? 'destructive' : 'primary'}`} onClick={run} disabled={busy}>{busy ? 'Working…' : confirmLabel}</button>
       </>}
     >
       {error && <p role="alert" className="text-[13px]" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}

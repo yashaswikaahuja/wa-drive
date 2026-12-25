@@ -64,33 +64,33 @@ export function CustomerList({ households, loading, error, onRetry, selected, on
     body = (
       <div className="p-3 space-y-3" aria-busy="true" aria-label="Loading customers">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex items-center gap-3"><div className="cx-skel w-9 h-9" /><div className="flex-1 space-y-1.5"><div className="cx-skel h-3 w-2/3" /><div className="cx-skel h-2.5 w-1/3" /></div></div>
+          <div key={i} className="flex items-center gap-3"><div className="hub-skel w-9 h-9" /><div className="flex-1 space-y-1.5"><div className="hub-skel h-3 w-2/3" /><div className="hub-skel h-2.5 w-1/3" /></div></div>
         ))}
       </div>
     );
   } else if (error && !households.length) {
     body = (
       <div role="alert" className="p-6 text-center">
-        <p className="text-[14px] font-semibold cx-ink">Could not load customers</p>
-        <p className="text-[13px] cx-muted mt-1">{error}</p>
-        <button type="button" className="cx-btn mt-3" onClick={onRetry}>Try again</button>
+        <p className="text-[14px] font-semibold hub-ink">Could not load customers</p>
+        <p className="text-[13px] hub-muted mt-1">{error}</p>
+        <button type="button" className="hub-btn mt-3" onClick={onRetry}>Try again</button>
       </div>
     );
   } else if (!households.length) {
     body = (
       <div className="p-6 text-center">
-        <Users size={32} className="mx-auto cx-muted" aria-hidden />
-        <p className="text-[14px] font-semibold cx-ink mt-2">No customers yet</p>
-        <p className="text-[13px] cx-muted mt-1">Add one here, or they appear when they send documents on WhatsApp.</p>
-        <button type="button" className="cx-btn primary mt-3" onClick={onNew}>New customer</button>
+        <Users size={32} className="mx-auto hub-muted" aria-hidden />
+        <p className="text-[14px] font-semibold hub-ink mt-2">No customers yet</p>
+        <p className="text-[13px] hub-muted mt-1">Add one here, or they appear when they send documents on WhatsApp.</p>
+        <button type="button" className="hub-btn primary mt-3" onClick={onNew}>New customer</button>
       </div>
     );
   } else if (!rows.length) {
     body = (
       <div className="p-6 text-center">
-        <p className="text-[14px] font-semibold cx-ink">No customer matches “{query.trim()}”</p>
-        <p className="text-[13px] cx-muted mt-1">Try the phone digits or another spelling.</p>
-        <button type="button" className="cx-btn mt-3" onClick={onNew}>Add as new customer</button>
+        <p className="text-[14px] font-semibold hub-ink">No customer matches “{query.trim()}”</p>
+        <p className="text-[13px] hub-muted mt-1">Try the phone digits or another spelling.</p>
+        <button type="button" className="hub-btn mt-3" onClick={onNew}>Add as new customer</button>
       </div>
     );
   } else {
@@ -120,24 +120,24 @@ export function CustomerList({ households, loading, error, onRetry, selected, on
             </li>
           );
         })}
-        {rows.length > MAX_ROWS && <li className="px-4 py-3 text-[12px] cx-muted">Showing {MAX_ROWS} of {rows.length}. Type to narrow the list.</li>}
+        {rows.length > MAX_ROWS && <li className="px-4 py-3 text-[12px] hub-muted">Showing {MAX_ROWS} of {rows.length}. Type to narrow the list.</li>}
       </ul>
     );
   }
 
   return (
-    <div className="cx-card cx-list-card flex flex-col min-h-0 lg:h-full">
+    <div className="hub-card cx-list-card flex flex-col min-h-0 lg:h-full">
       <div className="cx-list-head p-3 space-y-2.5 border-b" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
         <div className="relative">
-          <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 cx-muted" aria-hidden />
+          <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 hub-muted" aria-hidden />
           <input
-            id="cx-search" type="search" className="cx-input cx-search" value={query} onChange={(e) => setQuery(e.target.value)}
+            id="cx-search" type="search" className="hub-input cx-search" value={query} onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onSearchKey} placeholder="Name or phone" aria-label="Search customers by name or phone" autoComplete="off" enterKeyHint="search"
           />
         </div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] cx-muted" aria-live="polite">{meta}</span>
-          <div className="cx-seg" role="group" aria-label="Sort customers">
+          <span className="text-[12px] hub-muted" aria-live="polite">{meta}</span>
+          <div className="hub-seg" role="group" aria-label="Sort customers">
             <button type="button" aria-pressed={sort === 'recent'} onClick={() => setSort('recent')}>Recent</button>
             <button type="button" aria-pressed={sort === 'name'} onClick={() => setSort('name')}>A–Z</button>
           </div>

@@ -1,0 +1,124 @@
+/*
+ * Shared Hub UI primitives (`hub-*`). Loaded once in main.tsx, after globals.css.
+ * Pages keep only their own layout in their CSS file (customers.css, wa.css, files.css, ...)
+ * and use these for cards, text, buttons, inputs, segmented controls, chips, status pills,
+ * skeletons and dialogs, so the same control looks the same on every screen.
+ *
+ * Tokens live on :root so dialogs and menus rendered in a portal get them too.
+ * `--accent-ink` is the marigold text colour with 4.5:1 on white (plain --marigold-deep is ~3.6:1).
+ */
+:root { --accent-ink: 18 85% 38%; --ok-ink: 142 64% 28%; --danger-ink: 0 65% 40%; }
+html[data-theme="dark"] { --accent-ink: var(--marigold-deep); --ok-ink: var(--whatsapp); --danger-ink: var(--chaos); }
+
+/* ---------- Surfaces and text ---------- */
+.hub-card { background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border)); border-radius: 0.875rem; box-shadow: var(--shadow-paper); }
+.hub-muted { color: hsl(var(--pt-muted)); }
+.hub-ink { color: hsl(var(--pt-ink)); }
+.hub-accent { color: hsl(var(--accent-ink)); }
+.hub-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: hsl(var(--pt-muted)); }
+.hub-link {
+  font-size: 13px; font-weight: 600; color: hsl(var(--accent-ink));
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+}
+.hub-link:hover { text-decoration-thickness: 2px; }
+
+.hub-skel { background: hsl(var(--pt-secondary) / 0.7); border-radius: 0.5rem; animation: hub-skel-pulse 1.4s ease-in-out infinite; }
+@keyframes hub-skel-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .hub-skel { animation: none; } }
+
+/* ---------- Buttons ---------- */
+.hub-btn {
+  position: relative; /* keeps a visually hidden file input ("Upload") inside the button */
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; flex-shrink: 0;
+  height: 2.5rem; min-width: 2.5rem; padding: 0 0.95rem; border-radius: 999px;
+  font-size: 13.5px; font-weight: 600; white-space: nowrap; text-decoration: none;
+  background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+}
+.hub-btn:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
+.hub-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.hub-btn.sm { height: 2.1rem; min-width: 2.1rem; padding: 0 0.75rem; font-size: 12.5px; }
+.hub-btn.lg { height: 2.75rem; padding: 0 1.125rem; font-size: 14px; }
+.hub-btn.icon { width: 2.5rem; padding: 0; }
+.hub-btn.sm.icon { width: 2.1rem; }
+.hub-btn.block { width: 100%; }
+/* Filled marigold: the one main action on a screen. */
+.hub-btn.primary { background: hsl(var(--accent-ink)); color: #fff; border-color: transparent; }
+.hub-btn.primary:hover:not(:disabled) { background: hsl(var(--accent-ink)); filter: brightness(1.08); }
+html[data-theme="dark"] .hub-btn.primary { color: hsl(0 0% 6%); }
+/* Filled WhatsApp green. */
+.hub-btn.wa { background: hsl(var(--whatsapp)); color: #fff; border-color: transparent; }
+.hub-btn.wa:hover:not(:disabled) { background: hsl(var(--whatsapp)); filter: brightness(1.06); }
+/* Red text: Sign out, Revoke. */
+.hub-btn.danger { color: hsl(var(--danger-ink)); }
+/* Filled red: confirm a delete. */
+.hub-btn.destructive { background: hsl(var(--chaos)); color: #fff; border-color: transparent; }
+.hub-btn.destructive:hover:not(:disabled) { background: hsl(var(--chaos)); filter: brightness(1.06); }
+.hub-btn.soft { background: hsl(var(--pt-secondary)); border-color: transparent; }
+.hub-btn.ghost { background: transparent; border-color: transparent; }
+.hub-btn.ghost:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
+@media (pointer: coarse) { .hub-btn { height: 2.75rem; min-width: 2.75rem; } .hub-btn.icon { width: 2.75rem; } .hub-btn.sm { height: 2.5rem; min-width: 2.5rem; } .hub-btn.sm.icon { width: 2.5rem; } }
+
+/* ---------- Inputs ---------- */
+/* 16 px on touch screens stops iOS Safari zooming the page when a box gets focus. */
+.hub-input {
+  width: 100%; height: 2.75rem; padding: 0 0.8rem; border-radius: 0.7rem; font-size: 16px;
+  background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+}
+@media (pointer: fine) { .hub-input { height: 2.5rem; font-size: 14px; } }
+.hub-input::placeholder { color: hsl(var(--pt-muted)); }
+.hub-input:focus { outline: none; border-color: hsl(var(--marigold)); box-shadow: 0 0 0 3px hsl(var(--marigold) / 0.2); }
+.hub-input:disabled { opacity: 0.5; }
+.hub-input[aria-invalid="true"] { border-color: hsl(var(--chaos)); }
+.hub-label { display: block; margin-bottom: 0.3rem; font-size: 12.5px; font-weight: 600; color: hsl(var(--pt-muted)); }
+.hub-error { font-size: 12.5px; color: hsl(var(--danger-ink)); }
+
+/* ---------- Segmented control (sort, view, channel) ---------- */
+.hub-seg { display: inline-flex; flex-shrink: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 0.15rem; padding: 0.2rem; border-radius: 999px; background: hsl(var(--pt-secondary)); }
+.hub-seg::-webkit-scrollbar { display: none; }
+.hub-seg.block { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; }
+.hub-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; height: 2.1rem; min-width: 2.25rem; padding: 0 0.8rem; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; color: hsl(var(--pt-muted)); }
+@media (pointer: coarse) { .hub-seg button { height: 2.4rem; } }
+.hub-seg button:hover:not(:disabled) { color: hsl(var(--pt-ink)); }
+.hub-seg button:disabled { opacity: 0.45; }
+.hub-seg button[aria-pressed="true"] { background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); box-shadow: 0 1px 2px hsl(220 30% 8% / 0.12); }
+
+/* ---------- Filter chips (one chosen at a time) ---------- */
+.hub-chip {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.4rem; height: 2.25rem; padding: 0 0.875rem; border-radius: 999px;
+  font-size: 13px; font-weight: 600; white-space: nowrap; background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border));
+}
+@media (pointer: coarse) { .hub-chip { height: 2.5rem; } }
+.hub-chip:hover { background: hsl(var(--pt-secondary)); }
+.hub-chip[aria-pressed="true"], .hub-chip[aria-selected="true"] { background: hsl(var(--pt-ink)); color: hsl(var(--pt-card)); border-color: transparent; }
+.hub-chip .n { font-size: 11.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+
+/* ---------- Status pills ---------- */
+.hub-status { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.6rem; padding: 0 0.6rem; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.hub-status.dot::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
+.hub-status.ok { background: hsl(var(--whatsapp) / 0.13); color: hsl(var(--ok-ink)); }
+.hub-status.off { background: hsl(var(--chaos) / 0.12); color: hsl(var(--danger-ink)); }
+.hub-status.wait { background: hsl(var(--marigold) / 0.15); color: hsl(var(--accent-ink)); }
+.hub-status.muted { background: hsl(var(--pt-secondary)); color: hsl(var(--pt-muted)); }
+
+/* ---------- On/off switch ---------- */
+.hub-switch { position: relative; width: 3rem; height: 1.75rem; flex-shrink: 0; border-radius: 999px; background: hsl(var(--pt-border)); transition: background 0.15s; }
+.hub-switch::after { content: ''; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px hsl(220 30% 8% / 0.3); transition: transform 0.15s; }
+.hub-switch[aria-checked="true"] { background: hsl(var(--whatsapp)); }
+.hub-switch[aria-checked="true"]::after { transform: translateX(1.25rem); }
+.hub-switch:disabled { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .hub-switch, .hub-switch::after { transition: none; } }
+
+/* ---------- Dialogs (non-Radix) ---------- */
+/* Centered; add `sheet` to the overlay to slide it up from the bottom on phones. */
+.hub-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1rem; background: hsl(220 30% 6% / 0.55); }
+.hub-dialog { width: 100%; max-width: 28rem; max-height: 88dvh; overflow-y: auto; padding: 1.25rem; border-radius: 1rem; background: hsl(var(--pt-card)); color: hsl(var(--pt-ink)); border: 1px solid hsl(var(--pt-border)); box-shadow: var(--shadow-lift); }
+.hub-dialog.wide { max-width: 36rem; }
+@media (max-width: 639px) {
+  .hub-overlay.sheet { align-items: flex-end; padding: 0; }
+  .hub-overlay.sheet > .hub-dialog { max-width: none; border-radius: 1rem 1rem 0 0; max-height: 92dvh; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+}
+
+/* ---------- Focus ---------- */
+:is(.hub-btn, .hub-seg button, .hub-chip, .hub-switch):focus-visible, .hub-btn:has(input:focus-visible) {
+  outline: 2px solid hsl(var(--marigold)); outline-offset: 2px;
+}

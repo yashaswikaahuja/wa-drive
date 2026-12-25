@@ -73,24 +73,24 @@ export default function Customers() {
   if (showDetail) {
     if (!phone) {
       detail = (
-        <div className="cx-card p-10 text-center">
-          <Users size={36} className="mx-auto cx-muted" aria-hidden />
-          <p className="text-[15px] font-semibold cx-ink mt-3">Pick a customer</p>
-          <p className="text-[13px] cx-muted mt-1">Their details and documents open here.</p>
+        <div className="hub-card p-10 text-center">
+          <Users size={36} className="mx-auto hub-muted" aria-hidden />
+          <p className="text-[15px] font-semibold hub-ink mt-3">Pick a customer</p>
+          <p className="text-[13px] hub-muted mt-1">Their details and documents open here.</p>
         </div>
       );
     } else if (households.loading) {
-      detail = <div className="space-y-3" aria-busy="true" aria-label="Loading customer"><div className="cx-skel h-36" /><div className="cx-skel h-64" /></div>;
+      detail = <div className="space-y-3" aria-busy="true" aria-label="Loading customer"><div className="hub-skel h-36" /><div className="hub-skel h-64" /></div>;
     } else if (!household) {
       detail = (
-        <div role={households.error ? 'alert' : undefined} className="cx-card p-6 text-center">
-          <p className="text-[15px] font-semibold cx-ink">{households.error ? 'Could not load this customer' : 'Customer not found'}</p>
-          <p className="text-[13px] cx-muted mt-1">
+        <div role={households.error ? 'alert' : undefined} className="hub-card p-6 text-center">
+          <p className="text-[15px] font-semibold hub-ink">{households.error ? 'Could not load this customer' : 'Customer not found'}</p>
+          <p className="text-[13px] hub-muted mt-1">
             {households.error || <>No one is saved on <span className="font-mono">{phone}</span>. The profile may have been deleted, or it uses another number.</>}
           </p>
           <div className="mt-4 flex justify-center gap-2">
-            {households.error && <button type="button" className="cx-btn" onClick={() => void households.reload()}>Try again</button>}
-            <button type="button" className="cx-btn primary" onClick={() => navigate('/app/customers')}>All customers</button>
+            {households.error && <button type="button" className="hub-btn" onClick={() => void households.reload()}>Try again</button>}
+            <button type="button" className="hub-btn primary" onClick={() => navigate('/app/customers')}>All customers</button>
           </div>
         </div>
       );
@@ -122,7 +122,7 @@ export default function Customers() {
         // Phone: just the title, so the search and the list start on the first screen. New customer
         // is the round button at the bottom right, where the thumb is.
         <>
-          <h1 className="pt-display text-[1.5rem] font-bold tracking-tight leading-tight cx-ink mb-3">Customers</h1>
+          <h1 className="pt-display text-[1.5rem] font-bold tracking-tight leading-tight hub-ink mb-3">Customers</h1>
           <button type="button" className="cx-fab" onClick={() => setCreating(true)} aria-label="New customer"><Plus size={20} weight="bold" aria-hidden /><span>New</span></button>
         </>
       ))}

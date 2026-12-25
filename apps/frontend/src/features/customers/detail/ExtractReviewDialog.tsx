@@ -44,8 +44,8 @@ export function ExtractReviewDialog({ suggestions, phone, saving, error, onClose
     <Dialog open={!!suggestions} onClose={() => { if (!saving) onClose(); }} size="lg" title="Check what was read"
       description="Untick anything wrong or not needed. Edit a value to correct it."
       footer={<>
-        <button type="button" className="cx-btn ghost" onClick={onClose} disabled={saving}>Cancel</button>
-        <button type="button" className="cx-btn primary" disabled={saving || !picked || (target.chooseProfile && !target.chosenPersonId)}
+        <button type="button" className="hub-btn ghost" onClick={onClose} disabled={saving}>Cancel</button>
+        <button type="button" className="hub-btn primary" disabled={saving || !picked || (target.chooseProfile && !target.chosenPersonId)}
           onClick={() => onConfirm(accepted, target)}>
           {saving ? 'Saving…' : `Save ${picked} detail${picked === 1 ? '' : 's'}`}
         </button>
@@ -54,7 +54,7 @@ export function ExtractReviewDialog({ suggestions, phone, saving, error, onClose
       <ExtractProfileTarget value={target} onChange={setTarget} phone={phone}
         hint="Only people on this phone. Pick who these details belong to, for example a passbook with no name." />
       {!entries.length ? (
-        <p className="text-[13px] cx-muted">Nothing could be read from this document.</p>
+        <p className="text-[13px] hub-muted">Nothing could be read from this document.</p>
       ) : (
         <ul className="space-y-2 mt-2">
           {entries.map(([k]) => {
@@ -63,8 +63,8 @@ export function ExtractReviewDialog({ suggestions, phone, saving, error, onClose
             return (
               <li key={k} className="grid grid-cols-[auto_9rem_minmax(0,1fr)] items-center gap-2">
                 <input id={id} type="checkbox" checked={on} onChange={() => toggle(k)} className="w-4 h-4" style={{ accentColor: 'hsl(var(--marigold))' }} />
-                <label htmlFor={id} className="text-[12px] cx-muted truncate">{labelForProfileKey(k)}</label>
-                <input className="cx-input h-9 text-[13px]" value={valueOf(k)} disabled={!on} aria-label={labelForProfileKey(k)} onChange={(e) => edit(k, e.target.value)} />
+                <label htmlFor={id} className="text-[12px] hub-muted truncate">{labelForProfileKey(k)}</label>
+                <input className="hub-input h-9 text-[13px]" value={valueOf(k)} disabled={!on} aria-label={labelForProfileKey(k)} onChange={(e) => edit(k, e.target.value)} />
               </li>
             );
           })}

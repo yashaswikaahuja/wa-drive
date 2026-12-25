@@ -27,7 +27,7 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
 
   return (
     <section aria-labelledby="cx-profile-h" className="space-y-3">
-      <h2 id="cx-profile-h" className="cx-eyebrow px-1">Details</h2>
+      <h2 id="cx-profile-h" className="hub-eyebrow px-1">Details</h2>
       {shown.map((s) => {
         const showEmpty = !!open[s.id];
         const empty = s.fields.length - s.filled;
@@ -35,11 +35,11 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
         const fields = showEmpty ? s.fields : s.fields.filter((f) => f.value || f.key === editing);
         const bodyId = `cx-sec-${s.id}`;
         return (
-          <div key={s.id} className="cx-card overflow-hidden" data-section={s.id}>
+          <div key={s.id} className="hub-card overflow-hidden" data-section={s.id}>
             <div className="flex items-center gap-3 px-4 pt-3.5 pb-1">
-              <h3 className="flex-1 min-w-0 text-[14px] font-semibold cx-ink truncate">{s.title}</h3>
+              <h3 className="flex-1 min-w-0 text-[14px] font-semibold hub-ink truncate">{s.title}</h3>
               {empty > 0 && (
-                <button type="button" className="cx-link shrink-0" aria-expanded={showEmpty} aria-controls={bodyId} onClick={() => onToggle(s.id)}>
+                <button type="button" className="hub-link shrink-0" aria-expanded={showEmpty} aria-controls={bodyId} onClick={() => onToggle(s.id)}>
                   {showEmpty ? 'Hide empty' : `Show ${empty} empty`}
                 </button>
               )}
@@ -56,11 +56,11 @@ export function ProfileSections({ sections, flat, editing, flash, open, onToggle
           </div>
         );
       })}
-      <div className="cx-card p-4">
-        <h3 className="text-[14px] font-semibold cx-ink">Add more details</h3>
+      <div className="hub-card p-4">
+        <h3 className="text-[14px] font-semibold hub-ink">Add more details</h3>
         <div className="flex flex-wrap gap-2 mt-2.5">
           {unused.map((s) => (
-            <button key={s.id} type="button" className="cx-btn" onClick={() => {
+            <button key={s.id} type="button" className="hub-btn" onClick={() => {
               onToggle(s.id);
               // The button leaves with the click; continue at the first field of the new section.
               requestAnimationFrame(() => {
@@ -88,7 +88,7 @@ function AddField({ onAdd }: { onAdd: (key: string, value: string) => Promise<vo
   const [error, setError] = useState('');
   const key = fieldKeyFrom(name);
   if (!adding) {
-    return <button type="button" className="cx-btn ghost" onClick={() => setAdding(true)}><Plus size={14} aria-hidden /> Other field</button>;
+    return <button type="button" className="hub-btn ghost" onClick={() => setAdding(true)}><Plus size={14} aria-hidden /> Other field</button>;
   }
   const save = async () => {
     if (!key || !value.trim()) { setError('Enter a field name and a value.'); return; }
@@ -98,14 +98,14 @@ function AddField({ onAdd }: { onAdd: (key: string, value: string) => Promise<vo
   return (
     <div className="w-full space-y-2 pt-1">
       <div className="grid gap-2 sm:grid-cols-2">
-        <input className="cx-input" placeholder="Field name, e.g. Caste certificate no." aria-label="New field name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <input className="cx-input" placeholder="Value" aria-label="New field value" value={value} onChange={(e) => setValue(e.target.value)}
+        <input className="hub-input" placeholder="Field name, e.g. Caste certificate no." aria-label="New field name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <input className="hub-input" placeholder="Value" aria-label="New field value" value={value} onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setAdding(false); }} />
       </div>
       {error && <p role="alert" className="text-[12px]" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
       <div className="flex gap-2">
-        <button type="button" className="cx-btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save field'}</button>
-        <button type="button" className="cx-btn ghost" onClick={() => { setAdding(false); setError(''); }} disabled={busy}>Cancel</button>
+        <button type="button" className="hub-btn primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save field'}</button>
+        <button type="button" className="hub-btn ghost" onClick={() => { setAdding(false); setError(''); }} disabled={busy}>Cancel</button>
       </div>
     </div>
   );

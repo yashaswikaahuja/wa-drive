@@ -49,7 +49,7 @@ export function PeopleTabs({ people, selectedId, onSelect, onAdd }: {
           })}
         </div>
       )}
-      <button type="button" className={people.length > 1 ? 'cx-iconbtn' : 'cx-link inline-flex items-center gap-1.5'} onClick={onAdd}
+      <button type="button" className={people.length > 1 ? 'cx-iconbtn' : 'hub-link inline-flex items-center gap-1.5'} onClick={onAdd}
         aria-label="Add family member" title="Add family member">
         <UserPlus size={people.length > 1 ? 18 : 15} aria-hidden />{people.length > 1 ? null : 'Add family member'}
       </button>

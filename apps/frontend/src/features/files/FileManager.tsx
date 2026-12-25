@@ -1249,7 +1249,7 @@ export default function FileManager() {
           {isNarrow ? (
             <button
               type="button"
-              className="fm-btn icon"
+              className="hub-btn icon"
               onClick={() => {
                 setFolderNavSearch('');
                 setFoldersOpen(true);
@@ -1264,7 +1264,7 @@ export default function FileManager() {
           {!atRoot && (
             <button
               type="button"
-              className="fm-btn icon"
+              className="hub-btn icon"
               onClick={goUp}
               title={personLabel ? `Back to ${activeFolder?.name || 'customer'}` : 'Back to customers'}
               aria-label={isNarrow ? 'Back' : 'Up'}
@@ -1299,7 +1299,7 @@ export default function FileManager() {
           </div>
           <button
             type="button"
-            className="fm-btn icon"
+            className="hub-btn icon"
             onClick={load}
             disabled={loading}
             title="Refresh"
@@ -1309,7 +1309,7 @@ export default function FileManager() {
           </button>
           <button
             type="button"
-            className={`fm-btn ${isNarrow ? 'icon' : ''} ${canUpload ? 'primary' : ''}`}
+            className={`hub-btn ${isNarrow ? 'icon' : ''} ${canUpload ? 'primary' : ''}`}
             disabled={uploading || !canUpload}
             title={canUpload ? 'Upload files into this folder' : 'Open a customer folder to upload into it'}
             aria-label="Upload"
@@ -1364,7 +1364,7 @@ export default function FileManager() {
             )}
           </label>
           {showingFiles && (
-            <div className="fm-seg" role="group" aria-label="View">
+            <div className="hub-seg" role="group" aria-label="View">
               <button type="button" aria-pressed={view === 'grid'} aria-label="Grid view" title="Grid view" onClick={() => setView('grid')}>
                 <SquaresFour size={17} aria-hidden />
               </button>
@@ -1396,7 +1396,7 @@ export default function FileManager() {
                       setTypeFilter(chip.id);
                       clearSelection();
                     }}
-                    className="fm-chip"
+                    className="hub-chip"
                   >
                     {chip.label}
                     <span className="n">{count}</span>
@@ -1404,7 +1404,7 @@ export default function FileManager() {
                 );
               })}
             </div>
-            <div className="fm-seg" role="group" aria-label="Sort files">
+            <div className="hub-seg" role="group" aria-label="Sort files">
               {SORT_MODES.map((mode) => (
                 <button
                   key={mode.id}
@@ -1563,11 +1563,11 @@ export default function FileManager() {
             <div className="flex flex-wrap items-center gap-2 mb-3">
               {activePerson ? (
                 <>
-                  <button type="button" className="fm-btn" onClick={(e) => { e.stopPropagation(); setRenaming(activePerson); }}>
+                  <button type="button" className="hub-btn" onClick={(e) => { e.stopPropagation(); setRenaming(activePerson); }}>
                     <PencilSimple size={15} aria-hidden /> Rename
                   </button>
                   {phonePeople.length > 1 && (
-                    <button type="button" className="fm-btn" onClick={(e) => { e.stopPropagation(); setMerging(activePerson); }}>
+                    <button type="button" className="hub-btn" onClick={(e) => { e.stopPropagation(); setMerging(activePerson); }}>
                       <ArrowsMerge size={15} aria-hidden /> Merge into…
                     </button>
                   )}
@@ -1654,11 +1654,11 @@ export default function FileManager() {
                   </p>
                   <div className="flex flex-wrap justify-center gap-2">
                     {typeFilter !== 'all' && !search && (
-                      <button type="button" className="fm-btn" onClick={() => setTypeFilter('all')}>
+                      <button type="button" className="hub-btn" onClick={() => setTypeFilter('all')}>
                         Show all types
                       </button>
                     )}
-                    <button type="button" className="fm-btn" onClick={goUp}>
+                    <button type="button" className="hub-btn" onClick={goUp}>
                       {backLabel}
                     </button>
                   </div>
@@ -1730,7 +1730,7 @@ export default function FileManager() {
                   <p className="text-sm mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
                     {atRecent ? 'No recent files yet.' : 'No files in this folder.'}
                   </p>
-                  <button type="button" className="fm-btn" onClick={goUp}>
+                  <button type="button" className="hub-btn" onClick={goUp}>
                     {backLabel}
                   </button>
                 </div>

@@ -77,13 +77,13 @@ export default function Operators() {
         title="Operators"
         subtitle="People who can sign in to this workspace"
         actions={
-          <button type="button" onClick={() => setShowCreate(true)} className="st-btn primary">
+          <button type="button" onClick={() => setShowCreate(true)} className="hub-btn primary">
             <UserPlus size={17} weight="bold" aria-hidden /> Add member
           </button>
         }
       />
 
-      <section className="st-card !overflow-visible" aria-labelledby="op-list">
+      <section className="hub-card st-card !overflow-visible" aria-labelledby="op-list">
         <div className="st-cardhead">
           <UsersThree size={18} aria-hidden />
           <h2 id="op-list">Members</h2>
@@ -118,7 +118,7 @@ export default function Operators() {
             <p className="text-[13px] mt-1 max-w-xs" style={{ color: 'hsl(var(--pt-muted))' }}>
               Add operators so your staff can sign in with their own phone or email.
             </p>
-            <button type="button" onClick={() => setShowCreate(true)} className="st-btn primary mt-4">
+            <button type="button" onClick={() => setShowCreate(true)} className="hub-btn primary mt-4">
               <UserPlus size={17} weight="bold" aria-hidden /> Add member
             </button>
           </div>
@@ -132,7 +132,7 @@ export default function Operators() {
                   <span
                     className="st-row-icon"
                     aria-hidden
-                    style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--st-accent-ink))', fontWeight: 700 }}
+                    style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--accent-ink))', fontWeight: 700 }}
                   >
                     {labelOf(u)[0]?.toUpperCase()}
                   </span>
@@ -144,17 +144,17 @@ export default function Operators() {
                     <p className="st-sub truncate">{[u.email, u.phone].filter(Boolean).join(' · ') || 'No email or phone'}</p>
                   </div>
                   <div className="st-actions">
-                    <span className={`st-status ${u.role === 'admin' ? 'wait' : 'muted'}`}>
+                    <span className={`hub-status ${u.role === 'admin' ? 'wait' : 'muted'}`}>
                       {u.role === 'admin' ? <ShieldStar size={13} weight="fill" aria-hidden /> : <UserIcon size={13} aria-hidden />}
                       {u.role === 'admin' ? 'Admin' : 'Operator'}
                     </span>
-                    {suspended && <span className="st-status off">Suspended</span>}
+                    {suspended && <span className="hub-status dot off">Suspended</span>}
                     {!isMe && (
                       <div className="relative" onClick={e => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => setMenuFor(menuFor === u.id ? null : u.id)}
-                          className="st-btn icon"
+                          className="hub-btn icon"
                           aria-label={`Actions for ${labelOf(u)}`}
                           aria-haspopup="true"
                           aria-expanded={menuFor === u.id}
@@ -224,11 +224,11 @@ function DialogFrame({ titleId, title, onClose, children }: { titleId: string; t
   const ref = useRef<HTMLDivElement>(null);
   useFocusTrap(ref, onClose);
   return (
-    <div className="st-overlay" onClick={onClose}>
-      <div ref={ref} onClick={e => e.stopPropagation()} className="st-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <div className="hub-overlay sheet" onClick={onClose}>
+      <div ref={ref} onClick={e => e.stopPropagation()} className="hub-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="flex items-start gap-3 mb-1">
           <h2 id={titleId} className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>{title}</h2>
-          <button type="button" className="st-btn icon -mt-1 -mr-2" style={{ border: 0 }} onClick={onClose} aria-label="Close">
+          <button type="button" className="hub-btn icon -mt-1 -mr-2" style={{ border: 0 }} onClick={onClose} aria-label="Close">
             <X size={18} aria-hidden />
           </button>
         </div>
@@ -278,27 +278,27 @@ function CreateMemberDialog({ onClose, onCreated }: { onClose: () => void; onCre
       </p>
       <form onSubmit={submit} className="space-y-3">
         <Field id="m-name" label="Name">
-          <input id="m-name" value={name} onChange={e => setName(e.target.value)} className="st-input" placeholder="Ravi Kumar" autoComplete="off" />
+          <input id="m-name" value={name} onChange={e => setName(e.target.value)} className="hub-input" placeholder="Ravi Kumar" autoComplete="off" />
         </Field>
         <Field id="m-email" label="Email">
-          <input id="m-email" type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} className="st-input" placeholder="ravi@example.com" />
+          <input id="m-email" type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} className="hub-input" placeholder="ravi@example.com" />
         </Field>
         <Field id="m-phone" label="Phone" hint="Email or phone is enough; both is fine.">
-          <input id="m-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className="st-input" placeholder="10-digit mobile" autoComplete="off" />
+          <input id="m-phone" type="tel" inputMode="tel" value={phone} onChange={e => setPhone(e.target.value)} className="hub-input" placeholder="10-digit mobile" autoComplete="off" />
         </Field>
         <Field id="m-pw" label="Temporary password" hint="At least 8 characters.">
-          <input id="m-pw" type="text" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} className="st-input" placeholder="min 8 characters" />
+          <input id="m-pw" type="text" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} className="hub-input" placeholder="min 8 characters" />
         </Field>
         <Field id="m-role" label="Role">
-          <select id="m-role" value={role} onChange={e => setRole(e.target.value as 'operator' | 'admin')} className="st-input">
+          <select id="m-role" value={role} onChange={e => setRole(e.target.value as 'operator' | 'admin')} className="hub-input">
             <option value="operator">Operator — daily work only</option>
             <option value="admin">Admin — full access</option>
           </select>
         </Field>
-        {error && <p className="st-error" role="alert">{error}</p>}
+        {error && <p className="hub-error" role="alert">{error}</p>}
         <div className="flex gap-2 pt-1">
-          <button type="button" onClick={onClose} className="st-btn flex-1">Cancel</button>
-          <button type="submit" disabled={busy} className="st-btn primary flex-1">{busy ? 'Adding…' : 'Add member'}</button>
+          <button type="button" onClick={onClose} className="hub-btn flex-1">Cancel</button>
+          <button type="submit" disabled={busy} className="hub-btn primary flex-1">{busy ? 'Adding…' : 'Add member'}</button>
         </div>
       </form>
     </DialogFrame>
@@ -333,17 +333,17 @@ function ResetPasswordDialog({ name, onClose, onSave }: { name: string; onClose:
             autoFocus
             value={pw}
             onChange={e => setPw(e.target.value)}
-            className="st-input"
+            className="hub-input"
           />
         </Field>
         <label className="flex items-center gap-2 text-[13px] cursor-pointer select-none" style={{ color: 'hsl(var(--ink-soft))' }}>
           <input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} className="w-4 h-4" />
           Show password
         </label>
-        {error && <p className="st-error" role="alert">{error}</p>}
+        {error && <p className="hub-error" role="alert">{error}</p>}
         <div className="flex gap-2 pt-1">
-          <button type="button" onClick={onClose} className="st-btn flex-1">Cancel</button>
-          <button type="submit" disabled={busy} className="st-btn primary flex-1">{busy ? 'Saving…' : 'Reset password'}</button>
+          <button type="button" onClick={onClose} className="hub-btn flex-1">Cancel</button>
+          <button type="submit" disabled={busy} className="hub-btn primary flex-1">{busy ? 'Saving…' : 'Reset password'}</button>
         </div>
       </form>
     </DialogFrame>
@@ -355,8 +355,8 @@ function ConfirmDialog({ title, body, confirmLabel, onConfirm, onCancel }: { tit
     <DialogFrame titleId="op-confirm-title" title={title} onClose={onCancel}>
       <p className="text-[14px] mb-5" style={{ color: 'hsl(var(--ink-soft))' }}>{body}</p>
       <div className="flex gap-2">
-        <button type="button" onClick={onCancel} className="st-btn flex-1">Cancel</button>
-        <button type="button" onClick={onConfirm} className="st-btn flex-1" style={{ background: 'hsl(0 65% 45%)', color: '#fff', borderColor: 'transparent' }}>
+        <button type="button" onClick={onCancel} className="hub-btn flex-1">Cancel</button>
+        <button type="button" onClick={onConfirm} className="hub-btn flex-1" style={{ background: 'hsl(0 65% 45%)', color: '#fff', borderColor: 'transparent' }}>
           {confirmLabel}
         </button>
       </div>

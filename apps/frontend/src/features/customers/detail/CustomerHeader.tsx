@@ -50,8 +50,8 @@ export function CustomerHeader({ name, phone, relationship, people, compact, onB
     <div className="flex items-start gap-4 min-w-0">
       <span className="cx-avatar lg" aria-hidden>{initialOf(name)}</span>
       <div className="flex-1 min-w-0">
-        <h1 tabIndex={-1} id="cx-customer-title" className="pt-display text-[22px] sm:text-[24px] font-bold leading-tight cx-ink truncate focus:outline-none">{name}</h1>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[13px] cx-muted">
+        <h1 tabIndex={-1} id="cx-customer-title" className="pt-display text-[22px] sm:text-[24px] font-bold leading-tight hub-ink truncate focus:outline-none">{name}</h1>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-[13px] hub-muted">
           <span className="tabular-nums">{formatPhoneDisplay(phone)}</span>
           <CopyButton value={phone} label="Phone" />
           {relationship && relationship !== 'self' && <span className="cx-chip">{relationshipLabel(relationship)}</span>}
@@ -71,17 +71,17 @@ export function CustomerHeader({ name, phone, relationship, people, compact, onB
           <span className={`cx-appbar-title ${titleHidden ? 'on' : ''}`} aria-hidden={!titleHidden}>{name}</span>
           {menu}
         </div>
-        <header ref={headerRef} className="cx-card p-4">{who}</header>
+        <header ref={headerRef} className="hub-card p-4">{who}</header>
       </>
     );
   }
 
   return (
-    <header className="cx-card p-4">
+    <header className="hub-card p-4">
       {who}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className="cx-btn" onClick={onWhatsApp}><ChatCircle size={16} weight="fill" style={{ color: 'hsl(var(--whatsapp))' }} aria-hidden /> WhatsApp</button>
-        <button type="button" className="cx-btn" onClick={onFiles}><FolderOpen size={16} aria-hidden /> Files</button>
+        <button type="button" className="hub-btn" onClick={onWhatsApp}><ChatCircle size={16} weight="fill" style={{ color: 'hsl(var(--whatsapp))' }} aria-hidden /> WhatsApp</button>
+        <button type="button" className="hub-btn" onClick={onFiles}><FolderOpen size={16} aria-hidden /> Files</button>
       </div>
     </header>
   );

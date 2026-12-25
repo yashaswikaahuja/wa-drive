@@ -1,22 +1,9 @@
 /*
  * Today page. Same Hub paper tokens as the Customers page (globals.css); no new colours.
- * `--td-accent-ink` is the marigold text colour with 4.5:1 on white cards.
+ * `--accent-ink` is the marigold text colour with 4.5:1 on white cards.
  */
-.td-page { --td-accent-ink: 18 85% 38%; --td-ready: var(--confidence); }
-html[data-theme="dark"] .td-page { --td-accent-ink: var(--marigold-deep); }
+.td-page { --td-ready: var(--confidence); }
 
-.td-card {
-  background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border));
-  border-radius: 0.875rem; box-shadow: var(--shadow-paper);
-}
-.td-muted { color: hsl(var(--pt-muted)); }
-.td-ink { color: hsl(var(--pt-ink)); }
-.td-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: hsl(var(--pt-muted)); }
-.td-link {
-  font-size: 13px; font-weight: 600; color: hsl(var(--td-accent-ink));
-  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
-}
-.td-link:hover { text-decoration-thickness: 2px; }
 
 /* Search: the first thing on the page. 16 px text so iOS does not zoom. */
 .td-search {
@@ -50,7 +37,7 @@ html[data-theme="dark"] .td-page { --td-accent-ink: var(--marigold-deep); }
 .td-row:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: -2px; }
 .td-avatar {
   width: 2.5rem; height: 2.5rem; border-radius: 0.75rem; flex-shrink: 0; display: grid; place-items: center;
-  font-size: 15px; font-weight: 700; background: hsl(var(--marigold) / 0.14); color: hsl(var(--td-accent-ink));
+  font-size: 15px; font-weight: 700; background: hsl(var(--marigold) / 0.14); color: hsl(var(--accent-ink));
 }
 .td-avatar.ready { background: hsl(var(--td-ready) / 0.14); color: hsl(var(--td-ready)); }
 .td-go {
@@ -65,10 +52,6 @@ html[data-theme="dark"] .td-page { --td-accent-ink: var(--marigold-deep); }
   .td-go-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .td-more { width: 100%; padding: 0.75rem 1rem; border-top: 1px solid hsl(var(--pt-border) / 0.7); text-align: center; }
-
-.td-skel { background: hsl(var(--pt-secondary) / 0.7); border-radius: 0.5rem; animation: td-pulse 1.4s ease-in-out infinite; }
-@keyframes td-pulse { 50% { opacity: 0.55; } }
-@media (prefers-reduced-motion: reduce) { .td-skel { animation: none; } }
 
 /* Setup steps: three in a row from 768 px, a list below. */
 .td-steps { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
