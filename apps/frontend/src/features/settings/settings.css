@@ -1,0 +1,83 @@
+/*
+ * Settings page (/app/settings). Colours come from globals.css.
+ * `--st-accent-ink` is the marigold text colour with 4.5:1 on white.
+ */
+.st-page, .st-overlay { --st-accent-ink: 18 85% 38%; }
+.st-page { max-width: 64rem; }
+html[data-theme="dark"] .st-page, html[data-theme="dark"] .st-overlay { --st-accent-ink: var(--marigold-deep); }
+.st-grid { display: grid; gap: 1rem; align-items: start; }
+@media (min-width: 1024px) { .st-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .st-wide { grid-column: 1 / -1; } }
+
+.st-card { background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border)); border-radius: 1rem; box-shadow: var(--shadow-paper); overflow: hidden; }
+.st-cardhead { display: flex; align-items: center; gap: 0.6rem; padding: 1rem 1.1rem 0.35rem; }
+.st-cardhead h2 { font-size: 15px; font-weight: 700; color: hsl(var(--ink)); }
+.st-cardhead svg { color: hsl(var(--pt-muted)); }
+.st-hint { padding: 0 1.1rem 0.5rem; font-size: 13px; color: hsl(var(--pt-muted)); }
+.st-rows > * + * { border-top: 1px solid hsl(var(--pt-border-soft)); }
+.st-row { display: flex; align-items: center; gap: 0.85rem; min-height: 3.75rem; padding: 0.75rem 1.1rem; }
+.st-row-icon { width: 2.5rem; height: 2.5rem; flex-shrink: 0; border-radius: 0.75rem; display: grid; place-items: center; background: hsl(var(--pt-secondary)); color: hsl(var(--ink-soft)); }
+.st-label { font-size: 14px; font-weight: 600; color: hsl(var(--ink)); }
+.st-sub { font-size: 12.5px; color: hsl(var(--pt-muted)); margin-top: 0.1rem; overflow-wrap: anywhere; }
+.st-value { font-size: 14px; color: hsl(var(--ink)); overflow-wrap: anywhere; }
+
+.st-status { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.6rem; padding: 0 0.6rem; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.st-status::before { content: ''; width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
+.st-status:has(svg)::before, .st-status.capitalize::before { display: none; }
+.st-status.ok { background: hsl(var(--whatsapp) / 0.13); color: hsl(var(--wa-avatar-fg)); }
+html[data-theme="dark"] .st-status.ok { color: hsl(var(--whatsapp)); }
+.st-status.off { background: hsl(var(--chaos) / 0.12); color: hsl(0 65% 40%); }
+html[data-theme="dark"] .st-status.off { color: hsl(var(--chaos)); }
+.st-status.wait { background: hsl(var(--marigold) / 0.15); color: hsl(var(--st-accent-ink)); }
+.st-status.muted { background: hsl(var(--pt-secondary)); color: hsl(var(--pt-muted)); }
+
+.st-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2.5rem; padding: 0 0.95rem; flex-shrink: 0;
+  border-radius: 999px; font-size: 13.5px; font-weight: 600; white-space: nowrap;
+  background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border));
+}
+.st-btn:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
+.st-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.st-btn.primary { background: hsl(var(--st-accent-ink)); color: #fff; border-color: transparent; }
+.st-btn.primary:hover:not(:disabled) { background: hsl(var(--st-accent-ink)); filter: brightness(1.08); }
+html[data-theme="dark"] .st-btn.primary { color: hsl(0 0% 6%); }
+.st-btn.danger { color: hsl(0 65% 40%); }
+html[data-theme="dark"] .st-btn.danger { color: hsl(var(--chaos)); }
+.st-btn.icon { width: 2.5rem; padding: 0; }
+.st-btn.sm { height: 2.1rem; padding: 0 0.75rem; font-size: 12.5px; }
+.st-btn:focus-visible, .st-theme button:focus-visible, .st-switch:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: 2px; }
+
+.st-theme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; margin: 0.25rem 1.1rem 1.1rem; padding: 0.3rem; border-radius: 0.9rem; background: hsl(var(--pt-secondary)); }
+.st-theme button { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.75rem 0.5rem; border-radius: 0.7rem; font-size: 13px; font-weight: 600; color: hsl(var(--pt-muted)); }
+.st-theme button[aria-checked="true"] { background: hsl(var(--pt-card)); color: hsl(var(--ink)); box-shadow: var(--shadow-paper); }
+.st-theme button[aria-checked="true"] svg { color: hsl(var(--st-accent-ink)); }
+
+/* On/off switch. */
+.st-switch { position: relative; width: 3rem; height: 1.75rem; flex-shrink: 0; border-radius: 999px; background: hsl(var(--pt-border)); transition: background 0.15s; }
+.st-switch::after { content: ''; position: absolute; top: 0.2rem; left: 0.2rem; width: 1.35rem; height: 1.35rem; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px hsl(var(--ink) / 0.3); transition: transform 0.15s; }
+.st-switch[aria-checked="true"] { background: hsl(var(--whatsapp)); }
+.st-switch[aria-checked="true"]::after { transform: translateX(1.25rem); }
+.st-switch:disabled { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .st-switch, .st-switch::after { transition: none; } }
+
+.st-input { width: 100%; height: 2.75rem; padding: 0 0.8rem; border-radius: 0.7rem; font-size: 16px; background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border)); }
+@media (pointer: fine) { .st-input { font-size: 14px; height: 2.5rem; } }
+.st-input:focus { outline: none; border-color: hsl(var(--marigold)); box-shadow: 0 0 0 3px hsl(var(--marigold) / 0.2); }
+.st-error { font-size: 12.5px; color: hsl(0 65% 42%); }
+html[data-theme="dark"] .st-error { color: hsl(var(--chaos)); }
+
+.st-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1rem; background: hsl(220 30% 6% / 0.5); }
+@media (max-width: 639px) { .st-overlay { align-items: flex-end; padding: 0; } .st-dialog { border-radius: 1rem 1rem 0 0 !important; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)) !important; } }
+.st-dialog { width: 100%; max-width: 26rem; max-height: 90dvh; overflow-y: auto; padding: 1.25rem; border-radius: 1rem; background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border)); box-shadow: var(--shadow-lift); }
+.st-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem; padding: 0.25rem; border-radius: 0.8rem; background: hsl(var(--pt-secondary)); }
+.st-seg button { height: 2.35rem; border-radius: 0.6rem; font-size: 13px; font-weight: 600; color: hsl(var(--pt-muted)); }
+.st-seg button[aria-pressed="true"] { background: hsl(var(--pt-card)); color: hsl(var(--ink)); box-shadow: var(--shadow-paper); }
+.st-seg button:disabled { opacity: 0.45; }
+
+/* Status and buttons at the end of a row; on phones they move under the text. */
+.st-actions { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; margin-left: auto; }
+@media (max-width: 639px) {
+  .st-row { flex-wrap: wrap; }
+  .st-row > .min-w-0.flex-1 { flex: 1 1 calc(100% - 3.5rem); }
+  .st-row > .st-row-icon + .min-w-0.flex-1 ~ .st-actions { margin-left: 3.35rem; }
+  .st-row > .st-actions { justify-content: flex-start; }
+}

@@ -53,6 +53,15 @@ Only parts documented so far:
   arrow keys, Enter, Ctrl+A and Delete still work. Sources read "WhatsApp" / "Uploaded" (`sourceLabel`).
   Deep links: `?phone=` opens that customer's folder, `?view=recent` opens Recent.
 
+- **Settings** (`src/features/settings/Settings.tsx`, styles `settings.css`): Connections first
+  (WhatsApp linked or not, from `/whatsapp/status`; the Chrome extension, from
+  `extensionBridge.onStatus`; Google Drive with Connect for admins), then Account (password create or
+  change with a one-time code), Contact verification, Appearance (Light / Dark / Same as device),
+  About (server and workspace for support), and the AI privacy gate: an on/off switch (admins) for
+  letting MCP agents ask for customer profiles, with active grants and Revoke. On phones a row's
+  status and buttons sit under its text; the password dialog renders in a portal (a bottom sheet on
+  phones).
+
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
   clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
   WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand
