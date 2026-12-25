@@ -53,6 +53,9 @@ Only parts documented so far:
   Selecting (double-click, long-press or the tick) shows a bar with Tag first or Build Profile, Move
   (when the phone has people) and Clear. Build Profile asks whose documents they are (searchable
   people list or a new person), reads them, and shows "Check the details" before saving.
+  The "Connect WhatsApp" QR is drawn in the browser by `LinkQr.tsx` (the `qrcode` package, loaded
+  only when a QR is shown). Never send the link code to a QR web service: anyone holding it can
+  link their own phone to the cafe's WhatsApp.
 
 - **Files** (`src/features/files/FileManager.tsx`, styles `files.css`): `/app/files`, a folder per
   customer phone (and per person when the phone has people, plus Unsorted), Recent, and Unassigned.
