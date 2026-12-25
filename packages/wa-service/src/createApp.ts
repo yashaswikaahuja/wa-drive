@@ -37,11 +37,12 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to
   // anyone who knew its workspace id. Nothing used it; the hub gets both over HTTP.
-  const { sessions, startSession, stopSession, closeAllSockets } = createSessionManager({
+  const { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets } = createSessionManager({
     config,
     parent,
   });
-  const heartbeat = createHeartbeat({ config, sessions, parent, startSession });
+  // Boot resume cannot wait on each start; a failed one is retried instead of lost.
+  const heartbeat = createHeartbeat({ config, sessions, parent, startSession: startSessionRetrying });
 
   registerRoutes(app, { config, sessions, startSession, stopSession });
 

@@ -24,6 +24,7 @@ import { downloadMedia, getExtFromMsg, getThumbFromMsg, isIgnoredChat, isImageOr
 import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-policy.js';
 import { maskJid, maskPhone } from './log-safe.js';
 import { createOutbox } from './outbox.js';
+import { startRetryDelayMs } from './start-retry.js';
 
 /** When the customer sent the message, in ms. Baileys gives seconds as a number or a protobuf Long. */
 function messageTimeMs(msg: any): number {
@@ -136,6 +137,35 @@ export function createSessionManager({
   const sessions = new Map();
   // Set by closeAllSockets() on shutdown; startSession() then creates no new sockets.
   let shuttingDown = false;
+  // Starts that failed before a socket existed (saved login not loadable: Postgres down, box
+  // overloaded). They used to be logged once and never tried again, so the cafe stayed offline
+  // until someone opened its WhatsApp page (23-25 Dec 2026). Retried with growing waits instead.
+  const startRetries = new Map<string, { timer: ReturnType<typeof setTimeout>; failures: number }>();
+  function cancelStartRetry(workspaceId: string) {
+    const pending = startRetries.get(workspaceId);
+    if (pending) clearTimeout(pending.timer);
+    startRetries.delete(workspaceId);
+  }
+  function retryStartLater(workspaceId: string, label: string, e: any) {
+    if (shuttingDown) return;
+    const prev = startRetries.get(workspaceId);
+    if (prev) clearTimeout(prev.timer);
+    const failures = (prev?.failures || 0) + 1;
+    const delay = startRetryDelayMs(failures);
+    console.error(
+      `[WA:${workspaceId.slice(0, 8)}] ${label}: ${e?.message || e} (retry ${failures} in ${Math.round(delay / 1000)}s)`,
+    );
+    const timer = setTimeout(() => {
+      startSession(workspaceId)
+        .then(() => startRetries.delete(workspaceId))
+        .catch((err: any) => retryStartLater(workspaceId, label, err));
+    }, delay);
+    startRetries.set(workspaceId, { timer, failures });
+  }
+  /** startSession for callers that cannot wait (boot resume): a failure is retried, not lost. */
+  function startSessionRetrying(workspaceId: string) {
+    return startSession(workspaceId).catch((e: any) => retryStartLater(workspaceId, 'Start failed', e));
+  }
   const { AUTH_DIR, pgPool } = config;
   const { uploadToParent, notifyParent, resolveLid, fetchContactName } = parent;
   // Files the hub did not take yet (hub down, 5xx, Drive not linked) wait here and are retried.
@@ -569,9 +599,7 @@ export function createSessionManager({
           // @ts-expect-error TS(2322): Type 'Timeout' is not assignable to type 'null'.
           session.reconnectTimer = setTimeout(() => {
             session.reconnectTimer = null;
-            startSession(workspaceId).catch((e) =>
-              console.error(`[WA:${workspaceId.slice(0, 8)}] Reconnect failed:`, e.message),
-            );
+            startSession(workspaceId).catch((e) => retryStartLater(workspaceId, 'Reconnect failed', e));
           }, delay);
         }
       }
@@ -737,6 +765,7 @@ export function createSessionManager({
   }
 
   async function stopSession(workspaceId: any) {
+    cancelStartRetry(workspaceId);
     const session = sessions.get(workspaceId);
     const sessionDir = path.join(AUTH_DIR, workspaceId);
     if (session?.socket) {
@@ -768,6 +797,7 @@ export function createSessionManager({
    */
   function closeAllSockets() {
     shuttingDown = true;
+    for (const id of [...startRetries.keys()]) cancelStartRetry(id);
     for (const session of sessions.values() as Iterable<any>) {
       if (session.reconnectTimer) {
         clearTimeout(session.reconnectTimer);
@@ -785,5 +815,5 @@ export function createSessionManager({
     }
   }
 
-  return { sessions, startSession, stopSession, closeAllSockets };
+  return { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets };
 }
