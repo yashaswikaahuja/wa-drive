@@ -1,0 +1,107 @@
+name: AWS MVP extraction inspect
+
+# Read-only look at how well documents are being typed: counts only. Per source (WhatsApp or
+# uploaded in the Hub), the tag, the detected document type, the decision and confidence, files
+# never extracted, the extraction job ledger, which vision models and keys are configured (names
+# and set/unset only), and the hub's extraction log lines for 72 h grouped by message.
+# No file names, field values, names or phones are printed; digit runs are masked.
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace_prefix:
+        description: "Workspace id prefix (1-8 hex characters), empty for all workspaces"
+        required: false
+        default: ""
+      days:
+        description: "Look back this many days (1-90)"
+        required: false
+        default: "14"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Inspect extraction
+        env:
+          SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+          HOST: ubuntu@44.219.62.198
+          WS: ${{ github.event.inputs.workspace_prefix }}
+          DAYS: ${{ github.event.inputs.days }}
+        run: |
+          set -euo pipefail
+          # Both go into a remote shell and SQL; allow only a hex prefix and a small number.
+          [[ "$WS" =~ ^[0-9a-f]{0,8}$ ]] || { echo "::error::workspace_prefix must be 0-8 hex characters"; exit 1; }
+          [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] && (( DAYS >= 1 && DAYS <= 90 )) || { echo "::error::days must be 1-90"; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' DAYS='$DAYS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          mask() { sed -E 's/[0-9]{5,}([0-9]{4})/***\1/g'; }
+          sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' | mask; }
+          F="f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'"
+
+          echo "=== vision config in the backend (names and set/unset only) ==="
+          docker compose exec -T backend sh -c 'for k in MISTRAL_API_KEY AI_API_KEY LLM_API_KEY GROQ_API_KEY GROQ_API_KEY_2; do eval v=\${$k:-}; [ -n "$v" ] && echo "$k=set" || echo "$k=unset"; done; echo "MISTRAL_VISION_MODEL=${MISTRAL_VISION_MODEL:-<default>}"; echo "GROQ_VISION_MODEL=${GROQ_VISION_MODEL:-<default>}"' || true
+
+          echo "=== files by source, file kind and tag ==="
+          sql <<SQL
+          SELECT coalesce(f.source,'?') src,
+                 CASE WHEN f.mime_type LIKE 'image/%' THEN 'image' WHEN f.mime_type='application/pdf' THEN 'pdf' ELSE coalesce(f.mime_type,'?') END kind,
+                 coalesce(f.tag,'<none>') tag, count(*) n
+          FROM drive_files f WHERE ${F}
+          GROUP BY 1,2,3 ORDER BY 1,2,4 DESC;
+          SQL
+
+          echo "=== detected type, decision and confidence (from the extraction cache) ==="
+          sql <<SQL
+          SELECT coalesce(f.source,'?') src,
+                 coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '<none>') doc_type,
+                 coalesce(c.suggested->'document_type'->>'decision','-') decision,
+                 CASE WHEN (c.suggested->>'needs_type')::boolean THEN 'needs_type' ELSE '' END nt,
+                 CASE WHEN c.suggested->'document_type'->>'confidence' IS NULL THEN '-'
+                      ELSE to_char(floor((c.suggested->'document_type'->>'confidence')::numeric*10)/10,'0.0') END conf,
+                 count(*) n
+          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          WHERE ${F}
+          GROUP BY 1,2,3,4,5 ORDER BY 1,6 DESC LIMIT 120;
+          SQL
+
+          echo "=== labels the model gave to files it could not type (top 40, cut) ==="
+          sql <<SQL
+          SELECT left(lower(c.suggested->'document_label'->>'value'),40) label, count(*) n
+          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          WHERE ${F} AND (c.suggested->>'needs_type')::boolean
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 40;
+          SQL
+
+          echo "=== files with no extraction at all, per day and source ==="
+          sql <<SQL
+          SELECT date_trunc('day', f.uploaded_at)::date d, coalesce(f.source,'?') src, count(*) total,
+                 count(*) FILTER (WHERE c.file_id IS NULL) no_extraction,
+                 count(*) FILTER (WHERE (c.suggested->>'needs_type')::boolean) needs_type
+          FROM drive_files f LEFT JOIN extraction_cache c ON c.file_id=f.id
+          WHERE ${F}
+          GROUP BY 1,2 ORDER BY 1 DESC, 2;
+          SQL
+
+          echo "=== extraction job ledger ==="
+          sql <<SQL
+          SELECT j.status, count(*) n, max(j.attempts) max_attempts, max(j.updated_at) last
+          FROM extraction_jobs j WHERE j.workspace_id::text LIKE '${WS}%' AND j.created_at > now() - interval '${DAYS} days'
+          GROUP BY 1 ORDER BY 2 DESC;
+          SELECT left(regexp_replace(coalesce(j.last_error,''),'[A-Za-z0-9_-]{25,}','<id>','g'),110) err, count(*) n
+          FROM extraction_jobs j WHERE j.workspace_id::text LIKE '${WS}%' AND j.created_at > now() - interval '${DAYS} days' AND j.last_error IS NOT NULL
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
+          SQL
+
+          echo "=== hub extraction log lines, 72h, grouped (file ids removed) ==="
+          docker compose logs --since 72h backend 2>&1 | grep -E '\[(Extract|AutoExtract|ExtractRecover|extract)\]' \
+            | sed -E 's/^[^|]*\| //; s/[A-Za-z0-9_-]{25,}/<id>/g; s/[0-9]+ms/Nms/g; s/, [0-9]+ fields/, N fields/' \
+            | mask | cut -c1-200 | sort | uniq -c | sort -rn | head -n 60 || true
+          REMOTE
