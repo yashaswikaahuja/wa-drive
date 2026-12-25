@@ -62,6 +62,12 @@ Only parts documented so far:
   status and buttons sit under its text; the password dialog renders in a portal (a bottom sheet on
   phones).
 
+- **Operators** (`src/features/admin/Operators.tsx`, admins only, `/admin/operators`): uses the
+  Settings styles (`settings.css`). Members list (you first, then active, then suspended) with role
+  and Suspended pills, counts, and a short note on what each role can do. Row menu: Make admin /
+  operator, Suspend / Reactivate, Reset password (a dialog with a masked field, not
+  `window.prompt`), Remove (confirm). The menu is a sheet above the bottom menu on phones.
+
 - **Prototype `/demo`** (`src/features/demo/`, behind the Hub login, outside `Layout`): a
   clickable mock of the redesigned Hub on made-up data (phones `90000 000NN`, masked ID numbers,
   WhatsApp names like "papa" with emoji or "." as cafes really see them). No API calls; a zustand
