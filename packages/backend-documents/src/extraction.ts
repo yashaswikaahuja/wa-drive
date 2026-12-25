@@ -13,6 +13,7 @@ import {
   saveExtractRule,
 } from './doc-extract-maps.js';
 import { renderPdfPages } from './pdf-render.js';
+import { callVision, llmKeys, mistralKey, VisionUnavailableError } from './vision.js';
 import { backfillPersonLinks, fileDocument, resolveMergedPerson } from './person-filing.js';
 
 function buildClassifyPrompt(): string {
@@ -92,100 +93,6 @@ async function pdfToImages(buffer: Buffer, dpi = 150): Promise<Buffer[]> {
   // Async with a timeout (pdf-render.ts); execSync here used to freeze the hub for every cafe.
   const imgs = await renderPdfPages(buffer, { dpi, maxPages: 3 });
   return imgs.length ? imgs : [buffer];
-}
-
-/** Vision/text LLM keys — prefer AI_API_KEY / LLM_API_KEY; GROQ_* kept as aliases (comma-separated ok). */
-function llmKeys(): string[] {
-  const raw = [
-    process.env['AI_API_KEY'],
-    process.env['LLM_API_KEY'],
-    process.env['GROQ_API_KEY'],
-    process.env['GROQ_API_KEY_2'],
-  ].filter(Boolean).join(',');
-  return raw.split(',').map(k => k.trim()).filter(Boolean);
-}
-/** @deprecated use llmKeys */
-const groqKeys = llmKeys;
-
-/** Mistral API key. */
-function mistralKey(): string {
-  return process.env['MISTRAL_API_KEY'] || '';
-}
-
-/** Vision call: Mistral/Pixtral primary (with 429 backoff) → Groq fallback. */
-async function callVision(base64s: string | string[], prompt: string, maxTokens: number): Promise<string> {
-  const images = (Array.isArray(base64s) ? base64s : [base64s]).slice(0, 3);
-  const content: any[] = [
-    { type: 'text', text: prompt },
-    ...images.map((b) => ({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b}` } })),
-  ];
-
-  // Prefer Pixtral for OCR reliability; mistral-small-latest is vision-capable but rate-limits hard.
-  const mistralModels = [
-    process.env['MISTRAL_VISION_MODEL'] || 'pixtral-12b-2409',
-    'mistral-small-latest',
-    'mistral-small-2603',
-  ];
-  const mKey = mistralKey();
-  if (mKey) {
-    for (const model of mistralModels) {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const response = await fetch('https://api.mistral.ai/v1/chat/completions', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${mKey}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: 'user', content }],
-            max_tokens: maxTokens,
-          }),
-        });
-        if (response.ok) {
-          const data = (await response.json()) as any;
-          const text = data?.choices?.[0]?.message?.content || '';
-          return text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
-        }
-        const errText = await response.text().catch(() => '');
-        if (response.status === 429) {
-          const waitMs = 1500 * (attempt + 1);
-          console.warn(`[Extract] Mistral ${model} rate-limited, retry in ${waitMs}ms`);
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
-        }
-        console.warn(`[Extract] Mistral ${model} failed:`, response.status, errText.slice(0, 200));
-        break; // try next model
-      }
-    }
-  }
-
-  // ── Fallback: Groq vision ──
-  const keys = groqKeys();
-  if (!keys.length && !mKey) {
-    throw new Error('No vision API key configured (MISTRAL_API_KEY or AI_API_KEY/LLM_API_KEY/GROQ_API_KEY)');
-  }
-  if (!keys.length) throw new Error('Mistral vision failed and no Groq/LLM fallback key');
-  const groqModel = process.env['GROQ_VISION_MODEL'] || 'meta-llama/llama-4-scout-17b-16e-instruct';
-  for (let i = 0; i < keys.length; i++) {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${keys[i]}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: groqModel,
-        messages: [{ role: 'user', content }],
-        max_tokens: maxTokens,
-        temperature: 0,
-      }),
-    });
-    if (response.status === 429 && i < keys.length - 1) continue;
-    const data = (await response.json()) as any;
-    if (data?.error) {
-      console.warn('[Extract] Groq failed:', data.error?.message || JSON.stringify(data.error).slice(0, 200));
-      if (i < keys.length - 1) continue;
-      break;
-    }
-    const content2 = data?.choices?.[0]?.message?.content;
-    if (content2) return content2.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
-  }
-  return '';
 }
 
 /**
@@ -648,6 +555,8 @@ export async function extractFromBuffer(
           return { suggested, raw, needsType: false, ruleLearned: true };
         }
       } catch (e: any) {
+        // An outage is not an unknown document: fail so the job is retried later.
+        if (e instanceof VisionUnavailableError) throw e;
         console.warn('[Extract] rule maker failed:', e.message);
       }
     }
@@ -716,6 +625,38 @@ export async function getCachedExtraction(fileId: string, workspaceId: string): 
   } catch { return null; }
 }
 
+/** "other" at or above this confidence is a sure non-ID (newspaper, promo, receipt): tag it Other. */
+export const SURE_OTHER_CONFIDENCE = 0.75;
+
+/**
+ * The File Manager / WhatsApp tag for an extraction. Seed types use their label; a learned type
+ * (pay_slip, electricity_bill...) uses the model's short title, so it no longer shows as untyped.
+ * Unknown documents get "Needs type", unless the model is sure the file is not a customer
+ * document: that is "Other".
+ */
+export function tagForSuggested(suggested: any): string | null {
+  const dt = suggested?.document_type;
+  const value = String((dt && typeof dt === 'object' ? dt.value : dt) || '').trim();
+  if (suggested?.needs_type) {
+    return value === 'other' && Number(dt?.confidence) >= SURE_OTHER_CONFIDENCE ? 'Other' : 'Needs type';
+  }
+  if (!value) return null;
+  if (DOC_TYPE_LABELS[value]) return DOC_TYPE_LABELS[value];
+  const title = String(suggested?.document_label?.value || '').replace(/\s+/g, ' ').trim()
+    || value.replace(/_/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
+  return title.slice(0, 64) || null;
+}
+
+/** Write the automatic tag; never over an operator's tag (only empty or "Needs type"). */
+async function tagFile(fileId: string, workspaceId: string, suggested: any): Promise<void> {
+  const tag = tagForSuggested(suggested);
+  if (!tag) return;
+  await pool.query(
+    `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND (tag IS NULL OR tag = 'Needs type')`,
+    [tag, fileId, workspaceId],
+  );
+}
+
 /**
  * Store extraction result so the operator's Build Profile is instant. Also writes the doc tag.
  * A row owned by another workspace is never overwritten (`file_id` is the global primary key).
@@ -730,8 +671,7 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
       [fileId, workspaceId, JSON.stringify(suggested)]
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
-    const dt = suggested?.document_type?.value || suggested?.document_type;
-    const label = dt ? DOC_TYPE_LABELS[String(dt)] : null;
+    const label = tagForSuggested(suggested);
     if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND tag IS NULL', [label, fileId, workspaceId]);
   } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
 }
@@ -875,10 +815,7 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       const docType = String(raw?.document_type || suggested?.document_type?.value || '').trim();
       if (needsType) {
         try {
-          await pool.query(
-            `UPDATE drive_files SET tag = $1 WHERE id = $2`,
-            ['Needs type', fileId],
-          );
+          await tagFile(fileId, workspaceId, suggested);
         } catch {}
         await cacheExtraction(fileId, workspaceId, suggested);
         // Do NOT upsert profile until operator confirms type (prevents override fights + token waste).
@@ -889,8 +826,7 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         return;
       }
       if (docType) {
-        const label = DOC_TYPE_LABELS[docType] || null;
-        try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND (tag IS NULL OR tag = $3)', [label, fileId, 'Needs type']); } catch {}
+        try { await tagFile(fileId, workspaceId, suggested); } catch {}
       }
       if (Object.keys(suggested).length > 0) {
         await cacheExtraction(fileId, workspaceId, suggested);
@@ -1024,6 +960,7 @@ export async function recoverStuckExtractions(): Promise<void> {
       const buffer = await downloadFileFromDrive(drive, job.file_id);
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
+        await tagFile(job.file_id, job.workspace_id, suggested).catch(() => {});
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
       }
       await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);

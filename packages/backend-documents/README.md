@@ -14,6 +14,19 @@
 
 ## Purpose and rules
 
+- **Vision calls** (`src/vision.ts`, tested in `src/vision.test.ts`): Mistral (Pixtral) first, Groq
+  second. A 429 waits for `Retry-After` (at least 2 s, 4 s; at most 20 s), and after three it goes
+  to Groq: the limit is per key, so the other Mistral models would be limited too. Groq's default
+  model is `qwen/qwen3.8-27b` (`llama-4-scout` was retired; override with `GROQ_VISION_MODEL`).
+  When no provider answers, `callVision` throws `VisionUnavailableError`. It used to return an
+  empty answer, which was saved as "other, Needs type" and never retried; now the extraction job
+  stays pending and the recovery sweeper runs it again.
+- **Tags** (`tagForSuggested`): seed types use their label (`DOC_TYPE_LABELS`). A learned type uses
+  the model's short title (e.g. "Salary Slip"); it used to get no tag, which the Hub showed as
+  "Needs type". An unknown document is "Needs type", unless the model is sure (confidence ≥
+  `SURE_OTHER_CONFIDENCE`, 0.75) that it is "other" (newspaper, promotion, receipt): that is
+  "Other". The automatic tag only fills an empty or "Needs type" tag, never an operator's.
+
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 
