@@ -70,6 +70,50 @@ export async function markDriveRevoked(wsId: string): Promise<void> {
 export async function clearDriveRevoked(wsId: string): Promise<void> {
   if (!wsId) return;
   await pool.query("DELETE FROM workspace_secrets WHERE workspace_id=$1 AND key='drive_revoked_at'", [wsId]);
+  grantChecks.delete(wsId);
+}
+
+type GrantResult = 'ok' | 'revoked' | 'unknown';
+const GRANT_CHECK_TTL_MS = 60_000;
+const GRANT_CHECK_TIMEOUT_MS = 8_000;
+const grantChecks = new Map<string, { at: number; result: GrantResult }>();
+
+/** Ask Google for a fresh access token with the saved refresh token. Rejects with invalid_grant when revoked. */
+async function refreshWithGoogle(refreshToken: string): Promise<void> {
+  const auth = new google.auth.OAuth2(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI);
+  auth.setCredentials({ refresh_token: refreshToken });
+  await auth.refreshAccessToken();
+}
+
+/**
+ * Check with Google that the workspace's saved Drive sign-in still works, so Settings stops
+ * saying "Connected" the moment a cafe removes CyberControl from its Google account (not only
+ * after an upload fails). `invalid_grant` marks Drive revoked. A network error or timeout is
+ * 'unknown' and changes nothing. One answer per workspace is reused for a minute.
+ */
+export async function checkDriveGrant(
+  wsId: string,
+  refreshToken: string,
+  refresh: (token: string) => Promise<void> = refreshWithGoogle,
+): Promise<GrantResult> {
+  const cached = grantChecks.get(wsId);
+  if (cached && Date.now() - cached.at < GRANT_CHECK_TTL_MS) return cached.result;
+  let result: GrantResult;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      refresh(refreshToken),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('grant check timed out')), GRANT_CHECK_TIMEOUT_MS); }),
+    ]);
+    result = 'ok';
+  } catch (e: any) {
+    result = isDriveGrantError(e) ? 'revoked' : 'unknown';
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (result === 'revoked') await markDriveRevoked(wsId);
+  grantChecks.set(wsId, { at: Date.now(), result });
+  return result;
 }
 
 /** Drive client for one workspace. No shared token, no fallback. Null when the sign-in was revoked. */

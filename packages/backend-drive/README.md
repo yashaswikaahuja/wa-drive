@@ -38,7 +38,11 @@ expired, e.g. after 7 days while the OAuth app is in Testing), callers run `isDr
 the tokens are kept but no longer used). While it exists, `getDriveForWorkspace` returns null and
 `GET /api/drive/status` answers `{ connected: false, revoked: true }`, so Settings shows "Not
 connected" with a hint instead of "Connected" while every upload fails. The OAuth callback clears
-the mark (`clearDriveRevoked`). Tests: `src/revoked.test.ts`.
+the mark (`clearDriveRevoked`). `GET /api/drive/status` also asks Google directly
+(`checkDriveGrant`: refreshes an access token with the saved refresh token, 8 s timeout, one answer
+per workspace kept for 60 s), so access removed from the cafe's Google account shows as "Not
+connected" when Settings opens, before any upload fails. A network error or timeout changes
+nothing. Tests: `src/revoked.test.ts`.
 
 Every file route checks that the file belongs to the caller's workspace. Deleting a file also
 deletes its extraction cache row for that workspace only, and only when the file was this cafe's.

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setPool } from '@cybercontrol/backend-core';
-import { isDriveGrantError, markDriveRevoked, getDriveForWorkspace } from './service.js';
+import { isDriveGrantError, markDriveRevoked, getDriveForWorkspace, checkDriveGrant } from './service.js';
 
 // A Drive sign-in Google refused (invalid_grant) must read as "not connected" until the cafe
 // links Drive again, instead of "Connected" while every upload fails.
@@ -61,4 +61,29 @@ test('status answers revoked, and linking Drive again clears the mark', () => {
   assert.match(status, /connected: false, revoked: true/);
   const callback = routes.slice(routes.indexOf("router.get('/callback'"), routes.indexOf("router.get('/status'"));
   assert.match(callback, /clearDriveRevoked\(wsId\)/);
+});
+
+test('status check asks Google: a revoked sign-in is marked and reported at once', async () => {
+  secrets = { drive_refresh_token: 'r' };
+  const err = Object.assign(new Error('invalid_grant'), { response: { data: { error: 'invalid_grant' } } });
+  const result = await checkDriveGrant('ws-live-1', 'r', async () => { throw err; });
+  assert.equal(result, 'revoked');
+  assert.ok(secrets.drive_revoked_at, 'revoked mark saved');
+});
+
+test('a working sign-in is ok, and the answer is reused for a minute', async () => {
+  secrets = { drive_refresh_token: 'r' };
+  let asked = 0;
+  const ok = async () => { asked++; };
+  assert.equal(await checkDriveGrant('ws-live-2', 'r', ok), 'ok');
+  assert.equal(await checkDriveGrant('ws-live-2', 'r', ok), 'ok');
+  assert.equal(asked, 1);
+  assert.equal(secrets.drive_revoked_at, undefined);
+});
+
+test('a network error does not mark Drive revoked', async () => {
+  secrets = { drive_refresh_token: 'r' };
+  const result = await checkDriveGrant('ws-live-3', 'r', async () => { throw new Error('getaddrinfo ENOTFOUND oauth2.googleapis.com'); });
+  assert.equal(result, 'unknown');
+  assert.equal(secrets.drive_revoked_at, undefined);
 });
