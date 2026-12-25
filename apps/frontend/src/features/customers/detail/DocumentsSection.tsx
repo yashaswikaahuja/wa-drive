@@ -33,7 +33,7 @@ function Thumb({ f }: { f: DriveFile }) {
   const [broken, setBroken] = useState(false);
   if (isPdf(f)) return <PdfThumb fileId={driveIdOf(f)} driveThumbUrl={f.fileUrl} />;
   if (isImage(f) && !broken) return <img src={thumbUrl(f)} alt="" loading="lazy" onError={() => setBroken(true)} />;
-  return <FileIcon size={30} className="cx-muted" aria-hidden />;
+  return <FileIcon size={30} className="hub-muted" aria-hidden />;
 }
 
 export function DocumentsSection({ files, loading, error, personId, personName, uploading, extractingId, onUpload, onExtract, onDelete, hideUpload = false }: {
@@ -94,10 +94,10 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
   const step = (d: number) => { if (index >= 0 && shown.length) void open(shown[(index + d + shown.length) % shown.length]); };
 
   return (
-    <section aria-labelledby="cx-docs-h" className="cx-card p-4 space-y-3">
+    <section aria-labelledby="cx-docs-h" className="hub-card p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="cx-docs-h" className="text-[14px] font-semibold cx-ink flex-1">Documents</h2>
-        {!hideUpload && <label className={`cx-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+        <h2 id="cx-docs-h" className="text-[14px] font-semibold hub-ink flex-1">Documents</h2>
+        {!hideUpload && <label className={`hub-btn max-w-full ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
           <UploadSimple size={15} aria-hidden className="shrink-0" />
           <span className="truncate">{uploading ? 'Uploading…' : <>Upload<span className="sr-only"> for {personName}</span></>}</span>
           <input type="file" accept="image/*,.pdf" className="sr-only" disabled={uploading}
@@ -106,7 +106,7 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
       </div>
       {/* The groups only matter when the phone has files that are not this person's. */}
       {counts.all > counts.person && (
-        <div className="cx-seg" role="group" aria-label="Which documents">
+        <div className="hub-seg" role="group" aria-label="Which documents">
           <button type="button" aria-pressed={scope === 'person'} onClick={() => setScope('person')}>
             <span className="inline-block max-w-[7rem] truncate align-bottom">{personName.split(/\s+/)[0]}</span> ({counts.person})
           </button>
@@ -115,11 +115,11 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
         </div>
       )}
       {loading ? (
-        <div className="cx-docs" aria-busy="true" aria-label="Loading documents">{[0, 1, 2].map((i) => <div key={i} className="cx-skel aspect-[4/3]" />)}</div>
+        <div className="cx-docs" aria-busy="true" aria-label="Loading documents">{[0, 1, 2].map((i) => <div key={i} className="hub-skel aspect-[4/3]" />)}</div>
       ) : error ? (
-        <p role="alert" className="text-[13px] cx-muted">{error}</p>
+        <p role="alert" className="text-[13px] hub-muted">{error}</p>
       ) : !shown.length ? (
-        <div className="py-3 text-center text-[13px] cx-muted">
+        <div className="py-3 text-center text-[13px] hub-muted">
           {files.length ? 'Nothing here. Pick another group above.' : 'No documents yet. Upload a scan, or the customer can send them on WhatsApp.'}
         </div>
       ) : (
@@ -128,9 +128,9 @@ export function DocumentsSection({ files, loading, error, personId, personName, 
             <li key={f.id} className="cx-tile">
               <button type="button" className="cx-thumb w-full" onClick={() => void open(f)} aria-label={`Open ${displayName(f.fileName)}`}><Thumb f={f} /></button>
               <div className="p-2.5 min-w-0">
-                <p className="text-[12px] font-semibold cx-ink truncate" title={displayName(f.fileName)}>{f.tag || displayName(f.fileName)}</p>
-                <p className="text-[11px] cx-muted">{ago(f.timestamp)}</p>
-                <button type="button" className="cx-link text-[12px] mt-1.5 inline-flex items-center gap-1" disabled={!!extractingId} onClick={() => onExtract(f)}>
+                <p className="text-[12px] font-semibold hub-ink truncate" title={displayName(f.fileName)}>{f.tag || displayName(f.fileName)}</p>
+                <p className="text-[11px] hub-muted">{ago(f.timestamp)}</p>
+                <button type="button" className="hub-link text-[12px] mt-1.5 inline-flex items-center gap-1" disabled={!!extractingId} onClick={() => onExtract(f)}>
                   <Sparkle size={12} weight="fill" aria-hidden /> {extractingId === f.id ? 'Reading…' : 'Read details'}
                 </button>
               </div>

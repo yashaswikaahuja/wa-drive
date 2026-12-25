@@ -25,16 +25,16 @@ export function QueueSection({ id, title, tone, items, limit, goLabel, onOpen, e
   const hidden = items.length - shown.length;
 
   return (
-    <section className="td-card overflow-hidden" aria-labelledby={id}>
+    <section className="hub-card overflow-hidden" aria-labelledby={id}>
       <div className="td-section-head">
-        <h2 id={id} className="flex items-center gap-2 text-[15px] font-semibold td-ink">
+        <h2 id={id} className="flex items-center gap-2 text-[15px] font-semibold hub-ink">
           <span className={`td-dot ${tone}`} aria-hidden />
           {title}
         </h2>
         <span className="td-count" aria-label={`${items.length} customers`}>{items.length}</span>
       </div>
       {items.length === 0 ? (
-        <div className="px-4 pb-5 pt-1 text-[13px] td-muted">{empty}</div>
+        <div className="px-4 pb-5 pt-1 text-[13px] hub-muted">{empty}</div>
       ) : (
         <ul>
           {shown.map((c) => {
@@ -44,8 +44,8 @@ export function QueueSection({ id, title, tone, items, limit, goLabel, onOpen, e
                 <button type="button" className="td-row" onClick={() => onOpen(c)}>
                   <span className={`td-avatar ${tone === 'ready' ? 'ready' : ''}`} aria-hidden>{name.replace(/^\+\d*\s*/, '')[0]?.toUpperCase() || '?'}</span>
                   <span className="flex-1 min-w-0">
-                    <span className="block text-[14px] font-semibold td-ink truncate">{name}</span>
-                    <span className="block text-[12px] td-muted truncate">{rowMeta(c)}</span>
+                    <span className="block text-[14px] font-semibold hub-ink truncate">{name}</span>
+                    <span className="block text-[12px] hub-muted truncate">{rowMeta(c)}</span>
                   </span>
                   <span className="td-go"><span className="td-go-label">{goLabel}</span><ArrowRight size={13} weight="bold" aria-hidden /></span>
                 </button>
@@ -55,7 +55,7 @@ export function QueueSection({ id, title, tone, items, limit, goLabel, onOpen, e
         </ul>
       )}
       {hidden > 0 && (
-        <button type="button" className="td-more td-link" onClick={() => setAll(true)}>Show {hidden} more</button>
+        <button type="button" className="td-more hub-link" onClick={() => setAll(true)}>Show {hidden} more</button>
       )}
       {footer}
     </section>

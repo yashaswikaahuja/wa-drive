@@ -29,8 +29,8 @@ export function BeforeForms({ missing, review, forms, formsFailed, onJump }: {
   );
 
   return (
-    <section aria-labelledby="cx-before-h" className="cx-card p-4 space-y-3">
-      <h2 id="cx-before-h" className="text-[14px] font-semibold cx-ink">Before filling a form</h2>
+    <section aria-labelledby="cx-before-h" className="hub-card p-4 space-y-3">
+      <h2 id="cx-before-h" className="text-[14px] font-semibold hub-ink">Before filling a form</h2>
       {missing.length === 0 && review.length === 0 && (
         <p className="flex items-center gap-1.5 text-[13px]" style={{ color: 'hsl(var(--confidence))' }}>
           <CheckCircle size={16} weight="fill" aria-hidden /> Main details are filled.
@@ -38,7 +38,7 @@ export function BeforeForms({ missing, review, forms, formsFailed, onJump }: {
       )}
       {missing.length > 0 && (
         <div>
-          <p className="text-[12px] cx-muted">Missing. Tap to fill:</p>
+          <p className="text-[12px] hub-muted">Missing. Tap to fill:</p>
           <ul className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Empty required details">
             {shownMissing.map((f) => chip(f, 'low'))}
             {shownMissing.length < missing.length && (
@@ -49,19 +49,19 @@ export function BeforeForms({ missing, review, forms, formsFailed, onJump }: {
       )}
       {review.length > 0 && (
         <div>
-          <p className="text-[12px] cx-muted">Read from a document. Check against the paper:</p>
+          <p className="text-[12px] hub-muted">Read from a document. Check against the paper:</p>
           <ul className="flex flex-wrap gap-1.5 mt-1.5" aria-label="Details to check">{review.map((f) => chip(f, 'warn'))}</ul>
         </div>
       )}
       <div className="pt-3 border-t" style={{ borderColor: 'hsl(var(--pt-border-soft))' }}>
         <div className="flex items-baseline justify-between gap-2">
-          <h3 className="text-[12px] cx-muted">Form readiness</h3>
-          <Link className="cx-link text-[12px]" to="/app/forms">All forms</Link>
+          <h3 className="text-[12px] hub-muted">Form readiness</h3>
+          <Link className="hub-link text-[12px]" to="/app/forms">All forms</Link>
         </div>
         {formsFailed ? (
-          <p className="text-[13px] cx-muted mt-1">Could not check the forms. Reload the page to try again.</p>
+          <p className="text-[13px] hub-muted mt-1">Could not check the forms. Reload the page to try again.</p>
         ) : !top.length ? (
-          <p className="text-[13px] cx-muted mt-1">No forms to compare yet.</p>
+          <p className="text-[13px] hub-muted mt-1">No forms to compare yet.</p>
         ) : (
           <ul className="mt-1.5 space-y-1">
             {top.map((f) => {
@@ -72,11 +72,11 @@ export function BeforeForms({ missing, review, forms, formsFailed, onJump }: {
               return (
                 <li key={f.id} className="flex items-center gap-2 min-w-0 text-[13px] py-0.5">
                   <span className={`cx-chip ${tone} tabular-nums w-12 justify-center`}>{f.percent}%</span>
-                  <span className="font-semibold cx-ink truncate min-w-0">{f.short_name}</span>
+                  <span className="font-semibold hub-ink truncate min-w-0">{f.short_name}</span>
                   <span className="flex-1" />
                   {f.percent === 100 && f.url
-                    ? <a className="cx-link text-[12px] shrink-0" href={f.url} target="_blank" rel="noopener noreferrer">Open form</a>
-                    : <span className="hidden sm:inline text-[12px] cx-muted truncate shrink-0 max-w-[45%] text-right">{need}</span>}
+                    ? <a className="hub-link text-[12px] shrink-0" href={f.url} target="_blank" rel="noopener noreferrer">Open form</a>
+                    : <span className="hidden sm:inline text-[12px] hub-muted truncate shrink-0 max-w-[45%] text-right">{need}</span>}
                 </li>
               );
             })}

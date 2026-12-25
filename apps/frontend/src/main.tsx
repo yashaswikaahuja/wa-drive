@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 import App from './App';
 import './globals.css';
+import './shared/ui.css';
 import { initTheme } from './shared/theme';
 
 initTheme();

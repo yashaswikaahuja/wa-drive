@@ -15,6 +15,16 @@
 
 Only parts documented so far:
 
+- **Shared UI styles** (`src/shared/ui.css`, loaded once in `main.tsx` after `globals.css`): the one
+  set of controls every page uses: `hub-card`, `hub-muted`, `hub-ink`, `hub-accent`, `hub-eyebrow`,
+  `hub-link`, `hub-skel`, `hub-btn` (`sm`, `lg`, `icon`, `block`, `primary`, `wa`, `danger` = red
+  text, `destructive` = filled red, `soft`, `ghost`), `hub-input`, `hub-label`, `hub-error`,
+  `hub-seg` (`block`), `hub-chip` (`aria-pressed` or `aria-selected`), `hub-status` (`ok`, `off`,
+  `wait`, `muted`, `dot`), `hub-switch`, and `hub-overlay` (`sheet` = bottom sheet on phones) with
+  `hub-dialog` (`wide`). Tokens on `:root`: `--accent-ink` (marigold text with 4.5:1 on white),
+  `--ok-ink`, `--danger-ink`. Page stylesheets (`customers.css`, `today.css`, `forms.css`, `wa.css`,
+  `files.css`, `settings.css`) keep only their own layout; add a new control here, not in a page file.
+
 - **Shell** (`src/shared/Layout.tsx`, styles `src/shared/shell.css`): a menu with words: Today,
   WhatsApp (`/app/whatsapp`), Customers, Forms, Photo & Print (`/app/photos`), Files, Settings, and
   Operators for admins. From 768 px an icon strip on the left that opens over the page while the

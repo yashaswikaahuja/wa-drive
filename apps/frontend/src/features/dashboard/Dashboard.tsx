@@ -71,15 +71,15 @@ export default function Dashboard() {
   return (
     <div className="td-page mx-auto w-full max-w-6xl space-y-4 lg:space-y-6">
       <header>
-        <h1 className="pt-display text-[1.5rem] sm:text-[1.65rem] font-bold tracking-tight leading-tight td-ink">Today</h1>
-        <p className="text-[13px] td-muted mt-0.5">
+        <h1 className="pt-display text-[1.5rem] sm:text-[1.65rem] font-bold tracking-tight leading-tight hub-ink">Today</h1>
+        <p className="text-[13px] hub-muted mt-0.5">
           {today}
-          {!loading && !error && needsAction.length > 0 && <> · <span className="font-semibold td-ink">{needsAction.length} need action</span></>}
+          {!loading && !error && needsAction.length > 0 && <> · <span className="font-semibold hub-ink">{needsAction.length} need action</span></>}
         </p>
       </header>
 
       <div className="relative">
-        <MagnifyingGlass size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 td-muted pointer-events-none" aria-hidden />
+        <MagnifyingGlass size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 hub-muted pointer-events-none" aria-hidden />
         <input
           type="search"
           value={search}
@@ -94,7 +94,7 @@ export default function Dashboard() {
         />
         {search && (
           <button type="button" onClick={() => setSearch('')} aria-label="Clear search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center rounded-lg td-muted hover:bg-[hsl(var(--pt-secondary))]">
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center rounded-lg hub-muted hover:bg-[hsl(var(--pt-secondary))]">
             <X size={16} aria-hidden />
           </button>
         )}
@@ -110,19 +110,19 @@ export default function Dashboard() {
           <SetupChecklist />
           {loading && queue.length === 0 ? (
             <div className="td-grid" aria-busy="true" aria-label="Loading today's customers">
-              <div className="td-skel h-64" /><div className="td-skel h-64 hidden lg:block" />
+              <div className="hub-skel h-64" /><div className="hub-skel h-64 hidden lg:block" />
             </div>
           ) : error ? (
-            <div role="alert" className="td-card p-6 text-center">
-              <p className="text-[15px] font-semibold td-ink">Could not load today's customers</p>
-              <p className="text-[13px] td-muted mt-1">Check the internet and try again.</p>
+            <div role="alert" className="hub-card p-6 text-center">
+              <p className="text-[15px] font-semibold hub-ink">Could not load today's customers</p>
+              <p className="text-[13px] hub-muted mt-1">Check the internet and try again.</p>
               <button type="button" className="btn-primary mt-4" onClick={load}>Try again</button>
             </div>
           ) : queue.length === 0 ? (
-            <div className="td-card p-8 text-center">
+            <div className="hub-card p-8 text-center">
               <CheckCircle size={36} weight="fill" className="mx-auto" style={{ color: 'hsl(var(--confidence))' }} aria-hidden />
-              <p className="text-[15px] font-semibold td-ink mt-3">Nothing waiting</p>
-              <p className="text-[13px] td-muted mt-1 max-w-xs mx-auto">When a customer sends documents on WhatsApp, they show up here.</p>
+              <p className="text-[15px] font-semibold hub-ink mt-3">Nothing waiting</p>
+              <p className="text-[13px] hub-muted mt-1 max-w-xs mx-auto">When a customer sends documents on WhatsApp, they show up here.</p>
             </div>
           ) : (
             <div className="td-grid">
@@ -135,7 +135,7 @@ export default function Dashboard() {
                 id="td-ready" title="Ready to fill" tone="ready" items={ready} limit={6}
                 goLabel="Fill form" onOpen={openCustomer}
                 empty="Customers with saved details show up here."
-                footer={<Link to="/app/customers" className="td-more td-link block">All customers</Link>}
+                footer={<Link to="/app/customers" className="td-more hub-link block">All customers</Link>}
               />
             </div>
           )}

@@ -198,7 +198,7 @@ export default function Settings() {
 
       <div className="st-grid">
         {/* Connections: the three things that must work for the day's work. */}
-        <section className="st-card st-wide" style={reveal(1)} aria-labelledby="st-conn">
+        <section className="hub-card st-card st-wide" style={reveal(1)} aria-labelledby="st-conn">
           <div className="st-cardhead">
             <PlugsConnected size={18} aria-hidden />
             <h2 id="st-conn">Connections</h2>
@@ -212,10 +212,10 @@ export default function Settings() {
                 <p className="st-sub">The cafe number customers send documents to.</p>
               </div>
               <div className="st-actions">
-              <span className={`st-status ${waStatus === 'linked' ? 'ok' : waStatus === 'loading' ? 'muted' : 'off'}`} role="status">
+              <span className={`hub-status dot ${waStatus === 'linked' ? 'ok' : waStatus === 'loading' ? 'muted' : 'off'}`} role="status">
                 {waStatus === 'linked' ? 'Linked' : waStatus === 'loading' ? 'Checking…' : 'Not linked'}
               </span>
-              <Link to="/app/whatsapp" className="st-btn sm">{waStatus === 'not-linked' && isAdmin ? 'Link' : 'Open'}</Link>
+              <Link to="/app/whatsapp" className="hub-btn sm">{waStatus === 'not-linked' && isAdmin ? 'Link' : 'Open'}</Link>
               </div>
             </div>
             <div className="st-row">
@@ -228,7 +228,7 @@ export default function Settings() {
                     : 'Open Chrome with the CyberControl extension and sign in to it.'}
                 </p>
               </div>
-              <div className="st-actions"><span className={`st-status ${ext.status === 'connected' ? 'ok' : ext.status === 'disconnected' ? 'off' : 'wait'}`} role="status">{extLabel}</span></div>
+              <div className="st-actions"><span className={`hub-status dot ${ext.status === 'connected' ? 'ok' : ext.status === 'disconnected' ? 'off' : 'wait'}`} role="status">{extLabel}</span></div>
             </div>
             <div className="st-row">
               <span className="st-row-icon" aria-hidden><GoogleDriveLogo size={20} weight="fill" style={{ color: 'hsl(var(--wa-avatar-fg))' }} /></span>
@@ -237,11 +237,11 @@ export default function Settings() {
                 <p className="st-sub">Where WhatsApp files are saved.</p>
               </div>
               <div className="st-actions">
-              <span className={`st-status ${driveStatus === 'connected' ? 'ok' : driveStatus === 'loading' ? 'muted' : 'off'}`} role="status">
+              <span className={`hub-status dot ${driveStatus === 'connected' ? 'ok' : driveStatus === 'loading' ? 'muted' : 'off'}`} role="status">
                 {driveStatus === 'connected' ? 'Connected' : driveStatus === 'loading' ? 'Checking…' : 'Not connected'}
               </span>
               {isAdmin ? (
-                <button type="button" onClick={connectDrive} disabled={driveStatus === 'loading'} className={`st-btn sm ${driveStatus === 'connected' ? '' : 'primary'}`}>
+                <button type="button" onClick={connectDrive} disabled={driveStatus === 'loading'} className={`hub-btn sm ${driveStatus === 'connected' ? '' : 'primary'}`}>
                   {driveStatus === 'connected' ? 'Reconnect' : 'Connect Drive'}
                 </button>
               ) : (
@@ -253,21 +253,21 @@ export default function Settings() {
         </section>
 
         {/* Account */}
-        <section className="st-card" style={reveal(2)} aria-labelledby="st-account">
+        <section className="hub-card st-card" style={reveal(2)} aria-labelledby="st-account">
           <div className="st-cardhead">
             <User size={18} aria-hidden />
             <h2 id="st-account">Account</h2>
           </div>
           <div className="st-rows">
             <div className="st-row">
-              <span className="st-row-icon" aria-hidden style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--st-accent-ink))', fontWeight: 700 }}>
+              <span className="st-row-icon" aria-hidden style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--accent-ink))', fontWeight: 700 }}>
                 {user?.name?.[0]?.toUpperCase() || '?'}
               </span>
               <div className="min-w-0 flex-1">
                 <p className="st-label truncate">{user?.name || 'Operator'}</p>
                 <p className="st-sub truncate">{user?.email}</p>
               </div>
-              <span className="st-status muted capitalize">{user?.role}</span>
+              <span className="hub-status muted capitalize">{user?.role}</span>
             </div>
             <PasswordPanel
               hasPassword={!!user?.hasPassword}
@@ -278,7 +278,7 @@ export default function Settings() {
               }}
             />
             <div className="st-row">
-              <button type="button" onClick={logout} className="st-btn danger">
+              <button type="button" onClick={logout} className="hub-btn danger">
                 <SignOut size={16} aria-hidden /> Sign out
               </button>
             </div>
@@ -286,7 +286,7 @@ export default function Settings() {
         </section>
 
         {/* Contact verification */}
-        <section className="st-card" style={reveal(3)} aria-labelledby="st-contact">
+        <section className="hub-card st-card" style={reveal(3)} aria-labelledby="st-contact">
           <div className="st-cardhead">
             <SealCheck size={18} aria-hidden />
             <h2 id="st-contact">Contact verification</h2>
@@ -307,7 +307,7 @@ export default function Settings() {
         </section>
 
         {/* Appearance */}
-        <section className="st-card" style={reveal(4)} aria-labelledby="st-theme">
+        <section className="hub-card st-card" style={reveal(4)} aria-labelledby="st-theme">
           <div className="st-cardhead">
             <MoonStars size={18} aria-hidden />
             <h2 id="st-theme">Appearance</h2>
@@ -336,7 +336,7 @@ export default function Settings() {
         </section>
 
         {/* About */}
-        <section className="st-card" style={reveal(5)} aria-labelledby="st-about">
+        <section className="hub-card st-card" style={reveal(5)} aria-labelledby="st-about">
           <div className="st-cardhead">
             <Info size={18} aria-hidden />
             <h2 id="st-about">About</h2>
@@ -359,7 +359,7 @@ export default function Settings() {
         </section>
 
         {/* AI privacy gate */}
-        <section className="st-card st-wide" style={reveal(6)} aria-labelledby="st-ai">
+        <section className="hub-card st-card st-wide" style={reveal(6)} aria-labelledby="st-ai">
           <div className="st-cardhead">
             <ShieldCheck size={18} aria-hidden />
             <h2 id="st-ai">AI assistants and customer data</h2>
@@ -381,14 +381,14 @@ export default function Settings() {
                 <button
                   type="button"
                   role="switch"
-                  className="st-switch"
+                  className="hub-switch"
                   aria-checked={profilePolicy}
                   aria-labelledby="st-ai-switch"
                   disabled={profilePolicyLoading || profilePolicySaving}
                   onClick={() => updateProfilePolicy(!profilePolicy)}
                 />
               ) : (
-                <span className={`st-status ${profilePolicy ? 'ok' : 'muted'}`}>{profilePolicy ? 'On' : 'Off'}</span>
+                <span className={`hub-status dot ${profilePolicy ? 'ok' : 'muted'}`}>{profilePolicy ? 'On' : 'Off'}</span>
               )}
             </div>
             <div className="st-row !items-start">
@@ -410,7 +410,7 @@ export default function Settings() {
                             {Array.isArray(grant.fields) ? grant.fields.join(', ') : 'Some fields'} · until {new Date(grant.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </p>
                         </div>
-                        <button type="button" onClick={() => revokeProfileConsent(grant.id)} className="st-btn sm danger">Revoke</button>
+                        <button type="button" onClick={() => revokeProfileConsent(grant.id)} className="hub-btn sm danger">Revoke</button>
                       </li>
                     ))}
                   </ul>
@@ -453,7 +453,7 @@ function PasswordPanel({
             : 'Not set. Create one to sign in with email or the CLI.'}
         </p>
       </div>
-      <button type="button" onClick={() => setOpen(true)} className={`st-btn sm ${hasPassword ? '' : 'primary'}`}>
+      <button type="button" onClick={() => setOpen(true)} className={`hub-btn sm ${hasPassword ? '' : 'primary'}`}>
         {hasPassword ? 'Change' : 'Create'}
       </button>
       {open && createPortal(
@@ -535,10 +535,10 @@ function PasswordModal({
   }
 
   return (
-    <div className="st-overlay" onClick={onClose}>
+    <div className="hub-overlay sheet" onClick={onClose}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className="st-dialog"
+        className="hub-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="st-pw-title"
@@ -547,7 +547,7 @@ function PasswordModal({
           <h2 id="st-pw-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>
             {hasPassword ? 'Change password' : 'Create password'}
           </h2>
-          <button type="button" className="st-btn icon -mt-1 -mr-2" style={{ border: 0 }} onClick={onClose} aria-label="Close">
+          <button type="button" className="hub-btn icon -mt-1 -mr-2" style={{ border: 0 }} onClick={onClose} aria-label="Close">
             <X size={18} aria-hidden />
           </button>
         </div>
@@ -561,7 +561,7 @@ function PasswordModal({
           {hasPassword && (
             <div className="rounded-xl p-3 space-y-2.5" style={{ border: '1px solid hsl(var(--pt-border))' }}>
               <p className="text-[13px] font-semibold">Send the code to</p>
-              <div className="st-seg">
+              <div className="hub-seg block">
                 <button
                   type="button"
                   disabled={!email}
@@ -582,14 +582,14 @@ function PasswordModal({
                 </button>
               </div>
               {!email && !phone && (
-                <p className="st-error">Add an email or WhatsApp number under Contact verification first.</p>
+                <p className="hub-error">Add an email or WhatsApp number under Contact verification first.</p>
               )}
               {!otpSent ? (
                 <button
                   type="button"
                   onClick={sendOtp}
                   disabled={busy || (!email && !phone) || (channel === 'email' ? !email : !phone)}
-                  className="st-btn primary w-full"
+                  className="hub-btn primary w-full"
                 >
                   {busy ? 'Sending…' : 'Send code'}
                 </button>
@@ -602,12 +602,12 @@ function PasswordModal({
                     id="pw-code"
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    className="st-input"
+                    className="hub-input"
                     placeholder="6-digit code"
                     inputMode="numeric"
                     autoComplete="one-time-code"
                   />
-                  <button type="button" onClick={sendOtp} disabled={busy} className="st-btn w-full">
+                  <button type="button" onClick={sendOtp} disabled={busy} className="hub-btn w-full">
                     Resend code
                   </button>
                 </div>
@@ -625,7 +625,7 @@ function PasswordModal({
               autoComplete="new-password"
               value={next}
               onChange={(e) => setNext(e.target.value)}
-              className="st-input"
+              className="hub-input"
               placeholder="At least 8 characters"
             />
           </div>
@@ -637,7 +637,7 @@ function PasswordModal({
               autoComplete="new-password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="st-input"
+              className="hub-input"
               placeholder="Type it again"
             />
           </div>
@@ -646,14 +646,14 @@ function PasswordModal({
             Show passwords
           </label>
 
-          {err && <p className="st-error" role="alert">{err}</p>}
+          {err && <p className="hub-error" role="alert">{err}</p>}
 
           <div className="flex gap-2 pt-1">
-            <button type="button" onClick={onClose} className="st-btn flex-1">Cancel</button>
+            <button type="button" onClick={onClose} className="hub-btn flex-1">Cancel</button>
             <button
               type="submit"
               disabled={busy || (hasPassword && !otpSent)}
-              className="st-btn primary flex-1"
+              className="hub-btn primary flex-1"
             >
               {busy ? 'Saving…' : (hasPassword ? 'Change password' : 'Create password')}
             </button>
@@ -704,10 +704,10 @@ function ContactRow({ channel, Icon, label, value, verified, statusKnown, canVer
             <label htmlFor={inputId} className="st-sub block mb-1">{label}</label>
             <div className="flex flex-wrap gap-2">
               <input id={inputId} value={input} onChange={e => setInput(e.target.value)} type={channel === 'email' ? 'email' : 'tel'}
-                className="st-input flex-1 min-w-[10rem]" placeholder={channel === 'email' ? 'you@example.com' : '10-digit mobile'} autoFocus
+                className="hub-input flex-1 min-w-[10rem]" placeholder={channel === 'email' ? 'you@example.com' : '10-digit mobile'} autoFocus
                 onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setEditing(false); setErr(''); setInput(value || ''); } }} />
-              <button type="button" onClick={save} disabled={busy} className="st-btn primary">{busy ? 'Saving…' : 'Save'}</button>
-              <button type="button" onClick={() => { setEditing(false); setErr(''); setInput(value || ''); }} className="st-btn">Cancel</button>
+              <button type="button" onClick={save} disabled={busy} className="hub-btn primary">{busy ? 'Saving…' : 'Save'}</button>
+              <button type="button" onClick={() => { setEditing(false); setErr(''); setInput(value || ''); }} className="hub-btn">Cancel</button>
             </div>
           </>
         ) : (
@@ -716,18 +716,18 @@ function ContactRow({ channel, Icon, label, value, verified, statusKnown, canVer
             <p className="st-value truncate">{value || <span style={{ color: 'hsl(var(--pt-muted))' }}>Not added</span>}</p>
           </>
         )}
-        {err && <p className="st-error mt-1" role="alert">{err}</p>}
+        {err && <p className="hub-error mt-1" role="alert">{err}</p>}
       </div>
       {!editing && (
         <div className="st-actions">
           {value && statusKnown && (verified ? (
-            <span className="st-status ok"><SealCheck size={13} weight="fill" aria-hidden /> Verified</span>
+            <span className="hub-status ok"><SealCheck size={13} weight="fill" aria-hidden /> Verified</span>
           ) : canVerify ? (
-            <button type="button" onClick={onVerify} className="st-btn sm primary">Verify</button>
+            <button type="button" onClick={onVerify} className="hub-btn sm primary">Verify</button>
           ) : (
-            <span className="st-status wait"><WarningCircle size={13} aria-hidden /> Not verified</span>
+            <span className="hub-status wait"><WarningCircle size={13} aria-hidden /> Not verified</span>
           ))}
-          <button type="button" onClick={() => setEditing(true)} className="st-btn icon" title={value ? `Change ${label}` : `Add ${label}`} aria-label={value ? `Change ${label}` : `Add ${label}`}>
+          <button type="button" onClick={() => setEditing(true)} className="hub-btn icon" title={value ? `Change ${label}` : `Add ${label}`} aria-label={value ? `Change ${label}` : `Add ${label}`}>
             <PencilSimple size={16} aria-hidden />
           </button>
         </div>

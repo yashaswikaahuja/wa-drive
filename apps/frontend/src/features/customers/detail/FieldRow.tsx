@@ -64,7 +64,7 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <input
-            id={inputId} ref={input} className="cx-input" value={draft} disabled={saving} aria-label={field.label}
+            id={inputId} ref={input} className="hub-input" value={draft} disabled={saving} aria-label={field.label}
             aria-invalid={!!error} onChange={(e) => setDraft(e.target.value)} onBlur={() => void commit(draft)}
             enterKeyHint="done"
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void commit(draft); } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelled.current = true; finish(); } }}
@@ -73,15 +73,15 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
         {/* Buttons for touch screens, where there is no Esc key. mousedown keeps the box focused so
             the blur does not save before Cancel runs. */}
         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-          <button type="button" className="cx-btn primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit(draft)} disabled={saving}>
+          <button type="button" className="hub-btn primary" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit(draft)} disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
           </button>
-          <button type="button" className="cx-btn ghost" onMouseDown={(e) => e.preventDefault()} disabled={saving}
+          <button type="button" className="hub-btn ghost" onMouseDown={(e) => e.preventDefault()} disabled={saving}
             onClick={() => { cancelled.current = true; finish(); }}>Cancel</button>
           {field.value && (
-            <button type="button" className="cx-btn ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit('')} disabled={saving}>Clear</button>
+            <button type="button" className="hub-btn ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => void commit('')} disabled={saving}>Clear</button>
           )}
-          <span className="cx-hint text-[11px] cx-muted">Enter to save · Esc to cancel</span>
+          <span className="cx-hint text-[11px] hub-muted">Enter to save · Esc to cancel</span>
         </div>
         {error && <p role="alert" className="text-[12px] mt-1" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
       </div>
@@ -95,7 +95,7 @@ export function FieldRow({ field, editing, flash, flat, onEdit, onDone, onSave, 
           {field.needsReview && <span className="cx-chip warn ml-2 align-middle">Check this</span>}
         </button>
         {field.fromDocument && !field.needsReview && (
-          <span className="mt-1.5 cx-accent" title="Read from a document"><Sparkle size={12} weight="fill" aria-label="Read from a document" /></span>
+          <span className="mt-1.5 hub-accent" title="Read from a document"><Sparkle size={12} weight="fill" aria-label="Read from a document" /></span>
         )}
         {field.value && <CopyButton value={field.value} label={field.label} />}
       </>

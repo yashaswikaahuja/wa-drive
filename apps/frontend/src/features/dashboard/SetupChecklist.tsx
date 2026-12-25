@@ -55,16 +55,16 @@ export function SetupChecklist() {
   if (dismissed || !allKnown || allDone) return null;
 
   return (
-    <section className="td-card p-4" aria-labelledby="td-setup-title">
+    <section className="hub-card p-4" aria-labelledby="td-setup-title">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div>
-          <h2 id="td-setup-title" className="text-[15px] font-semibold td-ink">Finish setting up</h2>
-          <p className="text-[13px] td-muted">{doneCount} of {steps.length} done</p>
+          <h2 id="td-setup-title" className="text-[15px] font-semibold hub-ink">Finish setting up</h2>
+          <p className="text-[13px] hub-muted">{doneCount} of {steps.length} done</p>
         </div>
         <button
           type="button"
           onClick={() => { localStorage.setItem('cc-setup-dismissed', '1'); setDismissed(true); }}
-          className="w-9 h-9 -mr-1 -mt-1 grid place-items-center rounded-lg td-muted hover:bg-[hsl(var(--pt-secondary))]"
+          className="w-9 h-9 -mr-1 -mt-1 grid place-items-center rounded-lg hub-muted hover:bg-[hsl(var(--pt-secondary))]"
           aria-label="Hide setup steps"
         >
           <X size={16} aria-hidden />
@@ -75,12 +75,12 @@ export function SetupChecklist() {
           <button key={s.label} type="button" onClick={s.action} disabled={s.done} className="td-step">
             {s.done
               ? <CheckCircle size={22} weight="fill" className="shrink-0" style={{ color: 'hsl(var(--confidence))' }} aria-hidden />
-              : <Circle size={22} className="shrink-0 td-muted" aria-hidden />}
+              : <Circle size={22} className="shrink-0 hub-muted" aria-hidden />}
             <span className="flex-1 min-w-0">
-              <span className={`block text-[14px] font-medium ${s.done ? 'td-muted line-through' : 'td-ink'}`}>{s.label}</span>
-              <span className="block text-[12px] td-muted">{s.done ? 'Done' : s.desc}</span>
+              <span className={`block text-[14px] font-medium ${s.done ? 'hub-muted line-through' : 'hub-ink'}`}>{s.label}</span>
+              <span className="block text-[12px] hub-muted">{s.done ? 'Done' : s.desc}</span>
             </span>
-            {!s.done && <ArrowRight size={16} className="td-muted shrink-0" aria-hidden />}
+            {!s.done && <ArrowRight size={16} className="hub-muted shrink-0" aria-hidden />}
           </button>
         ))}
       </div>

@@ -1,9 +1,7 @@
 /*
  * Files page (/app/files). Colours come from globals.css (--pt-*, --marigold, --ink).
- * `--fm-accent-ink` is the marigold text colour with 4.5:1 on white.
+ * `--accent-ink` is the marigold text colour with 4.5:1 on white.
  */
-.fm-page { --fm-accent-ink: 18 85% 38%; }
-html[data-theme="dark"] .fm-page { --fm-accent-ink: var(--marigold-deep); }
 
 /* ---------- Header ---------- */
 .fm-head { flex-shrink: 0; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem; background: hsl(var(--pt-card)); border-bottom: 1px solid hsl(var(--pt-border)); }
@@ -11,22 +9,9 @@ html[data-theme="dark"] .fm-page { --fm-accent-ink: var(--marigold-deep); }
 .fm-title { font-family: 'Bricolage Grotesque', 'Inter', sans-serif; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; color: hsl(var(--ink)); line-height: 1.2; }
 .fm-crumbs { display: flex; align-items: center; gap: 0.3rem; min-width: 0; font-size: 13px; color: hsl(var(--pt-muted)); }
 .fm-crumbs button { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 0.4rem; padding: 0.1rem 0.25rem; }
-.fm-crumbs button:hover { color: hsl(var(--fm-accent-ink)); background: hsl(var(--marigold) / 0.1); }
+.fm-crumbs button:hover { color: hsl(var(--accent-ink)); background: hsl(var(--marigold) / 0.1); }
 .fm-crumbs [aria-current="page"] { color: hsl(var(--ink)); font-weight: 700; }
 
-.fm-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2.5rem; min-width: 2.5rem; padding: 0 0.8rem;
-  border-radius: 0.75rem; font-size: 13.5px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
-  background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border));
-}
-@media (max-width: 767px) { .fm-btn { height: 2.75rem; min-width: 2.75rem; } }
-.fm-btn:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
-.fm-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.fm-btn.icon { padding: 0; }
-.fm-btn.primary { background: hsl(var(--fm-accent-ink)); color: #fff; border-color: transparent; }
-.fm-btn.primary:hover:not(:disabled) { background: hsl(var(--fm-accent-ink)); filter: brightness(1.08); }
-html[data-theme="dark"] .fm-btn.primary { color: hsl(0 0% 6%); }
-.fm-btn.soft { background: hsl(var(--pt-secondary)); border-color: transparent; }
 
 .fm-search { position: relative; flex: 1; min-width: 0; }
 .fm-search > svg { position: absolute; left: 0.8rem; top: 50%; transform: translateY(-50%); color: hsl(var(--pt-muted)); pointer-events: none; }
@@ -43,19 +28,9 @@ html[data-theme="dark"] .fm-btn.primary { color: hsl(0 0% 6%); }
 .fm-suggest button:hover { background: hsl(var(--pt-secondary)); }
 
 /* Segmented controls: view and sort. */
-.fm-seg { display: inline-flex; flex-shrink: 0; padding: 0.2rem; gap: 0.15rem; border-radius: 0.8rem; background: hsl(var(--pt-secondary)); }
-.fm-seg button { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; height: 2.1rem; min-width: 2.25rem; padding: 0 0.7rem; border-radius: 0.6rem; font-size: 13px; font-weight: 600; color: hsl(var(--pt-muted)); }
-@media (max-width: 767px) { .fm-seg button { height: 2.35rem; } }
-.fm-seg button:hover { color: hsl(var(--ink)); }
-.fm-seg button[aria-pressed="true"] { background: hsl(var(--pt-card)); color: hsl(var(--ink)); box-shadow: 0 1px 2px hsl(var(--ink) / 0.12); }
 
 .fm-chips { display: flex; align-items: center; gap: 0.4rem; overflow-x: auto; min-width: 0; flex: 1; scrollbar-width: none; }
 .fm-chips::-webkit-scrollbar { display: none; }
-.fm-chip { flex-shrink: 0; display: inline-flex; align-items: center; gap: 0.4rem; height: 2.25rem; padding: 0 0.85rem; border-radius: 999px; font-size: 13px; font-weight: 600; background: hsl(var(--pt-card)); color: hsl(var(--ink-soft)); border: 1px solid hsl(var(--pt-border)); }
-@media (max-width: 767px) { .fm-chip { height: 2.5rem; } }
-.fm-chip:hover { background: hsl(var(--pt-secondary)); }
-.fm-chip[aria-selected="true"] { background: hsl(var(--ink)); color: hsl(var(--pt-card)); border-color: transparent; }
-.fm-chip .n { font-size: 11.5px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
 /* ---------- Folder pane (desktop) ---------- */
 .fm-nav { width: 15rem; flex-shrink: 0; overflow-y: auto; padding: 0.6rem 0.5rem 1rem; background: hsl(var(--pt-secondary) / 0.35); border-right: 1px solid hsl(var(--pt-border)); }

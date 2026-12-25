@@ -62,33 +62,33 @@ export function NewCustomerDialog({ open, onClose, households, onCreated }: {
       onClose={() => { if (!busy) onClose(); }}
       title="New customer"
       footer={<>
-        <button type="button" className="cx-btn ghost" onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" form="cx-new-customer" className="cx-btn primary" disabled={busy || !!sameName}>
+        <button type="button" className="hub-btn ghost" onClick={onClose} disabled={busy}>Cancel</button>
+        <button type="submit" form="cx-new-customer" className="hub-btn primary" disabled={busy || !!sameName}>
           {busy ? 'Saving…' : existing ? 'Add to this family' : 'Save customer'}
         </button>
       </>}
     >
       <form id="cx-new-customer" onSubmit={submit} className="space-y-3" noValidate>
         <div>
-          <label htmlFor="cx-new-name" className="block text-[12px] font-semibold cx-ink mb-1">Name</label>
-          <input id="cx-new-name" className="cx-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off"
+          <label htmlFor="cx-new-name" className="block text-[12px] font-semibold hub-ink mb-1">Name</label>
+          <input id="cx-new-name" className="hub-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="off"
             aria-invalid={!!nameError} aria-describedby={nameError ? 'cx-new-name-err' : undefined} />
           {nameError && <p id="cx-new-name-err" className="text-[12px] mt-1" style={{ color: 'hsl(var(--chaos))' }}>{nameError}</p>}
         </div>
         <div>
-          <label htmlFor="cx-new-phone" className="block text-[12px] font-semibold cx-ink mb-1">Mobile number</label>
-          <input id="cx-new-phone" className="cx-input" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off"
+          <label htmlFor="cx-new-phone" className="block text-[12px] font-semibold hub-ink mb-1">Mobile number</label>
+          <input id="cx-new-phone" className="hub-input" inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off"
             placeholder="10 digits" aria-invalid={!!phoneError} aria-describedby={phoneError ? 'cx-new-phone-err' : existing ? 'cx-new-phone-family' : undefined} />
           {phoneError && <p id="cx-new-phone-err" className="text-[12px] mt-1" style={{ color: 'hsl(var(--chaos))' }}>{phoneError}</p>}
         </div>
         {existing && (
           <div id="cx-new-phone-family" role="status" className="rounded-xl p-3 text-[13px]" style={{ background: 'hsl(var(--saffron) / 0.1)', border: '1px solid hsl(var(--saffron) / 0.45)' }}>
-            <p className="cx-ink">This phone already has {existing.persons.map((p) => personLabel(p)).join(', ')}.</p>
+            <p className="hub-ink">This phone already has {existing.persons.map((p) => personLabel(p)).join(', ')}.</p>
             {sameName
               ? <p className="mt-1 font-semibold" style={{ color: 'hsl(var(--chaos))' }}>{personLabel(sameName)} is already saved on this phone. Open them from the list instead of adding again.</p>
-              : <p className="cx-muted mt-1">The new person is added to the same family.</p>}
-            <label htmlFor="cx-new-rel" className="block text-[12px] font-semibold cx-ink mt-2 mb-1">Relationship</label>
-            <select id="cx-new-rel" className="cx-input" value={relationship} onChange={(e) => setRelationship(e.target.value)}>
+              : <p className="hub-muted mt-1">The new person is added to the same family.</p>}
+            <label htmlFor="cx-new-rel" className="block text-[12px] font-semibold hub-ink mt-2 mb-1">Relationship</label>
+            <select id="cx-new-rel" className="hub-input" value={relationship} onChange={(e) => setRelationship(e.target.value)}>
               {RELATIONSHIPS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </div>

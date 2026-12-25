@@ -1700,7 +1700,7 @@ export default function WhatsApp() {
         ) : (
           <>
             <header className="wa-chathead">
-              <button type="button" onClick={closeChat} className="wa-btn icon ghost wa-back -ml-1" aria-label="Back to inbox">
+              <button type="button" onClick={closeChat} className="hub-btn icon ghost wa-back -ml-1" aria-label="Back to inbox">
                 <CaretLeft size={20} weight="bold" aria-hidden />
               </button>
               {activeChat.dpUrl ? (
@@ -1726,7 +1726,7 @@ export default function WhatsApp() {
               </label>
               <button
                 type="button"
-                className="wa-btn green icon icon-lg"
+                className="hub-btn wa icon icon-lg"
                 title="Request documents"
                 aria-label="Request documents"
                 onClick={() => requestDocs(activeChat.phone)}
@@ -1735,7 +1735,7 @@ export default function WhatsApp() {
               </button>
               <button
                 type="button"
-                className="wa-btn icon icon-lg"
+                className="hub-btn icon icon-lg"
                 title="Profile"
                 aria-label="Profile"
                 onClick={() => navigate(`/app/customers/${encodeURIComponent(activeChat.phone)}`)}
@@ -1745,7 +1745,7 @@ export default function WhatsApp() {
               <div className="relative" ref={chatMenu.ref}>
                 <button
                   type="button"
-                  className="wa-btn icon ghost"
+                  className="hub-btn icon ghost"
                   title="More chat actions"
                   aria-label="More chat actions"
                   aria-haspopup="menu"
@@ -1777,7 +1777,7 @@ export default function WhatsApp() {
                   <MagnifyingGlass size={16} aria-hidden />
                   <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)} placeholder="Search files…" type="search" />
                 </label>
-                <button type="button" className="wa-btn icon ghost" aria-label="Close search" onClick={() => { setMsgSearch(''); setSearchOpen(false); }}>
+                <button type="button" className="hub-btn icon ghost" aria-label="Close search" onClick={() => { setMsgSearch(''); setSearchOpen(false); }}>
                   <X size={18} aria-hidden />
                 </button>
               </div>
@@ -1786,12 +1786,12 @@ export default function WhatsApp() {
             {chatFiles.length > 0 && selectedDocs.size === 0 && (
               untaggedInChat.length > 0 ? (
                 <div className="wa-next todo" role="status">
-                  <Tag size={18} weight="bold" className="shrink-0" style={{ color: 'hsl(var(--wa-accent-ink))' }} aria-hidden />
+                  <Tag size={18} weight="bold" className="shrink-0" style={{ color: 'hsl(var(--accent-ink))' }} aria-hidden />
                   <p className="flex-1 min-w-0">
                     <b>{plural(untaggedInChat.length, 'file')} need{untaggedInChat.length === 1 ? 's' : ''} a type.</b>{' '}
                     <span className="hidden sm:inline" style={{ color: 'hsl(var(--ink-soft))' }}>Set it to read details into the profile.</span>
                   </p>
-                  <button type="button" className="wa-btn" onClick={tagNext}>
+                  <button type="button" className="hub-btn" onClick={tagNext}>
                     Set types
                   </button>
                 </div>
@@ -1802,7 +1802,7 @@ export default function WhatsApp() {
                     <b>Every file has a type.</b>{' '}
                     <span className="hidden sm:inline" style={{ color: 'hsl(var(--ink-soft))' }}>Pick the ID documents to build the profile.</span>
                   </p>
-                  <button type="button" className="wa-btn" onClick={selectIdDocs}>
+                  <button type="button" className="hub-btn" onClick={selectIdDocs}>
                     Select ID documents
                   </button>
                 </div>
@@ -1934,8 +1934,8 @@ export default function WhatsApp() {
 
       {/* Extracting overlay */}
       {extracting && (
-        <div className="wa-overlay" role="status" aria-live="polite">
-          <div className="wa-dialog text-center !max-w-xs">
+        <div className="hub-overlay" role="status" aria-live="polite">
+          <div className="hub-dialog text-center !max-w-xs">
             <div
               className="w-8 h-8 rounded-full border-2 animate-spin mx-auto mb-3"
               style={{ borderColor: 'hsl(var(--marigold) / 0.25)', borderTopColor: 'hsl(var(--marigold))' }}
@@ -1950,13 +1950,13 @@ export default function WhatsApp() {
 
       {/* Extraction error */}
       {extractError && !extracting && (
-        <div className="wa-overlay" onClick={() => setExtractError('')}>
-          <div className="wa-dialog !max-w-sm" role="alertdialog" aria-modal="true" aria-labelledby="wa-extract-error" onClick={(e) => e.stopPropagation()}>
+        <div className="hub-overlay" onClick={() => setExtractError('')}>
+          <div className="hub-dialog !max-w-sm" role="alertdialog" aria-modal="true" aria-labelledby="wa-extract-error" onClick={(e) => e.stopPropagation()}>
             <p id="wa-extract-error" className="text-[15px] font-bold mb-2 flex items-center gap-2" style={{ color: 'hsl(0 65% 42%)' }}>
               <WarningCircle size={20} weight="fill" aria-hidden /> Extraction failed
             </p>
             <p className="text-[13px] whitespace-pre-line" style={{ color: 'hsl(var(--ink-soft))' }}>{extractError}</p>
-            <button type="button" className="wa-btn w-full mt-4" onClick={() => setExtractError('')} autoFocus>OK</button>
+            <button type="button" className="hub-btn w-full mt-4" onClick={() => setExtractError('')} autoFocus>OK</button>
           </div>
         </div>
       )}
@@ -2137,10 +2137,10 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
     .filter((h) => h.persons.length > 0);
 
   return (
-    <div className="wa-overlay sheet" onClick={onCancel}>
+    <div className="hub-overlay sheet" onClick={onCancel}>
       <div
         onClick={e => e.stopPropagation()}
-        className="wa-dialog"
+        className="hub-dialog"
         role="dialog"
         aria-modal="true"
         aria-labelledby="wa-picker-title"
@@ -2149,7 +2149,7 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
           <h2 id="wa-picker-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>
             Whose {docCount === 1 ? 'document is this' : `${docCount} documents are these`}?
           </h2>
-          <button type="button" className="wa-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
+          <button type="button" className="hub-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
             <X size={18} aria-hidden />
           </button>
         </div>
@@ -2183,7 +2183,7 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
                       <button key={p.id} type="button" onClick={() => onConfirm(p.id)} className="wa-person">
                         <span
                           className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
-                          style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--wa-accent-ink))' }}
+                          style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--accent-ink))' }}
                           aria-hidden
                         >
                           {(p.displayLabel || p.name)?.[0]?.toUpperCase()}
@@ -2198,12 +2198,12 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
                 </div>
               ))}
             </div>
-            <button type="button" onClick={() => setShowCreate(true)} className="wa-btn w-full">+ New person</button>
+            <button type="button" onClick={() => setShowCreate(true)} className="hub-btn w-full">+ New person</button>
           </>
         ) : (
           <div className="space-y-3">
             <div>
-              <label className="wa-field-label" htmlFor="wa-new-phone">Mobile number</label>
+              <label className="hub-label" htmlFor="wa-new-phone">Mobile number</label>
               <input
                 id="wa-new-phone"
                 value={form.phone}
@@ -2211,16 +2211,16 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
                 placeholder="10-digit mobile"
                 inputMode="tel"
                 autoComplete="off"
-                className="wa-input"
+                className="hub-input"
               />
             </div>
             <div>
-              <label className="wa-field-label" htmlFor="wa-new-name">Name</label>
-              <input id="wa-new-name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} autoComplete="off" className="wa-input" />
+              <label className="hub-label" htmlFor="wa-new-name">Name</label>
+              <input id="wa-new-name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} autoComplete="off" className="hub-input" />
             </div>
             <div>
-              <label className="wa-field-label" htmlFor="wa-new-rel">Relationship</label>
-              <select id="wa-new-rel" value={form.relationship} onChange={e => setForm({ ...form, relationship: e.target.value })} className="wa-input">
+              <label className="hub-label" htmlFor="wa-new-rel">Relationship</label>
+              <select id="wa-new-rel" value={form.relationship} onChange={e => setForm({ ...form, relationship: e.target.value })} className="hub-input">
                 <option value="self">Self</option>
                 <option value="spouse">Spouse</option>
                 <option value="parent">Parent</option>
@@ -2230,12 +2230,12 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
               </select>
             </div>
             <div className="flex gap-2 pt-2">
-              <button type="button" onClick={() => setShowCreate(false)} className="wa-btn">Back</button>
+              <button type="button" onClick={() => setShowCreate(false)} className="hub-btn">Back</button>
               <button
                 type="button"
                 onClick={handleQuickCreate}
                 disabled={!form.phone || !form.name || creating}
-                className="wa-btn green flex-1"
+                className="hub-btn wa flex-1"
               >
                 {creating ? 'Saving…' : 'Create & Use'}
               </button>
@@ -2281,17 +2281,17 @@ function ExtractionConfirmModal({
   const kept = Object.keys(accepted).length;
 
   return (
-    <div className="wa-overlay sheet" onClick={onCancel}>
+    <div className="hub-overlay sheet" onClick={onCancel}>
       <div
         onClick={e => e.stopPropagation()}
-        className="wa-dialog wide"
+        className="hub-dialog wide"
         role="dialog"
         aria-modal="true"
         aria-labelledby="wa-review-title"
       >
         <div className="flex items-start gap-3 mb-1">
           <h2 id="wa-review-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>Check the details</h2>
-          <button type="button" className="wa-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
+          <button type="button" className="hub-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
             <X size={18} aria-hidden />
           </button>
         </div>
@@ -2326,19 +2326,19 @@ function ExtractionConfirmModal({
                   value={accepted[k]?.value || v.value || ''}
                   onChange={e => updateValue(k, e.target.value)}
                   disabled={!accepted[k]}
-                  className="wa-input"
+                  className="hub-input"
                 />
               </div>
             );
           })}
         </div>
         <div className="flex gap-2 sticky bottom-0 pt-2" style={{ background: 'hsl(var(--pt-card))' }}>
-          <button type="button" onClick={onCancel} className="wa-btn">Cancel</button>
+          <button type="button" onClick={onCancel} className="hub-btn">Cancel</button>
           <button
             type="button"
             onClick={() => onConfirm(accepted, target)}
             disabled={(target.chooseProfile && !target.chosenPersonId) || kept === 0}
-            className="wa-btn green flex-1"
+            className="hub-btn wa flex-1"
           >
             Confirm & Save{kept < total ? ` (${kept} of ${total})` : ''}
           </button>

@@ -55,13 +55,13 @@ export default function FormDirectory() {
   return (
     <div className="fd-page mx-auto w-full max-w-6xl">
       <header className="mb-1 lg:mb-4">
-        <h1 className="pt-display text-[1.5rem] sm:text-[1.65rem] font-bold tracking-tight leading-tight fd-ink">Find a form</h1>
-        <p className="text-[13px] fd-muted mt-0.5">Link, documents to bring, photo size and fees.</p>
+        <h1 className="pt-display text-[1.5rem] sm:text-[1.65rem] font-bold tracking-tight leading-tight hub-ink">Find a form</h1>
+        <p className="text-[13px] hub-muted mt-0.5">Link, documents to bring, photo size and fees.</p>
       </header>
 
       <div className="fd-searchbar lg:mb-4">
         <div className="relative">
-          <MagnifyingGlass size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 fd-muted pointer-events-none" aria-hidden />
+          <MagnifyingGlass size={20} className="absolute left-3.5 top-1/2 -translate-y-1/2 hub-muted pointer-events-none" aria-hidden />
           <input
             type="search" value={search} onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') setSearch(''); }}
@@ -70,16 +70,16 @@ export default function FormDirectory() {
           />
           {search && (
             <button type="button" onClick={() => setSearch('')} aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center rounded-lg fd-muted hover:bg-[hsl(var(--pt-secondary))]">
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 grid place-items-center rounded-lg hub-muted hover:bg-[hsl(var(--pt-secondary))]">
               <X size={16} aria-hidden />
             </button>
           )}
         </div>
         {portals.length > 1 && (
           <div className="fd-chips" role="group" aria-label="Filter by portal">
-            <button type="button" className="fd-chip" aria-pressed={!portal} onClick={() => setPortal(null)}>All</button>
+            <button type="button" className="hub-chip" aria-pressed={!portal} onClick={() => setPortal(null)}>All</button>
             {portals.map((p) => (
-              <button key={p} type="button" className="fd-chip" aria-pressed={portal === p} onClick={() => setPortal(portal === p ? null : p)}>{p}</button>
+              <button key={p} type="button" className="hub-chip" aria-pressed={portal === p} onClick={() => setPortal(portal === p ? null : p)}>{p}</button>
             ))}
           </div>
         )}
@@ -87,24 +87,24 @@ export default function FormDirectory() {
 
       {loading && forms.length === 0 ? (
         <div className="fd-split" aria-busy="true" aria-label="Loading forms">
-          <div className="space-y-2"><div className="fd-skel h-16" /><div className="fd-skel h-16" /><div className="fd-skel h-16" /></div>
-          <div className="fd-skel h-80 hidden lg:block" />
+          <div className="space-y-2"><div className="hub-skel h-16" /><div className="hub-skel h-16" /><div className="hub-skel h-16" /></div>
+          <div className="hub-skel h-80 hidden lg:block" />
         </div>
       ) : error && forms.length === 0 ? (
-        <div role="alert" className="fd-card p-6 text-center">
-          <p className="text-[15px] font-semibold fd-ink">Could not load forms</p>
-          <p className="text-[13px] fd-muted mt-1">Check the internet and try again.</p>
+        <div role="alert" className="hub-card p-6 text-center">
+          <p className="text-[15px] font-semibold hub-ink">Could not load forms</p>
+          <p className="text-[13px] hub-muted mt-1">Check the internet and try again.</p>
           <button type="button" className="btn-primary mt-4" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
         </div>
       ) : shown.length === 0 ? (
-        <div className="fd-card p-8 text-center">
-          <FileText size={36} className="mx-auto fd-muted" aria-hidden />
-          <p className="text-[15px] font-semibold fd-ink mt-3">No form found for "{q}"</p>
-          <p className="text-[13px] fd-muted mt-1">Try the portal name, like SSC or Railway.</p>
+        <div className="hub-card p-8 text-center">
+          <FileText size={36} className="mx-auto hub-muted" aria-hidden />
+          <p className="text-[15px] font-semibold hub-ink mt-3">No form found for "{q}"</p>
+          <p className="text-[13px] hub-muted mt-1">Try the portal name, like SSC or Railway.</p>
         </div>
       ) : (
         <div className="fd-split" aria-busy={loading || undefined}>
-          <ul className="fd-card overflow-hidden" aria-label="Forms">
+          <ul className="hub-card overflow-hidden" aria-label="Forms">
             {shown.map((f) => {
               const isOpen = open?.id === f.id;
               return (
@@ -116,11 +116,11 @@ export default function FormDirectory() {
                   >
                     <span className="fd-badge" aria-hidden>{portalInitials(f.portal)}</span>
                     <span className="flex-1 min-w-0">
-                      <span className="block text-[14px] font-semibold fd-ink truncate">{f.short_name}</span>
-                      <span className="block text-[12px] fd-muted truncate">{rowMeta(f)}</span>
+                      <span className="block text-[14px] font-semibold hub-ink truncate">{f.short_name}</span>
+                      <span className="block text-[12px] hub-muted truncate">{rowMeta(f)}</span>
                     </span>
                     {f.fill_count > 0 && <CheckCircle size={16} weight="fill" className="shrink-0" style={{ color: 'hsl(var(--confidence))' }} aria-label={`Filled ${f.fill_count} times`} />}
-                    {!wide && <CaretDown size={16} className={`fd-muted shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden />}
+                    {!wide && <CaretDown size={16} className={`hub-muted shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} aria-hidden />}
                   </button>
                   {!wide && isOpen && <div id={`fd-d-${f.id}`}><FormDetails f={f} compact /></div>}
                 </li>
@@ -129,7 +129,7 @@ export default function FormDirectory() {
           </ul>
           {wide && open && (
             <div className="fd-detail-col">
-              <div className="fd-card" aria-live="polite"><FormDetails key={open.id} f={open} /></div>
+              <div className="hub-card" aria-live="polite"><FormDetails key={open.id} f={open} /></div>
             </div>
           )}
         </div>

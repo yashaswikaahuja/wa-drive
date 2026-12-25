@@ -25,20 +25,20 @@ export function ShareDialog({ open, onClose, personId, personName }: { open: boo
     <Dialog open={open} onClose={onClose} title={`Share ${personName}`}
       description={token ? 'Send the code or the link. It works for 7 days.' : 'Another cafe can import this profile with a code. Optionally limit it to one recipient.'}
       footer={token
-        ? <button type="button" className="cx-btn primary" onClick={onClose}>Done</button>
+        ? <button type="button" className="hub-btn primary" onClick={onClose}>Done</button>
         : <>
-          <button type="button" className="cx-btn ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="cx-btn primary" onClick={create} disabled={busy}>{busy ? 'Creating…' : 'Create share code'}</button>
+          <button type="button" className="hub-btn ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="hub-btn primary" onClick={create} disabled={busy}>{busy ? 'Creating…' : 'Create share code'}</button>
         </>}>
       {!token ? (
         <div className="space-y-3">
           <div>
-            <label htmlFor="cx-share-email" className="block text-[12px] font-semibold cx-ink mb-1">Recipient email (optional)</label>
-            <input id="cx-share-email" type="email" className="cx-input" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <label htmlFor="cx-share-email" className="block text-[12px] font-semibold hub-ink mb-1">Recipient email (optional)</label>
+            <input id="cx-share-email" type="email" className="hub-input" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="cx-share-phone" className="block text-[12px] font-semibold cx-ink mb-1">Recipient phone (optional)</label>
-            <input id="cx-share-phone" inputMode="numeric" className="cx-input" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <label htmlFor="cx-share-phone" className="block text-[12px] font-semibold hub-ink mb-1">Recipient phone (optional)</label>
+            <input id="cx-share-phone" inputMode="numeric" className="hub-input" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </div>
           {error && <p role="alert" className="text-[13px]" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
         </div>
@@ -46,9 +46,9 @@ export function ShareDialog({ open, onClose, personId, personName }: { open: boo
         <dl className="space-y-3">
           {[['Share code', token], ['Link', link]].map(([label, value]) => (
             <div key={label}>
-              <dt className="text-[12px] font-semibold cx-ink mb-1">{label}</dt>
+              <dt className="text-[12px] font-semibold hub-ink mb-1">{label}</dt>
               <dd className="flex items-center gap-1.5">
-                <input readOnly className="cx-input font-mono text-[12px]" value={value} aria-label={label} onFocus={(e) => e.target.select()} />
+                <input readOnly className="hub-input font-mono text-[12px]" value={value} aria-label={label} onFocus={(e) => e.target.select()} />
                 <CopyButton value={value} label={label} />
               </dd>
             </div>
@@ -78,15 +78,15 @@ export function ImportDialog({ open, onClose, onImported }: { open: boolean; onC
   return (
     <Dialog open={open} onClose={onClose} title="Import a shared profile" description="Paste the code another cafe sent you."
       footer={done
-        ? <button type="button" className="cx-btn primary" onClick={onClose}>Done</button>
+        ? <button type="button" className="hub-btn primary" onClick={onClose}>Done</button>
         : <>
-          <button type="button" className="cx-btn ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="cx-btn primary" onClick={run} disabled={busy || !token.trim()}>{busy ? 'Importing…' : 'Import'}</button>
+          <button type="button" className="hub-btn ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="hub-btn primary" onClick={run} disabled={busy || !token.trim()}>{busy ? 'Importing…' : 'Import'}</button>
         </>}>
       {done ? <p role="status" className="text-[13px]" style={{ color: 'hsl(var(--confidence))' }}>{done}</p> : (
         <>
-          <label htmlFor="cx-import-code" className="block text-[12px] font-semibold cx-ink mb-1">Share code</label>
-          <input id="cx-import-code" className="cx-input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off"
+          <label htmlFor="cx-import-code" className="block text-[12px] font-semibold hub-ink mb-1">Share code</label>
+          <input id="cx-import-code" className="hub-input font-mono" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off"
             onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
           {error && <p role="alert" className="text-[13px] mt-2" style={{ color: 'hsl(var(--chaos))' }}>{error}</p>}
         </>

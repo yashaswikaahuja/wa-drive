@@ -109,13 +109,13 @@ export function CustomerDetailPane({ household, personParam, showBack, onBack, o
 
       {!person && !error ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading profile">
-          <div className="cx-skel h-24" /><div className="cx-skel h-64" />
+          <div className="hub-skel h-24" /><div className="hub-skel h-64" />
         </div>
       ) : error && !person ? (
-        <div role="alert" className="cx-card p-5 text-center">
-          <p className="text-[14px] font-semibold cx-ink">Could not load {name}'s profile</p>
-          <p className="text-[13px] cx-muted mt-1">{error}</p>
-          <button type="button" className="cx-btn mt-3" onClick={() => void reload()}>Try again</button>
+        <div role="alert" className="hub-card p-5 text-center">
+          <p className="text-[14px] font-semibold hub-ink">Could not load {name}'s profile</p>
+          <p className="text-[13px] hub-muted mt-1">{error}</p>
+          <button type="button" className="hub-btn mt-3" onClick={() => void reload()}>Try again</button>
         </div>
       ) : person && model && att ? (
         <>
