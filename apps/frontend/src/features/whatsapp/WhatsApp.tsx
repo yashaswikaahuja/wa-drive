@@ -27,10 +27,53 @@ import {
   Printer, Camera, WhatsappLogo, Eye, Tag, DownloadSimple, Trash, UserCircle,
   PaperPlaneTilt, AddressBook, CheckSquare, ArrowClockwise, FilePdf, Image as ImageIcon,
   FileVideo, FileAudio, File as FileIcon, Play, DotsThree, Check, CaretLeft,
-  SpinnerGap, WarningCircle,
+  SpinnerGap, WarningCircle, MagnifyingGlass, PushPin, X, CheckCircle,
 } from '@phosphor-icons/react';
+import './wa.css';
 
 const DOCS_RETURN = '/app/whatsapp';
+
+/**
+ * WhatsApp names are often an emoji, a dot or the phone itself. Show those chats by their phone
+ * number, so the operator can tell them apart. The WhatsApp name stays in the subtitle.
+ */
+function readableName(name: string, phone: string): { title: string; waName: string | null } {
+  const n = (name || '').trim();
+  const hasWord = /[\p{L}\p{N}]{2,}/u.test(n);
+  const isPhone = !!n && n.replace(/\D/g, '') === phone.replace(/\D/g, '') && /\d/.test(n);
+  if (!hasWord || isPhone) {
+    // Keep the WhatsApp name only when it says something (emoji or letters), not "." or "-".
+    const meaningful = !isPhone && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(n);
+    return { title: formatPhoneDisplay(phone), waName: meaningful ? n : null };
+  }
+  return { title: n, waName: null };
+}
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** A small menu that closes on an outside click or Escape. */
+function useMenu() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  return { open, setOpen, ref };
+}
 
 function photoEditorPath(driveId: string, msg?: { phone?: string; name?: string }) {
   const q = new URLSearchParams();
@@ -322,26 +365,9 @@ const LazyThumbnail = memo(({ src, fullSrc, ext, kind, label, fileId, preview }:
   );
 });
 
-const ActionBtn = ({ title, onClick, danger, accent, children }: any) => (
-  <button
-    type="button"
-    title={title}
-    onClick={onClick}
-    className="inline-flex items-center justify-center h-8 min-w-[2rem] px-2 rounded-lg text-[11px] font-medium gap-1 transition-colors"
-    style={{
-      border: '1px solid hsl(var(--pt-border))',
-      background: danger ? 'hsl(0 70% 50% / 0.08)' : accent ? 'hsl(var(--marigold) / 0.12)' : 'hsl(var(--paper))',
-      color: danger ? 'hsl(0 65% 42%)' : accent ? 'hsl(var(--marigold-deep))' : 'hsl(var(--ink-soft))',
-    }}
-  >
-    {children}
-  </button>
-);
-
 const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSelect, onDelete, onSetType, preview }: any) => {
   const navigate = useNavigate();
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const more = useMenu();
   const longPressRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
   const openClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -367,15 +393,6 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
     : { category: 'Needs type', color: 'bg-[hsl(35_92%_48%/0.16)] text-[hsl(28_90%_38%)]' };
   // Confirmed tag wins the title; filename guess is a soft subtitle only.
   const primaryTitle = hasStoredDocType(msg) ? msg.tag! : (guessed?.category || title);
-
-  useEffect(() => {
-    if (!moreOpen) return;
-    const onDoc = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    return () => document.removeEventListener('mousedown', onDoc);
-  }, [moreOpen]);
 
   if (msg.text && !msg.fileName) return (
     <div
@@ -478,18 +495,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
   };
 
   return (
-    <div
-      className="rounded-2xl max-w-[min(100%,540px)] overflow-hidden transition group"
-      style={{
-        background: selected ? 'hsl(var(--marigold) / 0.08)' : 'hsl(var(--pt-card))',
-        border: selected
-          ? '1px solid hsl(var(--marigold) / 0.5)'
-          : '1px solid hsl(var(--pt-border))',
-        boxShadow: selected
-          ? '0 0 0 1px hsl(var(--marigold) / 0.18), var(--shadow-paper)'
-          : 'var(--shadow-paper)',
-      }}
-    >
+    <div className="wa-card" data-selected={selected ? 'true' : undefined}>
       <div className="flex gap-3 p-3">
         <div className="relative shrink-0">
           <button
@@ -509,7 +515,7 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onToggleSelect(msg); }}
-              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full flex items-center justify-center shadow-md"
+              className="absolute top-1.5 left-1.5 w-7 h-7 rounded-lg flex items-center justify-center shadow-md"
               style={{
                 background: selected ? 'hsl(var(--marigold))' : 'hsl(var(--pt-card) / 0.92)',
                 border: selected ? '1.5px solid hsl(var(--marigold-deep))' : '1.5px solid hsl(var(--ink) / 0.35)',
@@ -519,110 +525,78 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
               aria-label={selected ? 'Deselect document' : 'Select document'}
               aria-pressed={selected}
             >
-              {selected ? <Check size={14} weight="bold" /> : null}
+              {selected ? <Check size={15} weight="bold" /> : null}
             </button>
           )}
         </div>
 
         <div className="flex-1 min-w-0 flex flex-col gap-1.5">
           <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[15px] font-semibold leading-snug truncate" style={{ color: 'hsl(var(--ink))' }}>
-                {primaryTitle}
-              </p>
-              <p className="text-[12px] mt-0.5 truncate" style={{ color: 'hsl(var(--ink-soft))' }} title={msg.fileName}>
-                {cleanName}
-              </p>
-            </div>
-            <span className="text-[10px] font-medium shrink-0 pt-0.5" style={{ color: 'hsl(var(--pt-muted))' }}>
+            <p className="text-[15px] font-semibold leading-snug truncate min-w-0" style={{ color: 'hsl(var(--ink))' }}>
+              {primaryTitle}
+            </p>
+            <span className="text-[11px] font-medium shrink-0 pt-0.5" style={{ color: 'hsl(var(--pt-muted))' }}>
               {timeAgo(msg.timestamp)}
             </span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className="inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-md"
-              style={{ background: 'hsl(var(--pt-secondary))', color: 'hsl(var(--ink-soft))' }}
-            >
-              <KindGlyph kind={kind} size={12} />
-              {title}
-            </span>
-            {category && category.category !== primaryTitle && (
-              <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${category.color}`}>
-                {category.category}
+          <p className="text-[12.5px] truncate" style={{ color: 'hsl(var(--ink-soft))' }} title={msg.fileName}>
+            {cleanName}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+            {needsType ? (
+              <span className="wa-type need"><Tag size={12} weight="bold" aria-hidden /> Needs type</span>
+            ) : (
+              <span className={`wa-type ${isJunkTag ? 'plain' : 'ok'}`}>
+                <CheckCircle size={12} weight="fill" aria-hidden /> {category.category}
               </span>
             )}
+            <span className="inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-muted))' }}>
+              <KindGlyph kind={kind} size={13} />
+              {title}
+            </span>
           </div>
         </div>
       </div>
 
-      <div
-        className="flex items-center gap-1.5 px-3 py-2"
-        style={{
-          borderTop: '1px solid hsl(var(--pt-border))',
-          background: 'hsl(var(--pt-secondary) / 0.45)',
-        }}
-      >
-        <ActionBtn title="Open" onClick={() => onClick(msg)}>
-          <Eye size={14} /> <span>Open</span>
-        </ActionBtn>
-        <ActionBtn
+      <div className="wa-card-foot">
+        <button type="button" className="wa-mini" title="Open" onClick={() => onClick(msg)}>
+          <Eye size={15} aria-hidden /> <span>Open</span>
+        </button>
+        <button
+          type="button"
+          className={`wa-mini ${needsType ? 'accent' : ''}`}
           title={needsType ? 'Set document type' : 'Tag / set type'}
-          accent={needsType}
-          onClick={(e: any) => { e.stopPropagation(); onSetType?.(msg); }}
+          onClick={(e) => { e.stopPropagation(); onSetType?.(msg); }}
         >
-          <Tag size={14} /> <span>Tag</span>
-        </ActionBtn>
-        <div className="flex-1 min-w-[0.5rem]" />
-        <div className="relative" ref={moreRef}>
-          <ActionBtn
+          <Tag size={15} aria-hidden /> <span>{needsType ? 'Set type' : 'Tag'}</span>
+        </button>
+        <button type="button" className="wa-mini" title="Print" onClick={doPrint}>
+          <Printer size={15} aria-hidden /> <span className="hidden sm:inline">Print</span>
+        </button>
+        <div className="flex-1 min-w-[0.25rem]" />
+        <div className="relative" ref={more.ref}>
+          <button
+            type="button"
+            className="wa-mini"
             title="More actions"
-            onClick={(e: any) => { e.stopPropagation(); setMoreOpen((v: boolean) => !v); }}
+            aria-label="More actions"
+            aria-haspopup="menu"
+            aria-expanded={more.open}
+            onClick={(e) => { e.stopPropagation(); more.setOpen((v) => !v); }}
           >
-            <DotsThree size={16} weight="bold" />
-          </ActionBtn>
-          {moreOpen && (
-            <div
-              className="absolute right-0 bottom-full mb-1 z-30 min-w-[160px] rounded-xl py-1 overflow-hidden"
-              style={{
-                background: 'hsl(var(--pt-card))',
-                border: '1px solid hsl(var(--pt-border))',
-                boxShadow: 'var(--shadow-lift)',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[hsl(var(--pt-secondary))]"
-                style={{ color: 'hsl(var(--ink))' }}
-                onClick={() => { setMoreOpen(false); doPrint(); }}
-              >
-                <Printer size={14} /> Print
+            <DotsThree size={18} weight="bold" aria-hidden />
+          </button>
+          {more.open && (
+            <div className="wa-menu up" role="menu" onClick={(e) => e.stopPropagation()}>
+              <button type="button" role="menuitem" onClick={() => { more.setOpen(false); doPhotoEditor(); }}>
+                <Camera size={16} aria-hidden /> Photo Editor
               </button>
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[hsl(var(--pt-secondary))]"
-                style={{ color: 'hsl(var(--ink))' }}
-                onClick={() => { setMoreOpen(false); doPhotoEditor(); }}
-              >
-                <Camera size={14} /> Photo Editor
+              <button type="button" role="menuitem" onClick={() => { more.setOpen(false); doDownload(); }}>
+                <DownloadSimple size={16} aria-hidden /> Download
               </button>
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[hsl(var(--pt-secondary))]"
-                style={{ color: 'hsl(var(--ink))' }}
-                onClick={() => { setMoreOpen(false); doDownload(); }}
-              >
-                <DownloadSimple size={14} /> Download
-              </button>
-              <div style={{ borderTop: '1px solid hsl(var(--pt-border))', margin: '0.25rem 0' }} />
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[hsl(0_70%_50%/0.08)]"
-                style={{ color: 'hsl(0 65% 42%)' }}
-                onClick={() => { setMoreOpen(false); doDelete(); }}
-              >
-                <Trash size={14} /> Delete
+              <hr />
+              <button type="button" role="menuitem" className="danger" onClick={() => { more.setOpen(false); doDelete(); }}>
+                <Trash size={16} aria-hidden /> Delete
               </button>
             </div>
           )}
@@ -632,68 +606,59 @@ const MessageCard = memo(({ msg, onClick, selected, selectUiActive, onToggleSele
   );
 });
 
-const ChatItem = memo(({ chat, selected, onClick, unreadCount, pinned, onPin, receiving = 0 }: any) => (
-  <div
-    onClick={() => onClick(chat.phone)}
-    className="group px-3 py-2.5 cursor-pointer transition-colors"
-    style={{
-      background: selected ? 'hsl(var(--whatsapp) / 0.1)' : 'transparent',
-      boxShadow: selected ? 'inset 3px 0 0 hsl(var(--whatsapp))' : undefined,
-      borderBottom: '1px solid hsl(var(--pt-border-soft))',
-    }}
-    onMouseEnter={(e) => { if (!selected) e.currentTarget.style.background = 'hsl(var(--pt-secondary) / 0.7)'; }}
-    onMouseLeave={(e) => { e.currentTarget.style.background = selected ? 'hsl(var(--whatsapp) / 0.1)' : 'transparent'; }}
-  >
-    <div className="flex items-center gap-3">
-      <div
-        className="w-11 h-11 rounded-full flex items-center justify-center text-sm font-semibold shrink-0 overflow-hidden"
-        style={{ background: 'hsl(var(--whatsapp) / 0.14)', color: 'hsl(var(--wa-avatar-fg))' }}
-      >
-        {chat.dpUrl ? <img src={chat.dpUrl} className="w-full h-full object-cover" onError={(e) => (e.currentTarget.style.display='none')} alt="" /> : null}
-        {!chat.dpUrl && (chat.name[0]?.toUpperCase() || '?')}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <p className="text-sm font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>{chat.name}</p>
-          {pinned && <span className="text-[10px]" title="Pinned">📌</span>}
-        </div>
-        <p className="text-[11px] truncate mt-0.5" style={{ color: 'hsl(var(--pt-muted))' }}>
-          {formatPhoneDisplay(chat.phone)}
-          {' · '}{chat.newCount} doc{chat.newCount !== 1 ? 's' : ''}
-        </p>
-        {receiving > 0 && (
-          <p className="text-[11px] mt-0.5 flex items-center gap-1 font-medium" style={{ color: 'hsl(var(--whatsapp))' }}>
-            <SpinnerGap size={11} className="animate-spin" />
-            Receiving {receiving} file{receiving !== 1 ? 's' : ''}…
-          </p>
-        )}
-      </div>
-      <div className="flex flex-col items-end gap-1.5 shrink-0">
-        <span className="text-[10px] font-medium" style={{ color: unreadCount > 0 ? 'hsl(var(--whatsapp))' : 'hsl(var(--pt-muted))' }}>
-          {timeAgo(chat.lastTime)}
-        </span>
-        {unreadCount > 0 && (
-          <span
-            className="min-w-[1.25rem] h-5 px-1.5 rounded-full text-white text-[10px] flex items-center justify-center font-bold"
-            style={{ background: 'hsl(var(--whatsapp))' }}
-          >
-            {unreadCount}
-          </span>
-        )}
-      </div>
+const ChatItem = memo(({ chat, selected, onClick, unreadCount, pinned, onPin, receiving = 0 }: any) => {
+  const { title, waName } = readableName(chat.name, chat.phone);
+  const files = chat.newCount as number;
+  return (
+    <div className="wa-chatrow" data-active={selected ? 'true' : undefined}>
       <button
         type="button"
-        onClick={(e) => { e.stopPropagation(); onPin(chat.phone); }}
-        className={`text-xs p-1.5 rounded-lg transition-opacity ${pinned ? 'opacity-100' : 'opacity-70 md:opacity-0 md:group-hover:opacity-100'}`}
-        style={{ color: pinned ? 'hsl(var(--marigold-deep))' : 'hsl(var(--pt-muted))' }}
+        className="wa-chatbtn"
+        onClick={() => onClick(chat.phone)}
+        aria-current={selected ? 'true' : undefined}
+      >
+        <span className="wa-avatar" aria-hidden>
+          {chat.dpUrl ? <img src={chat.dpUrl} className="w-full h-full object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} alt="" /> : null}
+          {!chat.dpUrl && (/[\p{L}\p{N}]/u.test(title[0] || '') ? title[0].toUpperCase() : <WhatsappLogo size={18} weight="fill" />)}
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="flex items-center gap-2">
+            <span className={`text-[14.5px] truncate ${unreadCount > 0 ? 'font-bold' : 'font-semibold'}`} style={{ color: 'hsl(var(--ink))' }}>{title}</span>
+            <span className="ml-auto text-[11px] font-medium shrink-0" style={{ color: unreadCount > 0 ? 'hsl(var(--wa-ink))' : 'hsl(var(--pt-muted))' }}>
+              {timeAgo(chat.lastTime)}
+            </span>
+          </span>
+          <span className="flex items-center gap-2 mt-0.5">
+            <span className="text-[12.5px] truncate" style={{ color: 'hsl(var(--pt-muted))' }}>
+              {receiving > 0 ? (
+                <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'hsl(var(--wa-ink))' }}>
+                  <SpinnerGap size={12} className="animate-spin" aria-hidden />
+                  Receiving {plural(receiving, 'file')}…
+                </span>
+              ) : (
+                <>
+                  {waName ? <>{waName} · </> : title === chat.name ? <>{formatPhoneDisplay(chat.phone)} · </> : null}
+                  {plural(files, 'file')}
+                </>
+              )}
+            </span>
+            {unreadCount > 0 && <span className="wa-unread ml-auto" aria-label={`${unreadCount} new`}>{unreadCount}</span>}
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onPin(chat.phone)}
+        className="wa-pin"
         title={pinned ? 'Unpin' : 'Pin'}
         aria-label={pinned ? 'Unpin chat' : 'Pin chat'}
+        aria-pressed={!!pinned}
       >
-        📌
+        <PushPin size={17} weight={pinned ? 'fill' : 'regular'} aria-hidden />
       </button>
     </div>
-  </div>
-));
+  );
+});
 
 export default function WhatsApp() {
   const navigate = useNavigate();
@@ -734,6 +699,11 @@ export default function WhatsApp() {
     try { return new Set(JSON.parse(localStorage.getItem('cc-pinned-chats') || '[]')); } catch { return new Set(); }
   });
   const [msgSearch, setMsgSearch] = useState('');
+  // Phone: the file search opens from the chat menu.
+  const [searchOpen, setSearchOpen] = useState(false);
+  // "Set types": after each file the next untyped file of the chat opens by itself.
+  const [tagQueue, setTagQueue] = useState(false);
+  const chatMenu = useMenu();
   /** Member chips: null = All, UNSORTED, or a person id of the open chat's phone. */
   const [memberFilter, setMemberFilter] = useState<string | null>(null);
   const [peopleByPhone, setPeopleByPhone] = useState<PeopleByPhone>(new Map());
@@ -1649,135 +1619,198 @@ export default function WhatsApp() {
     );
   }
 
+  const chatFiles = activeChat ? activeChat.messages.filter((m) => !!m.fileName) : [];
+  // Oldest first, the order the operator reads the chat in.
+  const untaggedInChat = [...chatFiles].reverse().filter(docNeedsTypeTag);
+  const headName = activeChat ? readableName(activeChat.name, activeChat.phone) : null;
+  const closeChat = () => {
+    setSelectedChat(null);
+    setSearchOpen(false);
+    deepPhoneAppliedRef.current = null;
+    if (searchParams.get('phone')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('phone');
+      navigate({ pathname: '/app/whatsapp', search: next.toString() ? `?${next}` : '' }, { replace: true });
+    }
+  };
+  const tagNext = () => {
+    const first = untaggedInChat[0];
+    if (!first) return;
+    setTagQueue(true);
+    setTypePickerFile(first);
+  };
+
   return (
-    <div className="h-full min-h-0 flex w-full min-w-0 overflow-hidden relative" style={{ background: 'hsl(var(--paper))', ...reveal(0) }}>
-      {/* Inbox — always flex-col; hide on phone when a chat is open */}
-      <div
-        className={`w-full md:w-80 border-r flex flex-col min-h-0 ${selectedChat ? 'hidden md:flex' : 'flex'}`}
-        style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))' }}
+    <div className="wa-page h-full min-h-0 flex w-full min-w-0 overflow-hidden relative" style={{ background: 'hsl(var(--paper))', ...reveal(0) }}>
+      {/* Inbox — hidden on phone while a chat is open */}
+      <section
+        className={`wa-inbox w-full md:w-[20rem] xl:w-[22rem] shrink-0 flex-col min-h-0 ${selectedChat ? 'hidden md:flex' : 'flex'}`}
+        aria-label="WhatsApp chats"
       >
-        <div
-          className="px-4 py-3 border-b flex items-center gap-2.5 shrink-0"
-          style={{ borderColor: 'hsl(var(--pt-border))', background: 'linear-gradient(180deg, hsl(142 40% 22%) 0%, hsl(142 45% 16%) 100%)' }}
-        >
-          <WhatsappLogo size={18} weight="fill" className="text-white/90 shrink-0" />
-          <span className="text-sm font-semibold text-white tracking-tight">Documents</span>
-          {reconnecting && <span className="text-[10px] text-amber-200/90">Reconnecting…</span>}
-          <span className="text-[11px] text-white/55 ml-auto tabular-nums">{sortedChats.length}</span>
-        </div>
-        <div className="px-3 py-2.5 border-b" style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--paper) / 0.65)' }}>
-          <input
-            value={chatSearch}
-            onChange={e => setChatSearch(e.target.value)}
-            placeholder="Search customers…"
-            className="input-field text-xs"
-          />
+        <div className="wa-inbox-head">
+          <div className="flex items-center gap-2 mb-2.5">
+            <h1 className="wa-title">WhatsApp</h1>
+            {reconnecting ? (
+              <span className="wa-status warn" role="status"><span className="wa-status-dot" aria-hidden /> Reconnecting…</span>
+            ) : (
+              <span className="wa-status"><span className="wa-status-dot" aria-hidden /> Linked</span>
+            )}
+            <span className="ml-auto text-[12px] tabular-nums" style={{ color: 'hsl(var(--pt-muted))' }}>{plural(sortedChats.length, 'chat')}</span>
+          </div>
+          <label className="wa-search block">
+            <span className="sr-only">Search chats</span>
+            <MagnifyingGlass size={16} aria-hidden />
+            <input
+              value={chatSearch}
+              onChange={e => setChatSearch(e.target.value)}
+              placeholder="Search customers…"
+              type="search"
+            />
+          </label>
         </div>
         <div className="flex-1 overflow-y-auto">
           {filteredChats.length === 0 ? (
-            <div className="text-center py-12 px-4">
-              <WhatsappLogo size={28} className="mx-auto mb-2" style={{ color: 'hsl(var(--pt-muted))' }} />
-              <p className="text-xs" style={{ color: 'hsl(var(--pt-muted))' }}>
-                {chatSearch ? 'No match' : 'No documents received yet'}
+            <div className="text-center py-14 px-6">
+              <WhatsappLogo size={30} className="mx-auto mb-2" style={{ color: 'hsl(var(--pt-muted))' }} />
+              <p className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>
+                {chatSearch ? 'No chat matches' : 'No documents received yet'}
+              </p>
+              <p className="text-[13px] mt-1" style={{ color: 'hsl(var(--pt-muted))' }}>
+                {chatSearch ? 'Try a name or the last digits of the phone.' : 'Files customers send to the cafe WhatsApp appear here.'}
               </p>
             </div>
           ) : filteredChats.map(chat => (
             <ChatItem key={chat.phone} chat={chat} selected={selectedChat === chat.phone} onClick={handleSelectChat} unreadCount={unread.get(chat.phone) || 0} pinned={pinnedChats.has(chat.phone)} onPin={togglePin} receiving={(incomingByPhone.get(chat.phone) || []).filter(f => f.status !== 'failed').length} />
           ))}
         </div>
-      </div>
+      </section>
 
-      {/* Conversation — full width on phone when a chat is open */}
-      <div className={`flex-1 min-w-0 min-h-0 flex-col relative ${selectedChat ? 'flex' : 'hidden md:flex'}`}>
+      {/* Conversation — full screen on phone while open */}
+      <section className={`flex-1 min-w-0 min-h-0 flex-col relative ${selectedChat ? 'flex' : 'hidden md:flex'}`} aria-label="Chat">
         {!activeChat ? (
-          <div
-            className="flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center"
-            style={{
-              backgroundColor: 'hsl(var(--wa-chat-bg))',
-              backgroundImage: 'radial-gradient(hsl(var(--wa-chat-dot)) 1px, transparent 1px)',
-              backgroundSize: '18px 18px',
-            }}
-          >
-            <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center"
-              style={{ background: 'hsl(var(--whatsapp) / 0.12)' }}
-            >
+          <div className="wa-wall flex-1 flex flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="w-14 h-14 rounded-2xl flex items-center justify-center" style={{ background: 'hsl(var(--whatsapp) / 0.12)' }}>
               <WhatsappLogo size={28} weight="fill" style={{ color: 'hsl(var(--whatsapp))' }} />
             </div>
-            <p className="pt-display text-base font-semibold" style={{ color: 'hsl(var(--ink))' }}>Select a customer</p>
+            <p className="pt-display text-base font-semibold" style={{ color: 'hsl(var(--ink))' }}>Pick a chat</p>
             <p className="text-sm max-w-xs" style={{ color: 'hsl(var(--pt-muted))' }}>
-              Open a chat to review documents, tag IDs, and build profiles.
+              Its files open here. Set each file's type, then build the customer's profile.
             </p>
           </div>
         ) : (
           <>
-            <div
-              className="min-h-[3.25rem] px-2 sm:px-4 py-2 flex items-center gap-2 border-b shrink-0"
-              style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))', boxShadow: '0 1px 0 hsl(var(--pt-border) / 0.8)' }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedChat(null);
-                  deepPhoneAppliedRef.current = null;
-                  if (searchParams.get('phone')) {
-                    const next = new URLSearchParams(searchParams);
-                    next.delete('phone');
-                    navigate({ pathname: '/app/whatsapp', search: next.toString() ? `?${next}` : '' }, { replace: true });
-                  }
-                }}
-                className="md:hidden -ml-0.5 flex items-center justify-center w-9 h-9 rounded-full shrink-0"
-                style={{ color: 'hsl(var(--ink))', background: 'hsl(var(--pt-secondary))' }}
-                aria-label="Back to inbox"
-              >
-                <CaretLeft size={18} weight="bold" />
+            <header className="wa-chathead">
+              <button type="button" onClick={closeChat} className="wa-btn icon ghost wa-back -ml-1" aria-label="Back to inbox">
+                <CaretLeft size={20} weight="bold" aria-hidden />
               </button>
-              <div
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center font-semibold text-sm overflow-hidden cursor-pointer shrink-0"
-                style={{ background: 'hsl(var(--whatsapp) / 0.14)', color: 'hsl(var(--wa-avatar-fg))' }}
-                onClick={() => activeChat.dpUrl && setDpPreview(activeChat.dpUrl)}
-              >
-                {activeChat.dpUrl ? <img src={activeChat.dpUrl} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display='none'; }} alt="" /> : null}
-                {!activeChat.dpUrl && (activeChat.name[0]?.toUpperCase() || '?')}
-              </div>
+              {activeChat.dpUrl ? (
+                <button type="button" className="wa-avatar sm" onClick={() => setDpPreview(activeChat.dpUrl!)} aria-label="Show profile picture">
+                  <img src={activeChat.dpUrl} className="w-full h-full object-cover" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} alt="" />
+                </button>
+              ) : (
+                <span className="wa-avatar sm" aria-hidden>
+                  {/[\p{L}\p{N}]/u.test(headName!.title[0] || '') ? headName!.title[0].toUpperCase() : <WhatsappLogo size={17} weight="fill" />}
+                </span>
+              )}
               <div className="flex-1 min-w-0">
-                <p className="text-sm font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>{activeChat.name}</p>
-                <p className="text-[11px] truncate" style={{ color: 'hsl(var(--pt-muted))' }}>
-                  {formatPhoneDisplay(activeChat.phone)} · {activeChat.messages.length} doc{activeChat.messages.length !== 1 ? 's' : ''}
+                <p className="text-[15px] font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>{headName!.title}</p>
+                <p className="text-[12px] truncate" style={{ color: 'hsl(var(--pt-muted))' }}>
+                  {headName!.waName ? `${headName!.waName} · ` : headName!.title === activeChat.name ? `${formatPhoneDisplay(activeChat.phone)} · ` : ''}
+                  {plural(activeChat.messages.length, 'file')}
                 </p>
               </div>
-              <div className="hidden sm:block">
-                <input
-                  value={msgSearch}
-                  onChange={e => setMsgSearch(e.target.value)}
-                  placeholder="Search…"
-                  className="input-field w-28 text-xs py-1.5"
-                />
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <ActionBtn title="Request documents" accent onClick={() => { if (activeChat) requestDocs(activeChat.phone); }}>
-                  <PaperPlaneTilt size={15} />
-                </ActionBtn>
-                <ActionBtn title="Profile" onClick={() => navigate(`/app/customers/${encodeURIComponent(activeChat.phone)}`)}>
-                  <UserCircle size={15} />
-                </ActionBtn>
-                <span className="hidden sm:contents">
-                  <ActionBtn title="Assign" onClick={() => { if (activeChat) assignChat(activeChat.phone, activeChat.name); }}>
-                    <AddressBook size={15} />
-                  </ActionBtn>
-                  <ActionBtn title="Select ID documents" onClick={selectIdDocs}>
-                    <CheckSquare size={15} />
-                  </ActionBtn>
-                </span>
-              </div>
-            </div>
-            {memberChips.length > 0 && (
-              <div
-                className="shrink-0 flex items-center gap-1.5 px-3 py-2 overflow-x-auto border-b"
-                style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))', WebkitOverflowScrolling: 'touch' } as any}
-                role="group"
-                aria-label="Show files of"
+              <label className="wa-search hidden md:block w-44 xl:w-56">
+                <span className="sr-only">Search files in this chat</span>
+                <MagnifyingGlass size={16} aria-hidden />
+                <input value={msgSearch} onChange={e => setMsgSearch(e.target.value)} placeholder="Search…" type="search" />
+              </label>
+              <button
+                type="button"
+                className="wa-btn green icon icon-lg"
+                title="Request documents"
+                aria-label="Request documents"
+                onClick={() => requestDocs(activeChat.phone)}
               >
+                <PaperPlaneTilt size={17} aria-hidden /> <span className="wa-label">Ask for documents</span>
+              </button>
+              <button
+                type="button"
+                className="wa-btn icon icon-lg"
+                title="Profile"
+                aria-label="Profile"
+                onClick={() => navigate(`/app/customers/${encodeURIComponent(activeChat.phone)}`)}
+              >
+                <UserCircle size={18} aria-hidden /> <span className="wa-label">Profile</span>
+              </button>
+              <div className="relative" ref={chatMenu.ref}>
+                <button
+                  type="button"
+                  className="wa-btn icon ghost"
+                  title="More chat actions"
+                  aria-label="More chat actions"
+                  aria-haspopup="menu"
+                  aria-expanded={chatMenu.open}
+                  onClick={() => chatMenu.setOpen((v) => !v)}
+                >
+                  <DotsThree size={20} weight="bold" aria-hidden />
+                </button>
+                {chatMenu.open && (
+                  <div className="wa-menu down" role="menu">
+                    <button type="button" role="menuitem" className="md:!hidden" onClick={() => { chatMenu.setOpen(false); setSearchOpen(true); }}>
+                      <MagnifyingGlass size={16} aria-hidden /> Search files
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { chatMenu.setOpen(false); selectIdDocs(); }}>
+                      <CheckSquare size={16} aria-hidden /> Select ID documents
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => { chatMenu.setOpen(false); assignChat(activeChat.phone, activeChat.name); }}>
+                      <AddressBook size={16} aria-hidden /> Save as a customer
+                    </button>
+                  </div>
+                )}
+              </div>
+            </header>
+
+            {(searchOpen || msgSearch) && (
+              <div className="md:hidden shrink-0 flex items-center gap-2 px-3 py-2 border-b" style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))' }}>
+                <label className="wa-search flex-1">
+                  <span className="sr-only">Search files in this chat</span>
+                  <MagnifyingGlass size={16} aria-hidden />
+                  <input autoFocus value={msgSearch} onChange={e => setMsgSearch(e.target.value)} placeholder="Search files…" type="search" />
+                </label>
+                <button type="button" className="wa-btn icon ghost" aria-label="Close search" onClick={() => { setMsgSearch(''); setSearchOpen(false); }}>
+                  <X size={18} aria-hidden />
+                </button>
+              </div>
+            )}
+
+            {chatFiles.length > 0 && selectedDocs.size === 0 && (
+              untaggedInChat.length > 0 ? (
+                <div className="wa-next todo" role="status">
+                  <Tag size={18} weight="bold" className="shrink-0" style={{ color: 'hsl(var(--wa-accent-ink))' }} aria-hidden />
+                  <p className="flex-1 min-w-0">
+                    <b>{plural(untaggedInChat.length, 'file')} need{untaggedInChat.length === 1 ? 's' : ''} a type.</b>{' '}
+                    <span className="hidden sm:inline" style={{ color: 'hsl(var(--ink-soft))' }}>Set it to read details into the profile.</span>
+                  </p>
+                  <button type="button" className="wa-btn" onClick={tagNext}>
+                    Set types
+                  </button>
+                </div>
+              ) : (
+                <div className="wa-next done" role="status">
+                  <CheckCircle size={18} weight="fill" className="shrink-0" style={{ color: 'hsl(var(--whatsapp))' }} aria-hidden />
+                  <p className="flex-1 min-w-0">
+                    <b>Every file has a type.</b>{' '}
+                    <span className="hidden sm:inline" style={{ color: 'hsl(var(--ink-soft))' }}>Pick the ID documents to build the profile.</span>
+                  </p>
+                  <button type="button" className="wa-btn" onClick={selectIdDocs}>
+                    Select ID documents
+                  </button>
+                </div>
+              )
+            )}
+
+            {memberChips.length > 0 && (
+              <div className="wa-chips" role="group" aria-label="Show files of">
                 {[{ id: null as string | null, name: 'All', count: activeChat.messages.length }, ...memberChips].map((c) => {
                   const active = memberFilter === c.id;
                   const unsorted = c.id === UNSORTED;
@@ -1787,17 +1820,10 @@ export default function WhatsApp() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => { setMemberFilter(c.id); userScrolledUpRef.current = false; }}
-                      className="shrink-0 inline-flex items-center gap-1.5 rounded-full text-xs font-semibold px-3 py-1.5 transition-colors max-w-[12rem]"
-                      style={{
-                        background: active ? 'hsl(var(--whatsapp) / 0.16)' : 'hsl(var(--pt-secondary))',
-                        color: active ? 'hsl(var(--wa-avatar-fg))' : unsorted ? 'hsl(var(--pt-muted))' : 'hsl(var(--ink-soft))',
-                        border: active ? '1px solid hsl(var(--whatsapp) / 0.45)' : unsorted ? '1px dashed hsl(var(--pt-border))' : '1px solid transparent',
-                      }}
+                      className={`wa-chip ${unsorted && !active ? 'unsorted' : ''}`}
                     >
                       <span className="truncate">{c.name}</span>
-                      <span className="tabular-nums text-[10px] rounded-full px-1.5 min-w-[1.25rem] text-center" style={{ background: 'hsl(var(--pt-card))', color: 'hsl(var(--pt-muted))' }}>
-                        {c.count}
-                      </span>
+                      <span className="n tabular-nums">{c.count}</span>
                     </button>
                   );
                 })}
@@ -1806,13 +1832,13 @@ export default function WhatsApp() {
             <div
               ref={msgContainerRef}
               onScroll={() => { const el = msgContainerRef.current; if (el) userScrolledUpRef.current = el.scrollHeight - el.scrollTop - el.clientHeight > 100; }}
-              className="flex-1 overflow-y-auto p-4 space-y-3 pb-24"
-              style={{
-                backgroundColor: 'hsl(var(--wa-chat-bg))',
-                backgroundImage: 'radial-gradient(hsl(var(--wa-chat-dot)) 1px, transparent 1px)',
-                backgroundSize: '16px 16px',
-              }}
+              className="wa-wall flex-1 overflow-y-auto p-3 sm:p-4 space-y-3 pb-28"
             >
+              {reversedMessages.length === 0 && activeIncoming.length === 0 && (
+                <p className="text-center text-sm py-10" style={{ color: 'hsl(var(--pt-muted))' }}>
+                  {msgSearch ? 'No file matches this search.' : memberFilter ? 'No files for this person.' : 'No files in this chat yet.'}
+                </p>
+              )}
               {reversedMessages.map((msg, i) => {
                 const msgDate = new Date(msg.timestamp).toLocaleDateString();
                 const prevDate = i > 0 ? new Date(reversedMessages[i-1].timestamp).toLocaleDateString() : null;
@@ -1823,14 +1849,7 @@ export default function WhatsApp() {
                 return (
                   <div key={msg.id}>
                     {showDate && (
-                      <div className="text-center py-2">
-                        <span
-                          className="text-[10px] font-semibold px-3 py-1 rounded-full"
-                          style={{ background: 'hsl(var(--pt-card) / 0.92)', color: 'hsl(var(--pt-muted))', border: '1px solid hsl(var(--pt-border))', boxShadow: 'var(--shadow-paper)' }}
-                        >
-                          {label}
-                        </span>
-                      </div>
+                      <div className="text-center py-2"><span className="wa-day">{label}</span></div>
                     )}
                     <MessageCard
                       msg={msg} onClick={handleOpenFile}
@@ -1849,25 +1868,15 @@ export default function WhatsApp() {
             </div>
 
             {selectedDocs.size > 0 && (
-              <div
-                className="absolute left-1/2 -translate-x-1/2 px-3 sm:px-4 py-2.5 rounded-full flex items-center gap-1.5 sm:gap-2 z-20 max-w-[calc(100%-1rem)] sm:max-w-[95%]"
-                style={{
-                  bottom: 'max(1rem, env(safe-area-inset-bottom))',
-                  background: untaggedSelected.length > 0
-                    ? 'linear-gradient(180deg, hsl(28 90% 42%) 0%, hsl(22 85% 34%) 100%)'
-                    : 'var(--gradient-marigold)',
-                  boxShadow: untaggedSelected.length > 0
-                    ? '0 12px 32px -10px hsl(28 90% 40% / 0.55)'
-                    : '0 12px 32px -10px hsl(var(--marigold) / 0.55)',
-                }}
-              >
-                <span className="text-sm font-semibold text-white whitespace-nowrap">
+              <div className="wa-selbar" role="toolbar" aria-label="Selected files">
+                <span className="text-[13.5px] font-semibold whitespace-nowrap pr-1">
                   {selectedDocs.size} selected
-                  {untaggedSelected.length > 0 ? ` · ${untaggedSelected.length} need tag` : ''}
+                  {untaggedSelected.length > 0 ? <span className="hidden sm:inline">{` · ${untaggedSelected.length} need tag`}</span> : null}
                 </span>
                 {untaggedSelected.length > 0 ? (
                   <button
                     type="button"
+                    className="main"
                     onClick={() => {
                       const first = untaggedSelected[0];
                       if (first) setTypePickerFile(first);
@@ -1877,46 +1886,27 @@ export default function WhatsApp() {
                           : `Tag ${untaggedSelected.length} docs, then Build Profile`,
                       );
                     }}
-                    className="px-3 py-1.5 bg-white rounded-full text-xs font-bold hover:bg-white/95 inline-flex items-center gap-1 whitespace-nowrap"
-                    style={{ color: 'hsl(22 85% 32%)' }}
                   >
-                    <Tag size={13} weight="bold" /> Tag first
+                    <Tag size={14} weight="bold" aria-hidden /> Tag first
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={startBuildProfile}
-                    className="px-3 py-1.5 bg-white rounded-full text-xs font-bold hover:bg-white/95"
-                    style={{ color: 'hsl(var(--ink))' }}
-                  >
+                  <button type="button" className="main" onClick={startBuildProfile}>
                     Build Profile
                   </button>
                 )}
                 {chatPeople.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setMoveOpen(true)}
-                    className="px-3 py-1.5 bg-white/90 rounded-full text-xs font-bold hover:bg-white whitespace-nowrap"
-                    style={{ color: 'hsl(var(--ink))' }}
-                    title="Move to a person"
-                    aria-label="Move to a person"
-                  >
+                  <button type="button" className="soft" onClick={() => setMoveOpen(true)} title="Move to a person" aria-label="Move to a person">
                     Move
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={clearSelection}
-                  className="px-2.5 py-1.5 text-white/90 rounded-full text-xs font-semibold hover:bg-white/15"
-                  title="Clear selection"
-                >
+                <button type="button" className="soft" onClick={clearSelection} title="Clear selection">
                   Clear
                 </button>
               </div>
             )}
           </>
         )}
-      </div>
+      </section>
 
       {/* Move selected files to a member of this phone (per-person folders) */}
       {moveOpen && selectedDocs.size > 0 && (() => {
@@ -1944,25 +1934,29 @@ export default function WhatsApp() {
 
       {/* Extracting overlay */}
       {extracting && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center">
-          <div className="rounded-2xl p-6 text-center" style={{ background: 'hsl(var(--pt-card))', border: '1px solid hsl(var(--pt-border))', boxShadow: 'var(--shadow-lift)' }}>
+        <div className="wa-overlay" role="status" aria-live="polite">
+          <div className="wa-dialog text-center !max-w-xs">
             <div
               className="w-8 h-8 rounded-full border-2 animate-spin mx-auto mb-3"
               style={{ borderColor: 'hsl(var(--marigold) / 0.25)', borderTopColor: 'hsl(var(--marigold))' }}
             />
-            <p className="text-sm font-medium" style={{ color: 'hsl(var(--ink))' }}>
-              Extracting from {selectedDocs.size} document{selectedDocs.size !== 1 ? 's' : ''}…
+            <p className="text-sm font-semibold" style={{ color: 'hsl(var(--ink))' }}>
+              Reading {selectedDocs.size} document{selectedDocs.size !== 1 ? 's' : ''}…
             </p>
+            <p className="text-[12.5px] mt-1" style={{ color: 'hsl(var(--pt-muted))' }}>This takes a few seconds per document.</p>
           </div>
         </div>
       )}
 
       {/* Extraction error */}
       {extractError && !extracting && (
-        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center" onClick={() => setExtractError('')}>
-          <div className="rounded-2xl p-6 max-w-sm" style={{ background: 'hsl(var(--pt-card))', border: '1px solid hsl(0 70% 50% / 0.25)', boxShadow: 'var(--shadow-lift)' }}>
-            <p className="text-sm font-semibold mb-2" style={{ color: 'hsl(0 65% 42%)' }}>Extraction failed</p>
-            <p className="text-xs" style={{ color: 'hsl(var(--pt-muted))' }}>{extractError}</p>
+        <div className="wa-overlay" onClick={() => setExtractError('')}>
+          <div className="wa-dialog !max-w-sm" role="alertdialog" aria-modal="true" aria-labelledby="wa-extract-error" onClick={(e) => e.stopPropagation()}>
+            <p id="wa-extract-error" className="text-[15px] font-bold mb-2 flex items-center gap-2" style={{ color: 'hsl(0 65% 42%)' }}>
+              <WarningCircle size={20} weight="fill" aria-hidden /> Extraction failed
+            </p>
+            <p className="text-[13px] whitespace-pre-line" style={{ color: 'hsl(var(--ink-soft))' }}>{extractError}</p>
+            <button type="button" className="wa-btn w-full mt-4" onClick={() => setExtractError('')} autoFocus>OK</button>
           </div>
         </div>
       )}
@@ -2060,8 +2054,9 @@ export default function WhatsApp() {
       />
       {typePickerFile && (
         <DocTypePickerModal
+          key={typePickerFile.id}
           fileId={typePickerFile.id}
-          onClose={() => setTypePickerFile(null)}
+          onClose={() => { setTypePickerFile(null); setTagQueue(false); }}
           onDone={(tag) => {
             const fileId = typePickerFile.id;
             const apply = (m: Message) =>
@@ -2081,7 +2076,13 @@ export default function WhatsApp() {
               next.set(fileId, { ...cur, tag, needsType: false });
               return next;
             });
-            setTypePickerFile(null);
+            const nextUntyped = tagQueue ? untaggedInChat.find((m) => m.id !== fileId) : undefined;
+            if (nextUntyped) {
+              setTypePickerFile(nextUntyped);
+            } else {
+              setTypePickerFile(null);
+              setTagQueue(false);
+            }
           }}
         />
       )}
@@ -2089,12 +2090,25 @@ export default function WhatsApp() {
   );
 }
 
+function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+}
+
 function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => void; onConfirm: (personId: string) => void; docCount: number }) {
-  const [households, setHouseholds] = useState<Household[]>([]);
+  const [households, setHouseholds] = useState<Household[] | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ phone: '', name: '', relationship: 'self' });
+  const [query, setQuery] = useState('');
+  const [creating, setCreating] = useState(false);
+  useEscape(onCancel);
 
-  useEffect(() => { api.get('/customers/households').then(r => setHouseholds(r.data)); }, []);
+  useEffect(() => {
+    api.get('/customers/households').then(r => setHouseholds(Array.isArray(r.data) ? r.data : [])).catch(() => setHouseholds([]));
+  }, []);
 
   const handleCreatePerson = async (phone: string, name: string, relationship: string) => {
     const r = await api.post('/customers/persons', { phone, name, displayLabel: name, relationship });
@@ -2103,72 +2117,110 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
 
   const handleQuickCreate = async () => {
     if (!form.phone || !form.name) return;
-    const id = await handleCreatePerson(form.phone, form.name, form.relationship);
-    onConfirm(id);
+    setCreating(true);
+    try {
+      const id = await handleCreatePerson(form.phone, form.name, form.relationship);
+      onConfirm(id);
+    } finally {
+      setCreating(false);
+    }
   };
 
+  const q = query.trim().toLowerCase();
+  const qDigits = q.replace(/\D/g, '');
+  const shown = (households || [])
+    .map((h) => ({
+      ...h,
+      persons: !q ? h.persons : h.persons.filter((p) =>
+        (p.displayLabel || p.name || '').toLowerCase().includes(q) || (qDigits.length >= 3 && h.phone.replace(/\D/g, '').includes(qDigits))),
+    }))
+    .filter((h) => h.persons.length > 0);
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4" onClick={onCancel}>
+    <div className="wa-overlay sheet" onClick={onCancel}>
       <div
         onClick={e => e.stopPropagation()}
-        className="rounded-2xl p-5 max-w-md w-full max-h-[80vh] overflow-y-auto"
-        style={{ background: 'hsl(var(--pt-card))', border: '1px solid hsl(var(--pt-border))', boxShadow: 'var(--shadow-lift)' }}
+        className="wa-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wa-picker-title"
       >
-        <h3 className="pt-display text-base font-bold mb-1" style={{ color: 'hsl(var(--ink))' }}>
-          Build profile from {docCount} document{docCount !== 1 ? 's' : ''}
-        </h3>
-        <p className="text-xs mb-4" style={{ color: 'hsl(var(--pt-muted))' }}>Select an existing person, or create a new one</p>
+        <div className="flex items-start gap-3 mb-1">
+          <h2 id="wa-picker-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>
+            Whose {docCount === 1 ? 'document is this' : `${docCount} documents are these`}?
+          </h2>
+          <button type="button" className="wa-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
+            <X size={18} aria-hidden />
+          </button>
+        </div>
+        <p className="text-[13px] mb-4" style={{ color: 'hsl(var(--pt-muted))' }}>
+          Pick the person. Their details are read from the {docCount === 1 ? 'document' : 'documents'} and saved to their profile.
+        </p>
 
         {!showCreate ? (
           <>
-            <div className="space-y-3 mb-4">
-              {households.map(h => (
+            <label className="wa-search block mb-3">
+              <span className="sr-only">Search people</span>
+              <MagnifyingGlass size={16} aria-hidden />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name or phone" type="search" />
+            </label>
+            <div className="space-y-4 mb-4">
+              {households === null && (
+                <div className="space-y-2" aria-hidden>
+                  {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-xl animate-pulse" style={{ background: 'hsl(var(--pt-secondary))' }} />)}
+                </div>
+              )}
+              {households !== null && shown.length === 0 && (
+                <p className="text-[13px] text-center py-4" style={{ color: 'hsl(var(--pt-muted))' }}>
+                  {q ? 'Nobody matches. Add them as a new person.' : 'No customers yet. Add the first one.'}
+                </p>
+              )}
+              {shown.map(h => (
                 <div key={h.phone}>
-                  <p className="pt-label text-[10px] mb-1.5 px-1" style={{ color: 'hsl(var(--pt-muted))' }}>{h.phone}</p>
-                  <div className="space-y-1">
+                  <p className="text-[12px] font-semibold mb-1.5 px-1 tabular-nums" style={{ color: 'hsl(var(--pt-muted))' }}>{formatPhoneDisplay(h.phone)}</p>
+                  <div className="space-y-1.5">
                     {h.persons.map(p => (
-                      <button
-                        key={p.id}
-                        onClick={() => onConfirm(p.id)}
-                        className="w-full text-left px-3 py-2.5 rounded-xl text-sm flex items-center gap-2.5 transition-colors"
-                        style={{ background: 'hsl(var(--pt-secondary) / 0.65)', border: '1px solid hsl(var(--pt-border))' }}
-                      >
-                        <div
-                          className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
-                          style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--marigold-deep))' }}
+                      <button key={p.id} type="button" onClick={() => onConfirm(p.id)} className="wa-person">
+                        <span
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-bold shrink-0"
+                          style={{ background: 'hsl(var(--marigold) / 0.16)', color: 'hsl(var(--wa-accent-ink))' }}
+                          aria-hidden
                         >
-                          {p.name?.[0]}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>{p.displayLabel || p.name}</div>
-                          <div className="text-[10px] capitalize" style={{ color: 'hsl(var(--pt-muted))' }}>{p.relationship}</div>
-                        </div>
+                          {(p.displayLabel || p.name)?.[0]?.toUpperCase()}
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[14px] font-semibold truncate" style={{ color: 'hsl(var(--ink))' }}>{p.displayLabel || p.name}</span>
+                          <span className="block text-[12px] capitalize" style={{ color: 'hsl(var(--pt-muted))' }}>{p.relationship}</span>
+                        </span>
                       </button>
                     ))}
                   </div>
                 </div>
               ))}
             </div>
-            <button type="button" onClick={() => setShowCreate(true)} className="w-full btn-primary text-sm">+ Create New Person</button>
+            <button type="button" onClick={() => setShowCreate(true)} className="wa-btn w-full">+ New person</button>
           </>
         ) : (
           <div className="space-y-3">
             <div>
-              <label className="text-[11px] uppercase tracking-wide" style={{ color: 'hsl(var(--pt-muted))' }}>Phone</label>
+              <label className="wa-field-label" htmlFor="wa-new-phone">Mobile number</label>
               <input
+                id="wa-new-phone"
                 value={form.phone}
                 onChange={e => setForm({ ...form, phone: e.target.value })}
-                placeholder="9823745234"
-                className="input-field mt-1"
+                placeholder="10-digit mobile"
+                inputMode="tel"
+                autoComplete="off"
+                className="wa-input"
               />
             </div>
             <div>
-              <label className="text-[11px] uppercase tracking-wide" style={{ color: 'hsl(var(--pt-muted))' }}>Name</label>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="input-field mt-1" />
+              <label className="wa-field-label" htmlFor="wa-new-name">Name</label>
+              <input id="wa-new-name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} autoComplete="off" className="wa-input" />
             </div>
             <div>
-              <label className="text-[11px] uppercase tracking-wide" style={{ color: 'hsl(var(--pt-muted))' }}>Relationship</label>
-              <select value={form.relationship} onChange={e => setForm({ ...form, relationship: e.target.value })} className="input-field mt-1">
+              <label className="wa-field-label" htmlFor="wa-new-rel">Relationship</label>
+              <select id="wa-new-rel" value={form.relationship} onChange={e => setForm({ ...form, relationship: e.target.value })} className="wa-input">
                 <option value="self">Self</option>
                 <option value="spouse">Spouse</option>
                 <option value="parent">Parent</option>
@@ -2178,19 +2230,18 @@ function CustomerPicker({ onCancel, onConfirm, docCount }: { onCancel: () => voi
               </select>
             </div>
             <div className="flex gap-2 pt-2">
+              <button type="button" onClick={() => setShowCreate(false)} className="wa-btn">Back</button>
               <button
+                type="button"
                 onClick={handleQuickCreate}
-                disabled={!form.phone || !form.name}
-                className="flex-1 btn-primary text-sm disabled:opacity-50"
+                disabled={!form.phone || !form.name || creating}
+                className="wa-btn green flex-1"
               >
-                Create & Use
+                {creating ? 'Saving…' : 'Create & Use'}
               </button>
-              <button onClick={() => setShowCreate(false)} className="btn-secondary text-sm">Back</button>
             </div>
           </div>
         )}
-
-        <button onClick={onCancel} className="w-full mt-3 text-xs font-medium" style={{ color: 'hsl(var(--pt-muted))' }}>Cancel</button>
       </div>
     </div>
   );
@@ -2213,6 +2264,7 @@ function ExtractionConfirmModal({
     chosenPersonId: null,
     chosenLabel: null,
   });
+  useEscape(onCancel);
 
   const toggle = (key: string) => {
     setAccepted((prev: any) => {
@@ -2225,12 +2277,27 @@ function ExtractionConfirmModal({
   const updateValue = (key: string, value: string) => {
     setAccepted((prev: any) => ({ ...prev, [key]: { ...prev[key], value, source: 'document_corrected' } }));
   };
+  const total = Object.keys(suggestions).length;
+  const kept = Object.keys(accepted).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={onCancel}>
-      <div onClick={e => e.stopPropagation()} className="bg-[var(--card)] border border-blue-500/30 rounded-xl p-5 max-w-lg w-full max-h-[85vh] overflow-y-auto">
-        <p className="text-sm font-medium text-blue-400 mb-3">Review extracted fields</p>
-        <p className="text-xs text-gray-500 mb-3">Uncheck fields to skip. Edit values inline. Confirm to save with provenance.</p>
+    <div className="wa-overlay sheet" onClick={onCancel}>
+      <div
+        onClick={e => e.stopPropagation()}
+        className="wa-dialog wide"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wa-review-title"
+      >
+        <div className="flex items-start gap-3 mb-1">
+          <h2 id="wa-review-title" className="pt-display text-lg font-bold flex-1" style={{ color: 'hsl(var(--ink))' }}>Check the details</h2>
+          <button type="button" className="wa-btn icon ghost -mt-1 -mr-2" onClick={onCancel} aria-label="Close">
+            <X size={18} aria-hidden />
+          </button>
+        </div>
+        <p className="text-[13px] mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
+          Read from the documents. Fix a value if it is wrong, untick one to leave it out.
+        </p>
         <QrNote suggestions={suggestions} />
         <ExtractProfileTarget
           value={target}
@@ -2238,31 +2305,45 @@ function ExtractionConfirmModal({
           phone={phone}
           hint="Only family members on this phone — pick who these details belong to (e.g. bank passbook with no name)."
         />
-        <div className="space-y-2 mb-4">
-          {Object.entries(suggestions).map(([k, v]: [string, any]) => (
-            <div key={k} className="flex items-center gap-2">
-              <input type="checkbox" checked={!!accepted[k]} onChange={() => toggle(k)} className="accent-blue-500" />
-              <span className="text-xs text-gray-400 w-24 capitalize shrink-0">{k.replace(/_/g, ' ')}</span>
-              <input
-                value={accepted[k]?.value || v.value || ''}
-                onChange={e => updateValue(k, e.target.value)}
-                disabled={!accepted[k]}
-                className="flex-1 px-2 py-1 bg-[var(--secondary)] border border-[var(--border)] rounded text-xs text-white outline-none disabled:opacity-50" />
-            </div>
-          ))}
+        <div className="space-y-2 my-4">
+          {Object.entries(suggestions).map(([k, v]: [string, any]) => {
+            const id = `wa-field-${k}`;
+            return (
+              <div key={k} className="wa-fieldrow">
+                <input
+                  type="checkbox"
+                  checked={!!accepted[k]}
+                  onChange={() => toggle(k)}
+                  aria-label={`Save ${k.replace(/_/g, ' ')}`}
+                  className="w-5 h-5"
+                  style={{ accentColor: 'hsl(var(--whatsapp))' }}
+                />
+                <label htmlFor={id} className="text-[13px] font-medium capitalize truncate" style={{ color: 'hsl(var(--ink-soft))' }}>
+                  {k.replace(/_/g, ' ')}
+                </label>
+                <input
+                  id={id}
+                  value={accepted[k]?.value || v.value || ''}
+                  onChange={e => updateValue(k, e.target.value)}
+                  disabled={!accepted[k]}
+                  className="wa-input"
+                />
+              </div>
+            );
+          })}
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 sticky bottom-0 pt-2" style={{ background: 'hsl(var(--pt-card))' }}>
+          <button type="button" onClick={onCancel} className="wa-btn">Cancel</button>
           <button
+            type="button"
             onClick={() => onConfirm(accepted, target)}
-            disabled={target.chooseProfile && !target.chosenPersonId}
-            className="flex-1 px-3 py-1.5 bg-green-600 text-white text-sm rounded disabled:opacity-50"
+            disabled={(target.chooseProfile && !target.chosenPersonId) || kept === 0}
+            className="wa-btn green flex-1"
           >
-            Confirm & Save
+            Confirm & Save{kept < total ? ` (${kept} of ${total})` : ''}
           </button>
-          <button onClick={onCancel} className="px-3 py-1.5 bg-white/5 text-gray-400 text-sm rounded">Cancel</button>
         </div>
       </div>
     </div>
   );
 }
-

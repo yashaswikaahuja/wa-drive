@@ -1,0 +1,144 @@
+/*
+ * WhatsApp page (/app/whatsapp). Colours come from globals.css (--whatsapp, --wa-*, --pt-*).
+ * `--wa-ink` is the green text colour with 4.5:1 on white cards.
+ */
+.wa-page { --wa-ink: var(--wa-avatar-fg); --wa-accent-ink: 18 85% 38%; }
+html[data-theme="dark"] .wa-page { --wa-ink: var(--whatsapp); --wa-accent-ink: var(--marigold-deep); }
+
+/* ---------- Inbox ---------- */
+.wa-inbox { background: hsl(var(--pt-card)); }
+@media (min-width: 768px) { .wa-inbox { border-right: 1px solid hsl(var(--pt-border)); } }
+.wa-inbox-head { padding: 0.9rem 1rem 0.75rem; border-bottom: 1px solid hsl(var(--pt-border)); flex-shrink: 0; }
+.wa-title { font-family: 'Bricolage Grotesque', 'Inter', sans-serif; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; color: hsl(var(--ink)); }
+.wa-status { display: inline-flex; align-items: center; gap: 0.35rem; height: 1.5rem; padding: 0 0.55rem; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: hsl(var(--whatsapp) / 0.12); color: hsl(var(--wa-ink)); }
+.wa-status.warn { background: hsl(var(--marigold) / 0.14); color: hsl(var(--wa-accent-ink)); }
+.wa-status-dot { width: 0.45rem; height: 0.45rem; border-radius: 999px; background: currentColor; }
+.wa-search { position: relative; }
+.wa-search svg { position: absolute; left: 0.75rem; top: 50%; transform: translateY(-50%); color: hsl(var(--pt-muted)); pointer-events: none; }
+.wa-search input {
+  width: 100%; height: 2.5rem; padding: 0 0.75rem 0 2.25rem; border-radius: 0.75rem; font-size: 16px;
+  background: hsl(var(--pt-secondary) / 0.7); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border));
+}
+@media (pointer: fine) { .wa-search input { font-size: 14px; } }
+.wa-search input::placeholder { color: hsl(var(--pt-muted)); }
+.wa-search input:focus { outline: none; border-color: hsl(var(--whatsapp)); box-shadow: 0 0 0 3px hsl(var(--whatsapp) / 0.18); background: hsl(var(--pt-card)); }
+
+.wa-chatrow { display: flex; align-items: center; border-bottom: 1px solid hsl(var(--pt-border-soft)); position: relative; }
+.wa-chatrow:hover { background: hsl(var(--pt-secondary) / 0.6); }
+.wa-chatrow[data-active="true"] { background: hsl(var(--whatsapp) / 0.1); box-shadow: inset 3px 0 0 hsl(var(--whatsapp)); }
+.wa-chatbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.25rem 0.7rem 1rem; text-align: left; min-height: 4.25rem; }
+.wa-chatbtn:focus-visible { outline: 2px solid hsl(var(--whatsapp)); outline-offset: -2px; }
+.wa-avatar { width: 2.75rem; height: 2.75rem; border-radius: 999px; flex-shrink: 0; overflow: hidden; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: hsl(var(--whatsapp) / 0.14); color: hsl(var(--wa-ink)); }
+.wa-avatar.sm { width: 2.5rem; height: 2.5rem; font-size: 14px; }
+.wa-unread { min-width: 1.35rem; height: 1.35rem; padding: 0 0.35rem; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: hsl(var(--whatsapp)); color: #fff; }
+.wa-pin { width: 2.5rem; height: 2.5rem; margin-right: 0.35rem; flex-shrink: 0; display: grid; place-items: center; border-radius: 0.65rem; color: hsl(var(--pt-muted)); }
+.wa-pin:hover { color: hsl(var(--ink)); background: hsl(var(--pt-secondary)); }
+.wa-pin[aria-pressed="true"] { color: hsl(var(--wa-accent-ink)); }
+@media (hover: hover) and (min-width: 768px) {
+  .wa-pin[aria-pressed="false"] { opacity: 0; }
+  .wa-chatrow:hover .wa-pin, .wa-pin:focus-visible { opacity: 1; }
+}
+
+/* ---------- Chat ---------- */
+.wa-chathead { flex-shrink: 0; display: flex; align-items: center; gap: 0.6rem; min-height: 3.75rem; padding: 0.5rem 0.75rem; background: hsl(var(--pt-card)); border-bottom: 1px solid hsl(var(--pt-border)); }
+@media (min-width: 768px) { .wa-chathead { padding: 0.5rem 1rem; } }
+.wa-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; height: 2.5rem; min-width: 2.5rem; padding: 0 0.75rem;
+  border-radius: 999px; font-size: 13.5px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
+  background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border));
+}
+.wa-btn:hover:not(:disabled) { background: hsl(var(--pt-secondary)); }
+.wa-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.wa-btn.green { background: hsl(var(--whatsapp)); color: #fff; border-color: transparent; }
+.wa-btn.green:hover:not(:disabled) { background: hsl(var(--whatsapp)); filter: brightness(1.06); }
+.wa-btn.icon { padding: 0; width: 2.5rem; }
+.wa-btn.ghost { border-color: transparent; background: transparent; }
+.wa-btn.ghost:hover { background: hsl(var(--pt-secondary)); }
+.wa-btn .wa-label { display: none; }
+@media (min-width: 1024px) { .wa-btn .wa-label { display: inline; } .wa-btn.icon-lg { width: auto; padding: 0 0.85rem; } }
+.wa-btn:focus-visible, .wa-mini:focus-visible, .wa-pin:focus-visible, .wa-menu button:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: 2px; }
+
+.wa-menu {
+  position: absolute; right: 0; z-index: 40; min-width: 13rem; padding: 0.3rem; border-radius: 0.875rem;
+  background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border)); box-shadow: var(--shadow-lift);
+}
+.wa-menu.down { top: calc(100% + 0.35rem); }
+.wa-menu.up { bottom: calc(100% + 0.35rem); }
+.wa-menu button { width: 100%; display: flex; align-items: center; gap: 0.6rem; min-height: 2.5rem; padding: 0 0.75rem; border-radius: 0.6rem; font-size: 14px; color: hsl(var(--ink)); text-align: left; }
+.wa-menu button:hover { background: hsl(var(--pt-secondary)); }
+.wa-menu button.danger { color: hsl(0 65% 42%); }
+.wa-menu button.danger:hover { background: hsl(0 70% 50% / 0.08); }
+html[data-theme="dark"] .wa-menu button.danger { color: hsl(var(--chaos)); }
+.wa-menu hr { border: 0; border-top: 1px solid hsl(var(--pt-border)); margin: 0.25rem 0; }
+
+/* One next step for the open chat. */
+.wa-next { flex-shrink: 0; display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 1rem; border-bottom: 1px solid hsl(var(--pt-border)); font-size: 13.5px; }
+.wa-next.todo { background: hsl(var(--marigold) / 0.1); color: hsl(var(--ink)); }
+.wa-next.done { background: hsl(var(--whatsapp) / 0.08); color: hsl(var(--ink)); }
+.wa-next .wa-btn { height: 2.25rem; }
+
+.wa-chips { flex-shrink: 0; display: flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.75rem; overflow-x: auto; scrollbar-width: none; background: hsl(var(--pt-card)); border-bottom: 1px solid hsl(var(--pt-border)); }
+.wa-chips::-webkit-scrollbar { display: none; }
+.wa-chip {
+  flex-shrink: 0; max-width: 12rem; display: inline-flex; align-items: center; gap: 0.4rem; height: 2.25rem; padding: 0 0.8rem; border-radius: 999px;
+  font-size: 13px; font-weight: 600; background: hsl(var(--pt-secondary)); color: hsl(var(--ink-soft)); border: 1px solid transparent;
+}
+.wa-chip[aria-pressed="true"] { background: hsl(var(--whatsapp) / 0.16); color: hsl(var(--wa-ink)); border-color: hsl(var(--whatsapp) / 0.45); }
+.wa-chip.unsorted { color: hsl(var(--pt-muted)); border-style: dashed; border-color: hsl(var(--pt-border)); }
+.wa-chip .n { font-size: 11px; min-width: 1.25rem; padding: 0 0.35rem; border-radius: 999px; text-align: center; background: hsl(var(--pt-card)); color: hsl(var(--pt-muted)); }
+
+.wa-wall {
+  background-color: hsl(var(--wa-chat-bg));
+  background-image: radial-gradient(hsl(var(--wa-chat-dot)) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.wa-day { display: inline-block; font-size: 11px; font-weight: 600; padding: 0.25rem 0.75rem; border-radius: 999px; background: hsl(var(--pt-card) / 0.92); color: hsl(var(--pt-muted)); border: 1px solid hsl(var(--pt-border)); }
+
+/* ---------- File card ---------- */
+.wa-card { max-width: min(100%, 36rem); border-radius: 1rem; overflow: hidden; background: hsl(var(--pt-card)); border: 1px solid hsl(var(--pt-border)); box-shadow: var(--shadow-paper); }
+.wa-card[data-selected="true"] { background: hsl(var(--marigold) / 0.07); border-color: hsl(var(--marigold) / 0.55); box-shadow: 0 0 0 2px hsl(var(--marigold) / 0.25), var(--shadow-paper); }
+.wa-card-foot { display: flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.6rem; border-top: 1px solid hsl(var(--pt-border)); background: hsl(var(--pt-secondary) / 0.45); }
+.wa-mini {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; height: 2.25rem; min-width: 2.25rem; padding: 0 0.7rem;
+  border-radius: 0.65rem; font-size: 13px; font-weight: 600; background: hsl(var(--pt-card)); color: hsl(var(--ink-soft)); border: 1px solid hsl(var(--pt-border));
+}
+.wa-mini:hover { background: hsl(var(--pt-secondary)); color: hsl(var(--ink)); }
+.wa-mini.accent { background: hsl(var(--marigold) / 0.14); color: hsl(var(--wa-accent-ink)); border-color: hsl(var(--marigold) / 0.4); }
+.wa-type { display: inline-flex; align-items: center; gap: 0.3rem; height: 1.4rem; padding: 0 0.5rem; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+.wa-type.need { background: hsl(35 92% 48% / 0.16); color: hsl(var(--wa-accent-ink)); }
+.wa-type.ok { background: hsl(158 55% 36% / 0.12); color: hsl(158 55% 28%); }
+html[data-theme="dark"] .wa-type.ok { color: hsl(var(--confidence)); }
+.wa-type.plain { background: hsl(var(--pt-secondary)); color: hsl(var(--pt-muted)); }
+
+/* Selected files: a bar near the thumb. */
+.wa-selbar {
+  position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; bottom: max(1rem, env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 1rem);
+  padding: 0.45rem 0.5rem 0.45rem 1rem; border-radius: 1.25rem; background: hsl(var(--chrome)); color: #fff; box-shadow: var(--shadow-lift);
+}
+.wa-selbar button { height: 2.25rem; padding: 0 0.9rem; border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; gap: 0.35rem; }
+.wa-selbar .main { background: hsl(var(--marigold)); color: hsl(220 45% 10%); }
+.wa-selbar .soft { background: rgb(255 255 255 / 0.12); color: #fff; }
+.wa-selbar .soft:hover { background: rgb(255 255 255 / 0.2); }
+@media (max-width: 639px) {
+  .wa-selbar { left: 0.5rem; right: 0.5rem; transform: none; max-width: none; flex-wrap: nowrap; justify-content: flex-start; padding-left: 0.85rem; }
+  .wa-selbar > span:first-child { margin-right: auto; }
+  .wa-selbar button { padding: 0 0.75rem; }
+}
+@media (min-width: 768px) { .wa-back { display: none !important; } }
+
+/* ---------- Dialogs ---------- */
+.wa-overlay { position: fixed; inset: 0; z-index: 50; background: hsl(220 30% 6% / 0.55); display: flex; align-items: center; justify-content: center; padding: 1rem; }
+@media (max-width: 639px) { .wa-overlay.sheet { align-items: flex-end; padding: 0; } .wa-overlay.sheet .wa-dialog { border-radius: 1rem 1rem 0 0; max-height: 92dvh; padding-bottom: calc(1.25rem + env(safe-area-inset-bottom)); } }
+.wa-dialog { width: 100%; max-width: 30rem; max-height: 85dvh; overflow-y: auto; padding: 1.25rem; border-radius: 1rem; background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border)); box-shadow: var(--shadow-lift); }
+.wa-dialog.wide { max-width: 36rem; }
+.wa-field-label { display: block; font-size: 12.5px; font-weight: 600; color: hsl(var(--pt-muted)); margin-bottom: 0.3rem; }
+.wa-input { width: 100%; height: 2.75rem; padding: 0 0.8rem; border-radius: 0.7rem; font-size: 16px; background: hsl(var(--pt-card)); color: hsl(var(--ink)); border: 1px solid hsl(var(--pt-border)); }
+@media (pointer: fine) { .wa-input { font-size: 14px; height: 2.5rem; } }
+.wa-input:focus { outline: none; border-color: hsl(var(--marigold)); box-shadow: 0 0 0 3px hsl(var(--marigold) / 0.2); }
+.wa-input:disabled { opacity: 0.5; }
+.wa-person { width: 100%; display: flex; align-items: center; gap: 0.7rem; min-height: 3.25rem; padding: 0.5rem 0.75rem; border-radius: 0.75rem; text-align: left; background: hsl(var(--pt-secondary) / 0.55); border: 1px solid hsl(var(--pt-border)); }
+.wa-person:hover { border-color: hsl(var(--marigold) / 0.6); background: hsl(var(--marigold) / 0.07); }
+.wa-person:focus-visible { outline: 2px solid hsl(var(--marigold)); outline-offset: 2px; }
+.wa-fieldrow { display: grid; grid-template-columns: auto 8rem minmax(0, 1fr); align-items: center; gap: 0.6rem; }
+@media (max-width: 479px) { .wa-fieldrow { grid-template-columns: auto minmax(0, 1fr); } .wa-fieldrow .wa-input { grid-column: 1 / -1; } }
