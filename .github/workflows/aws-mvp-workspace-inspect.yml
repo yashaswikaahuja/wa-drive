@@ -1,0 +1,103 @@
+name: AWS MVP workspace inspect
+
+# Read-only look at one workspace: its rows, every WhatsApp number it used (and any other workspace
+# that used the same number), files per day, activity, and its worker/hub log lines for 7 days.
+# Job logs are kept by GitHub: phone-like digit runs are masked to the last 4 digits, no file names,
+# no user names or emails are printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace_prefix:
+        description: "Workspace id prefix (1-8 hex characters)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Inspect workspace
+        env:
+          SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+          HOST: ubuntu@44.219.62.198
+          WS: ${{ github.event.inputs.workspace_prefix }}
+        run: |
+          set -euo pipefail
+          # WS goes into a remote shell and SQL; allow only a hex prefix.
+          [[ "$WS" =~ ^[0-9a-f]{1,8}$ ]] || { echo "::error::workspace_prefix must be 1-8 hex characters"; exit 1; }
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          mask() { sed -E 's/[0-9]{3,}([0-9]{4})/***\1/g'; }
+          sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' | mask; }
+          # Repeated reconnect lines differ only by time and attempt=N; collapse runs of them
+          # (first time kept, [xN] = how many in a row).
+          squash() { sed -E 's/attempt=[0-9]+/attempt=N/' | awk '{ts=$1; $1=""; if ($0==prev) {n++} else { if (n) print pts " [x" n "]" prev; prev=$0; pts=ts; n=1 } } END { if (n) print pts " [x" n "]" prev }'; }
+
+          echo "=== workspace ==="
+          sql <<SQL
+          SELECT left(w.id::text,8) ws, w.plan, w.created_at, w.deleted_at,
+                 (SELECT count(*) FROM users u WHERE u.workspace_id=w.id AND u.deleted_at IS NULL) users,
+                 (SELECT max(u.created_at) FROM users u WHERE u.workspace_id=w.id) last_user_added
+          FROM workspaces w WHERE w.id::text LIKE '${WS}%';
+          SQL
+
+          echo "=== WhatsApp numbers this workspace used ==="
+          sql <<SQL
+          SELECT left(workspace_id::text,8) ws, phone, first_connected_at, last_connected_at, disconnected_at, is_current
+          FROM whatsapp_numbers WHERE workspace_id::text LIKE '${WS}%' ORDER BY last_connected_at DESC;
+          SQL
+
+          echo "=== other workspaces that used the same numbers ==="
+          sql <<SQL
+          SELECT left(o.workspace_id::text,8) ws, o.phone, o.first_connected_at, o.last_connected_at, o.disconnected_at, o.is_current,
+                 (SELECT count(*) FROM drive_files f WHERE f.workspace_id=o.workspace_id) files,
+                 (SELECT max(uploaded_at) FROM drive_files f WHERE f.workspace_id=o.workspace_id) last_file
+          FROM whatsapp_numbers o
+          WHERE o.phone IN (SELECT phone FROM whatsapp_numbers WHERE workspace_id::text LIKE '${WS}%')
+            AND o.workspace_id::text NOT LIKE '${WS}%'
+          ORDER BY o.last_connected_at DESC;
+          SQL
+
+          echo "=== saved WhatsApp login and shard ==="
+          sql <<SQL
+          SELECT left(c.workspace_id::text,8) ws, c.updated_at creds_updated,
+                 split_part(split_part(c.creds->'me'->>'id','@',1),':',1) linked_phone
+          FROM wa_auth_creds c WHERE c.workspace_id::text LIKE '${WS}%';
+          SELECT left(workspace_id,8) ws, instance, assigned_at FROM wa_assignments WHERE workspace_id LIKE '${WS}%';
+          SELECT instance, last_seen, status, mem_pct, sessions, accepting FROM wa_instances ORDER BY last_seen DESC;
+          SQL
+
+          echo "=== files stored per day (last 30 days) ==="
+          sql <<SQL
+          SELECT date_trunc('day', uploaded_at)::date day, coalesce(source,'whatsapp') source, count(*)
+          FROM drive_files WHERE workspace_id::text LIKE '${WS}%' AND uploaded_at > now() - interval '30 days'
+          GROUP BY 1,2 ORDER BY 1 DESC;
+          SELECT count(*) all_files, min(uploaded_at) first_file, max(uploaded_at) last_file
+          FROM drive_files WHERE workspace_id::text LIKE '${WS}%';
+          SQL
+
+          echo "=== activity (last 40) ==="
+          sql <<SQL
+          SELECT created_at, action, left(coalesce(properties::text,''),120) props
+          FROM activity_events WHERE workspace_id::text LIKE '${WS}%' ORDER BY created_at DESC LIMIT 40;
+          SQL
+
+          echo "=== worker log lines for WS, 7 days (UTC, repeats collapsed) ==="
+          docker compose logs --timestamps --since 168h whatsapp-service 2>&1 | grep -F "$WS" \
+            | sed -E 's/^[^|]*\| ([0-9T:-]+)\.[0-9]+Z /\1 /' | mask | cut -c1-220 | squash | tail -n 250 || true
+
+          echo "=== hub log lines for WS, 7 days (no QR cached) ==="
+          docker compose logs --timestamps --since 168h backend 2>&1 | grep -F "$WS" | grep -v "QR cached" \
+            | sed -E 's/^[^|]*\| ([0-9T:-]+)\.[0-9]+Z /\1 /' | mask | cut -c1-220 | squash | tail -n 150 || true
+
+          echo "=== container start times ==="
+          docker inspect -f '{{.Name}} started={{.State.StartedAt}} restarts={{.RestartCount}}' \
+            $(docker compose ps -q whatsapp-service backend postgres) || true
+          REMOTE
