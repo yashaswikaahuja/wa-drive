@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
 import { pool, requireWorkerSecret, maskPhone, redactDigits, fileExt } from '@cybercontrol/backend-core';
-import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive } from '@cybercontrol/backend-drive';
+import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive, isDriveGrantError, markDriveRevoked } from '@cybercontrol/backend-drive';
 import { getIO } from '@cybercontrol/backend-realtime';
 import { autoExtractInBackground, enqueueExtractionJob } from '@cybercontrol/backend-documents';
 
@@ -161,6 +161,13 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
     res.json({ fileUrl: webContentLink, fileId });
   } catch (e: any) {
     console.error(`[Hub] ✗ Upload failed: ${logFile} | ${redactDigits(e.message)}`);
+    if (uploadWsId && isDriveGrantError(e)) {
+      // Google refused the cafe's sign-in. Mark Drive disconnected so the Hub says so; 401 keeps
+      // the file in the worker's outbox until the cafe links Drive again.
+      await markDriveRevoked(uploadWsId);
+      res.status(401).json({ error: 'Not connected to Drive' });
+      return;
+    }
     res.status(500).json({ error: 'Upload failed' });
   } finally {
     releaseUploadSlot();

@@ -37,15 +37,51 @@ function driveClientFromTokens(wsId: string, accessToken?: string, refreshToken?
   return google.drive({ version: 'v3', auth: wsAuth });
 }
 
-/** Drive client for one workspace. No shared token, no fallback. */
+/**
+ * True when Google refused the workspace's saved sign-in (`invalid_grant`): the cafe revoked
+ * access, changed its Google password, or the refresh token expired. Retrying cannot fix it;
+ * only linking Drive again can.
+ */
+export function isDriveGrantError(e: any): boolean {
+  const code = e?.response?.data?.error ?? e?.errors?.[0]?.reason ?? '';
+  return code === 'invalid_grant' || /\binvalid_grant\b/.test(String(e?.message || ''));
+}
+
+/**
+ * Remember that this workspace's Drive sign-in is dead. From then on getDriveForWorkspace returns
+ * null and GET /drive/status answers not connected, until the cafe links Drive again (the OAuth
+ * callback clears the mark). The tokens are kept; they are simply no longer used.
+ */
+export async function markDriveRevoked(wsId: string): Promise<void> {
+  if (!wsId) return;
+  try {
+    const r = await pool.query(
+      `INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_revoked_at',$2,now())
+       ON CONFLICT(workspace_id,key) DO NOTHING`,
+      [wsId, new Date().toISOString()]
+    );
+    if (r.rowCount) console.warn('[Drive] Sign-in revoked by Google (invalid_grant) for workspace:', wsId.slice(0, 8));
+  } catch (e: any) {
+    console.warn('[Drive] could not record revoked sign-in:', e.message);
+  }
+}
+
+/** Clear the revoked mark after a fresh link. */
+export async function clearDriveRevoked(wsId: string): Promise<void> {
+  if (!wsId) return;
+  await pool.query("DELETE FROM workspace_secrets WHERE workspace_id=$1 AND key='drive_revoked_at'", [wsId]);
+}
+
+/** Drive client for one workspace. No shared token, no fallback. Null when the sign-in was revoked. */
 export async function getDriveForWorkspace(wsId: string) {
   if (!wsId) return null;
   const tokRow = await pool.query(
-    "SELECT key, value FROM workspace_secrets WHERE workspace_id = $1 AND key IN ('drive_access_token','drive_refresh_token')",
+    "SELECT key, value FROM workspace_secrets WHERE workspace_id = $1 AND key IN ('drive_access_token','drive_refresh_token','drive_revoked_at')",
     [wsId]
   );
   const wsTokens: Record<string, string> = {};
   tokRow.rows.forEach((r: any) => (wsTokens[r.key] = r.value));
+  if (wsTokens.drive_revoked_at) return null;
   if (!wsTokens.drive_refresh_token && !wsTokens.drive_access_token) return null;
   return driveClientFromTokens(wsId, wsTokens.drive_access_token, wsTokens.drive_refresh_token);
 }

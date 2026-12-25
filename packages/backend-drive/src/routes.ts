@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
-import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail } from './service.js';
+import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail, clearDriveRevoked } from './service.js';
 import { parseFitQuery, fitFile, FIT_MAX_BYTES, type FitResult } from './fit.js';
 
 const router: ExpressRouter = Router();
@@ -66,6 +66,7 @@ router.get('/callback', async (req, res) => {
       await pool.query(`INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_access_token',$2,now()) ON CONFLICT(workspace_id,key) DO UPDATE SET value=$2,updated_at=now()`, [wsId, tokens.access_token]);
     }
     console.log('[Drive] Connected for workspace:', wsId.slice(0, 8));
+    await clearDriveRevoked(wsId);
     logActivity(wsId, 'drive.linked');
     res.send(drivePage('Google Drive is connected. You can close this window.', 'ok'));
   } catch (e: any) {
@@ -75,13 +76,21 @@ router.get('/callback', async (req, res) => {
 });
 
 // Status check — this workspace only. A missing token is "not connected",
-// never the process-wide Drive used by another cafe.
+// never the process-wide Drive used by another cafe. A sign-in Google refused
+// (invalid_grant, see markDriveRevoked) is also "not connected": `revoked: true`
+// tells the page to ask the cafe to connect Drive again.
 router.get('/status', authMiddleware, async (req: any, res) => {
   const wsId = req.user?.workspaceId;
   if (!wsId) return res.json({ connected: false });
   try {
-    const r = await pool.query("SELECT value FROM workspace_secrets WHERE workspace_id=$1 AND key='drive_refresh_token'", [wsId]);
-    if (r.rows.length > 0 && r.rows[0].value) return res.json({ connected: true });
+    const r = await pool.query(
+      "SELECT key, value FROM workspace_secrets WHERE workspace_id=$1 AND key IN ('drive_refresh_token','drive_revoked_at')",
+      [wsId]
+    );
+    const keys: Record<string, string> = {};
+    r.rows.forEach((row: any) => (keys[row.key] = row.value));
+    if (keys.drive_revoked_at) return res.json({ connected: false, revoked: true });
+    if (keys.drive_refresh_token) return res.json({ connected: true });
   } catch {}
   const drive = await getDriveForWorkspace(wsId);
   res.json({ connected: !!drive });

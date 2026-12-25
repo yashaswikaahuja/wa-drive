@@ -35,3 +35,6 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   re-reads the people inside it.
   Rename and merge re-key `extraction_cache.person_key`, so a profile keeps its extracted fields.
   `POST /upload` with a `personId` of the same phone files the upload under that person.
+- **Drive revoked:** `POST /upload` answers 409 `Google Drive is disconnected. Connect Drive again in
+  Settings.` when Google refuses the sign-in (`invalid_grant`), and marks Drive revoked
+  (`markDriveRevoked` from backend-drive).

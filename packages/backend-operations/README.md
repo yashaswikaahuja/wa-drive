@@ -14,3 +14,5 @@
 ## Purpose and rules
 
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
+- **Health monitor:** `driveLinked` counts a workspace as linked only when it has a Drive refresh
+  token and no `drive_revoked_at` mark (Google refused the sign-in; see backend-drive).

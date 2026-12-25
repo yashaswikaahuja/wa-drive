@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import multer from 'multer';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
-import { getDriveForWorkspace, uploadFileToDrive } from '@cybercontrol/backend-drive';
+import { getDriveForWorkspace, uploadFileToDrive, isDriveGrantError, markDriveRevoked } from '@cybercontrol/backend-drive';
 import { autoExtractInBackground, countPendingExtractions, deriveProfile, enqueueExtractionJob, householdChanged, loadDocumentConflicts } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
 import { linkUploadToPerson, registerPersonFolderRoutes } from './personFolders.js';
@@ -429,6 +429,10 @@ router.post('/upload', authMiddleware, upload.single('file') as any, async (req:
     res.json({ ok: true, fileId, fileName });
   } catch (e: any) {
     console.error('[Customers] upload error:', e.message);
+    if (isDriveGrantError(e)) {
+      await markDriveRevoked(wsId);
+      return res.status(409).json({ error: 'Google Drive is disconnected. Connect Drive again in Settings.' });
+    }
     res.status(500).json({ error: e.message });
   }
 });

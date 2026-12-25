@@ -175,8 +175,10 @@ router.get('/workspaces', async (req: any, res) => {
         (SELECT count(*) FROM users u WHERE u.workspace_id = w.id AND u.deleted_at IS NULL) AS operators,
         wn.phone                                        AS "whatsappNumber",
         (wn.phone IS NOT NULL AND wn.disconnected_at IS NULL) AS "whatsappConnected",
-        EXISTS(SELECT 1 FROM workspace_secrets s WHERE s.workspace_id = w.id
-               AND s.key = 'drive_refresh_token')                                           AS "driveLinked",
+        (EXISTS(SELECT 1 FROM workspace_secrets s WHERE s.workspace_id = w.id
+               AND s.key = 'drive_refresh_token')
+         AND NOT EXISTS(SELECT 1 FROM workspace_secrets s WHERE s.workspace_id = w.id
+               AND s.key = 'drive_revoked_at'))                                           AS "driveLinked",
         (SELECT count(*) FROM drive_files df WHERE df.workspace_id = w.id)                   AS files,
         (SELECT count(*) FROM drive_files df WHERE df.workspace_id = w.id
              AND df.uploaded_at > now() - interval '7 days')                                AS "filesLast7",
