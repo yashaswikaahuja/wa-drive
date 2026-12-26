@@ -1,4 +1,4 @@
-﻿# @cybercontrol/backend-operator-mcp
+# @cybercontrol/backend-operator-mcp
 
 ## Purpose and rules
 
@@ -11,11 +11,14 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `JWT_SECRET`, with `mcpClientId` and `mcpSessionId`). Plain Hub login tokens and purpose tokens
   are refused here; every other Hub route keeps refusing MCP tokens (`backend-core` `authMiddleware`).
 - **Fresh checks per call**: the user is re-read (active, not deleted, in the token's workspace;
-  role from the database), then the workspace switches (`operator_mcp_settings`, no row =
+  role from the database) and must still have a live Hub login session (`auth_sessions`: Hub
+  logout revokes them all, the MCP session's own included, so a still-valid MCP token stops at
+  once), then the workspace switches (`operator_mcp_settings`, no row =
   defaults: tools on, writes on, review grants off; `tools_enabled = false` answers
   `403 tools_disabled`).
 - **Rate limits** (`src/limits.ts`, in memory): 60 calls a minute per MCP session (20 of them
-  `hub_view_file`), 300 per workspace. Over the limit: `429 { error: "rate_limited", retryAfterSec }`.
+  `hub_view_file`), 300 per workspace. A call is counted only when every limit passes, so one
+  session over its limit cannot use up the workspace quota. Over the limit: `429 { error: "rate_limited", retryAfterSec }`.
 - **Tools** (`src/tools.ts`, read-only for now): `hub_status`, `hub_list_files`, `hub_get_file`,
   `hub_list_people`, `hub_get_person`, `hub_recent_activity`. Every query filters by the caller's
   workspace. Tool failures are `200` with `isError: true` and `{"error":"<code>"}`

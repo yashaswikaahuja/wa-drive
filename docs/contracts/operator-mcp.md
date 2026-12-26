@@ -23,6 +23,8 @@ Before forwarding, extension-service checks that the MCP session is active (not 
 On every call the Hub also checks:
 - The user still exists, is not deleted, and belongs to the token's workspace. The role is read
   from the database, not from the token.
+- The user still has a live Hub login session. Logging out of the Hub revokes them all,
+  including the one behind the MCP session, so the MCP token stops working at once.
 - The workspace switch "Allow AI apps to use Hub tools" is on (`403 tools_disabled`).
 - The rate limits (`429 rate_limited`, with `retryAfterSec`).
 

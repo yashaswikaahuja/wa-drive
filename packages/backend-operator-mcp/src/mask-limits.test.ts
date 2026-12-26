@@ -38,6 +38,12 @@ test('rate limits: per session, per workspace, and view_file has its own budget'
   for (let i = 0; i < 20; i++) assert.equal(limits.take('ws', 's1', 'hub_view_file').ok, true);
   assert.equal(limits.take('ws', 's1', 'hub_view_file').ok, false);
   assert.equal(limits.take('ws', 's1', 'hub_status').ok, true, 'other tools still allowed');
+
+  // A session over its own limit does not use up the workspace quota.
+  const l2 = createLimits(() => 0);
+  for (let i = 0; i < 60; i++) l2.take('ws2', 'noisy', 'hub_status');
+  for (let i = 0; i < 500; i++) assert.equal(l2.take('ws2', 'noisy', 'hub_status').ok, false);
+  for (let i = 0; i < 60; i++) assert.equal(l2.take('ws2', 'quiet', 'hub_status').ok, true, 'another session still gets its calls');
 });
 
 test('cursors round-trip and reject garbage', () => {

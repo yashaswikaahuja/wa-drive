@@ -20,6 +20,7 @@ const mcpToken = (extra: Record<string, unknown> = {}) => jwt.sign({
 // Fake database: answers by SQL shape and records every call.
 let settingsRow: any = null;
 let userActive = true;
+let loggedIn = true;
 const calls: { sql: string; params: any[] }[] = [];
 const audits: any[][] = [];
 async function q(sql: string, params: any[] = []) {
@@ -27,6 +28,7 @@ async function q(sql: string, params: any[] = []) {
   if (/FROM users u JOIN workspaces/.test(sql)) {
     return { rows: userActive && params[0] === USER && params[1] === WS ? [{ role: 'operator', plan: 'free' }] : [] };
   }
+  if (/FROM auth_sessions/.test(sql)) return { rows: loggedIn && params[0] === USER ? [{ '?column?': 1 }] : [] };
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: settingsRow ? [settingsRow] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
   if (/FROM whatsapp_numbers/.test(sql)) return { rows: [{ phone: '919876543210', last_connected_at: new Date('2026-12-25T07:40:00Z'), disconnected_at: null }] };
@@ -104,6 +106,9 @@ test('a deleted or moved user is refused, and the owner switch turns the tools o
   userActive = false;
   assert.equal((await call('hub_status')).status, 401);
   userActive = true;
+  loggedIn = false;
+  assert.equal((await call('hub_status')).status, 401, 'after Hub logout the MCP token stops working');
+  loggedIn = true;
   const elsewhere = await call('hub_status', {}, { authorization: `Bearer ${mcpToken({ workspaceId: OTHER_WS })}` });
   assert.equal(elsewhere.status, 401, 'the user row must belong to the token workspace');
   settingsRow = { tools_enabled: false, writes_enabled: true, review_grants_enabled: false };

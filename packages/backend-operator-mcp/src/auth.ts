@@ -63,5 +63,12 @@ export async function loadOperator(q: Query, caller: Caller): Promise<Operator |
     [caller.userId, caller.workspaceId],
   );
   if (!rows.length) return null;
+  // Logging out of the Hub revokes all of the user's login sessions, the MCP session's own
+  // refresh token included. A still-valid 15-minute MCP token must stop working then too.
+  const live = await q(
+    `SELECT 1 FROM auth_sessions WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > now() LIMIT 1`,
+    [caller.userId],
+  );
+  if (!live.rows.length) return null;
   return { ...caller, role: String(rows[0].role || 'operator'), plan: String(rows[0].plan) };
 }

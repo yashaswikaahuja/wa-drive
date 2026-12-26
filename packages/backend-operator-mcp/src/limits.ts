@@ -10,20 +10,31 @@ export class RateLimiter {
   private windows = new Map<string, { start: number; count: number }>();
   constructor(private limit: number, private windowMs = 60_000, private now: () => number = Date.now) {}
 
-  /** Counts the call when allowed. */
-  take(key: string): { ok: true } | { ok: false; retryAfterSec: number } {
+  private current(key: string) {
     const t = this.now();
     let w = this.windows.get(key);
     if (!w || t - w.start >= this.windowMs) {
       w = { start: t, count: 0 };
       this.windows.set(key, w);
+      if (this.windows.size > 10_000) this.sweep(t);
     }
+    return { w, t };
+  }
+
+  /** Whether one more call fits, without counting it. */
+  check(key: string): { ok: true } | { ok: false; retryAfterSec: number } {
+    const { w, t } = this.current(key);
     if (w.count >= this.limit) {
       return { ok: false, retryAfterSec: Math.max(1, Math.ceil((w.start + this.windowMs - t) / 1000)) };
     }
-    w.count++;
-    if (this.windows.size > 10_000) this.sweep(t);
     return { ok: true };
+  }
+
+  /** Counts the call when allowed. */
+  take(key: string): { ok: true } | { ok: false; retryAfterSec: number } {
+    const c = this.check(key);
+    if (c.ok) this.current(key).w.count++;
+    return c;
   }
 
   private sweep(t: number) {
@@ -36,12 +47,16 @@ export function createLimits(now: () => number = Date.now) {
   const view = new RateLimiter(SESSION_VIEW_PER_MIN, 60_000, now);
   const workspace = new RateLimiter(WORKSPACE_PER_MIN, 60_000, now);
   return {
+    /** All limits are checked first; a call is counted against them only when every one passes,
+     *  so a session over its own limit cannot use up the workspace's quota. */
     take(workspaceId: string, sessionId: string, tool: string) {
-      const w = workspace.take(workspaceId);
-      if (!w.ok) return w;
-      const s = session.take(sessionId);
-      if (!s.ok) return s;
-      if (tool === 'hub_view_file') return view.take(sessionId);
+      const checks: Array<[RateLimiter, string]> = [[workspace, workspaceId], [session, sessionId]];
+      if (tool === 'hub_view_file') checks.push([view, sessionId]);
+      for (const [lim, key] of checks) {
+        const c = lim.check(key);
+        if (!c.ok) return c;
+      }
+      for (const [lim, key] of checks) lim.take(key);
       return { ok: true as const };
     },
   };
