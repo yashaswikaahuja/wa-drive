@@ -28,7 +28,7 @@
   "Other". The automatic tag only fills an empty or "Needs type" tag, never an operator's.
 - **Classifier rules** (`buildClassifyPrompt`, temperature 0): an ID type only when the image is
   that document of one person. App screenshots (recharge, SIM port, UPI, receipts), news, job
-  notices, adverts, greetings, packaging and photos of places are "other", even when they mention
+  notices, adverts, greetings, packaging and photos of places or things are "other"; any photo of people (selfie, portrait, a group or family photo) is "photo" (a Dec 2026 rule had put group photos under "other", so selfies of two people became Other), even when they mention
   Aadhaar, Ayushman or a licence. A form is one applicant's application form; a residence, caste or
   income certificate is "certificate"; a family ration card is still `ration_card`. (Seen in production: ~100 Airtel recharge screens typed
   "form", Ayushman job notices typed "ayushman".)

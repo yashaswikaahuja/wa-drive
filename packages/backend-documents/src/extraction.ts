@@ -39,12 +39,13 @@ calls itself something longer. Distinguishing cues:
 - bank_passbook: passbook, bank statement, cheque, account statement.
 - form: a paper or printed application form for ONE applicant, with fields to fill (name, father's name,
   address...), blank or filled. A residence/caste/income certificate is "certificate", not form.
-- photo: a person's photo/selfie/passport photo (no document). signature: a signature image.
+- photo: any photograph whose subject is people and that is not a document: a selfie, portrait, passport-size photo,
+  or a photo of two or more people (friends, family, group). signature: a signature image.
 - other: everything that is not a personal or family document. Always "other", whatever words or numbers it shows:
   phone/app screenshots (recharge, Airtel/Jio, SIM port/MNP, UPI/PhonePe/Paytm, payment or bill receipts,
   SMS, WhatsApp chats, error logs), newspapers and news, job or recruitment notices and posters,
   advertisements and offers, greetings and invitations, religious images, product boxes, lottery tickets,
-  guess papers and study notes, street/site/group photos.
+  guess papers and study notes, photos of places or things with no person as the subject (streets, sites, buildings).
   A notice or advert that only MENTIONS Aadhaar, Ayushman, a driving licence or a certificate is "other".
 
 Pick an ID type only when the image IS that document of its holder (its number and the holder's name are on it).
