@@ -130,13 +130,20 @@ export async function loadOwnerExtractMaps(workspaceId?: string | null): Promise
     const raw = rows[0]?.maps;
     const owner = raw && typeof raw === 'object' ? (raw as Record<string, string[]>) : null;
     const maps = mergeExtractMaps(owner);
-    _mapsCache.set(cacheKey, { at: Date.now(), maps });
+    cacheMaps(cacheKey, maps);
     return maps;
   } catch {
     const maps = mergeExtractMaps(null);
-    _mapsCache.set(cacheKey, { at: Date.now(), maps });
+    cacheMaps(cacheKey, maps);
     return maps;
   }
+}
+
+/** Store with the TTL; expired entries are dropped on every write, so the cache holds only workspaces seen in the last minute. */
+function cacheMaps(key: string, maps: Record<string, string[]>) {
+  const now = Date.now();
+  for (const [k, v] of _mapsCache) if (now - v.at >= CACHE_TTL_MS) _mapsCache.delete(k);
+  _mapsCache.set(key, { at: now, maps });
 }
 
 export function invalidateExtractMapsCache() {
