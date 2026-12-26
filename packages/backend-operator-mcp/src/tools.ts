@@ -20,7 +20,7 @@ export interface ToolContext {
   /** Categories this MCP session may see in clear (active review grant). Empty = masked. */
   reveal: Set<Category>;
   settings: OperatorMcpSettings;
-  /** One page of a workspace file as a JPEG (long side <= 1600 px, <= 1.5 MB). */
+  /** One page of a workspace file (by its Google Drive id) as a JPEG (long side <= 1600 px, <= 1.5 MB). */
   viewFile: (workspaceId: string, fileId: string, mimeType: string | null, page: number) => Promise<{ data: Buffer; page: number; pages: number }>;
 }
 
@@ -395,11 +395,12 @@ async function viewFile(ctx: ToolContext, a: any): Promise<ToolResult> {
   const page = a?.page == null ? 1 : Number(a.page);
   if (!Number.isInteger(page) || page < 1 || page > 3) throw new ToolError('invalid_arguments');
   if (!ctx.reveal.has('document_images')) throw new ToolError('review_grant_required');
-  const { rows } = await ctx.q(`SELECT mime_type FROM drive_files WHERE workspace_id = $1 AND id = $2`, [ctx.op.workspaceId, fileId]);
+  // Older rows keep a Hub id with the Google id in drive_file_id (as /process resolves it).
+  const { rows } = await ctx.q(`SELECT mime_type, coalesce(nullif(drive_file_id, ''), id) AS drive_id FROM drive_files WHERE workspace_id = $1 AND id = $2`, [ctx.op.workspaceId, fileId]);
   if (!rows.length) throw new ToolError('not_found');
   let img: { data: Buffer; page: number; pages: number };
   try {
-    img = await ctx.viewFile(ctx.op.workspaceId, fileId, rows[0].mime_type ?? null, page);
+    img = await ctx.viewFile(ctx.op.workspaceId, String(rows[0].drive_id || fileId), rows[0].mime_type ?? null, page);
   } catch (e: any) {
     const m = String(e?.message || '');
     throw new ToolError(/page_out_of_range/.test(m) ? 'not_found' : /drive/i.test(m) ? 'drive_unavailable' : 'file_unreadable');

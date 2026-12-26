@@ -35,7 +35,7 @@ async function q(sql: string, params: any[] = []) {
   if (/FROM operator_mcp_review_grants/.test(sql)) return { rows: params[0] === WS && params[1] === 'sess-1' && params[2] === 'client-1' ? grantRows : [] };
   if (/UPDATE operator_mcp_review_grants SET status = 'denied'/.test(sql)) return { rows: [] };
   if (/INSERT INTO operator_mcp_review_grants/.test(sql)) { grantInserts.push(params); return { rows: [{ id: '55555555-5555-5555-5555-555555555555' }] }; }
-  if (/SELECT mime_type FROM drive_files/.test(sql)) return { rows: params[0] === WS && params[1] === FILE ? [{ mime_type: 'image/jpeg' }] : [] };
+  if (/SELECT mime_type, coalesce\(nullif\(drive_file_id/.test(sql)) return { rows: params[0] === WS && params[1] === FILE ? [{ mime_type: 'image/jpeg', drive_id: 'google_drive_id_123' }] : [] };
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: settingsRow ? [settingsRow] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
   if (/FROM whatsapp_numbers/.test(sql)) return { rows: [{ phone: '919876543210', last_connected_at: new Date('2026-12-25T07:40:00Z'), disconnected_at: null }] };
@@ -254,7 +254,7 @@ test('hub_view_file needs document_images and only shows this workspace\'s files
   r = await (await call('hub_view_file', { fileId: FILE, page: 1 })).json() as any;
   assert.equal(r.content[1].type, 'image');
   assert.equal(Buffer.from(r.content[1].data, 'base64').toString(), 'jpegbytes');
-  assert.deepEqual(viewed[0], [WS, FILE, 1]);
+  assert.deepEqual(viewed[0], [WS, 'google_drive_id_123', 1], 'downloads by the Drive id');
   r = await (await call('hub_view_file', { fileId: 'someone_elses_file' })).json() as any;
   assert.match(r.content[0].text, /not_found/);
   r = await (await call('hub_view_file', { fileId: FILE, page: 4 })).json() as any;
