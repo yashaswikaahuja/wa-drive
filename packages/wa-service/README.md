@@ -41,14 +41,16 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
     process resumes from the saved auth state, so no QR scan is needed.
   - The auth pool has an `'error'` listener (`src/config.ts`). An idle client dropped by a
     Postgres restart used to be an uncaught exception.
-- **Failed starts are retried** (`src/start-retry.ts`, `retryStartLater` in `session.ts`). A
+- **Failed starts are retried** (`createStartRetrier` in `src/start-retry.ts`, used by `session.ts`). A
   reconnect, or a boot resume (`startSessionRetrying`, used by the heartbeat), can fail before a
   socket exists, for example when the saved login cannot be read because Postgres is down or the
   box is overloaded. Such a start is tried again after 10 s, 20 s, 40 s and so on, at most 5 min
   apart, until it works. The log line is `Reconnect failed: <error> (retry N in Ns)`. Before this,
   the failure was logged once and nothing tried again: on 23-25 Dec 2026 one cafe was offline for
   17 h and then 23 h, until someone opened its WhatsApp page. `stopSession` and `closeAllSockets`
-  cancel a pending retry. Tested in `src/start-retry.test.ts`.
+  cancel a pending retry and bump the workspace's generation, so an attempt already running when
+  the cafe stopped WhatsApp fails without scheduling another one (it used to start the workspace
+  again on its own). Tested in `src/start-retry.test.ts`.
 - **Secret:** `SERVICE_SECRET` guards this service's HTTP routes and is sent as `x-worker-secret`
   on uploads, events and heartbeats to the hub. It falls back to `WA_SECRET` (the AWS compose sets
   only that) and must equal the hub's `WA_SECRET`. With `NODE_ENV=production` a missing or
