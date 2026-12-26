@@ -19,7 +19,8 @@ deletes. Documents live in the cafe's own Drive (`drive.file` scope); tokens are
 
 Tags: `PATCH /api/drive/files/:id/tag` also sets `document_type.tagByOperator` on the file's cached
 extraction, so a re-run of the document typing never replaces the operator's tag, even one equal
-to the tag the AI had written (backend-documents `staleAutoTag`).
+to the tag the AI had written (backend-documents `staleAutoTag`). An old cached result whose
+`document_type` is a plain string is upgraded to `{ value, tagByOperator: true }` to carry it.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google
