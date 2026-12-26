@@ -24,6 +24,9 @@ test('a sniffed HEIC, video or audio is not sent to extraction; declared types k
   assert.equal(isUnextractable('image/heic', 'application/octet-stream'), true);
   assert.equal(isUnextractable('video/mp4', ''), true);
   assert.equal(isUnextractable('image/jpeg', 'application/octet-stream'), false);
+  assert.equal(isUnextractable('application/pdf', ''), false);
+  assert.equal(isUnextractable('image/webp', 'application/octet-stream'), true);
+  assert.equal(isUnextractable('image/gif', 'application/octet-stream'), true);
   assert.equal(isUnextractable('image/heic', 'image/heic'), false);
 });
 

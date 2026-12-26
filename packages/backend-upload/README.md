@@ -13,7 +13,7 @@
 
 ## Purpose and rules
 
-- **File type** (`src/mime.ts`, `sniffMime`): the worker often declares WhatsApp media as `application/octet-stream`, so every WhatsApp file was stored with that type (seen in production, Dec 2026). A missing or generic declared type is now read from the file's first bytes (JPEG, PNG, WebP, GIF, HEIC, PDF, MP4 video and audio, Ogg); a specific declared type is kept. The sharp image check still runs only when the sender declared an image, so a HEIC is not rejected. A sniffed HEIC, video or audio file is not queued for extraction, in memory or as a durable job (`isUnextractable`; the vision step only reads JPEG, PNG and PDF), as before the sniff. Existing rows are unchanged. Tests: `src/mime.test.ts`.
+- **File type** (`src/mime.ts`, `sniffMime`): the worker often declares WhatsApp media as `application/octet-stream`, so every WhatsApp file was stored with that type (seen in production, Dec 2026). A missing or generic declared type is now read from the file's first bytes (JPEG, PNG, WebP, GIF, HEIC, PDF, MP4 video and audio, Ogg); a specific declared type is kept. The sharp image check still runs only when the sender declared an image, so a HEIC is not rejected. An undeclared file is queued for extraction (in memory and as a durable job) only when it is JPEG, PNG or PDF (`isUnextractable`; the vision step sends bytes as JPEG), the same rule as before the sniff. Existing rows are unchanged. Tests: `src/mime.test.ts`.
 
 `POST /api/worker/upload`: the WhatsApp worker hands over each photo or PDF a customer sent. The
 file goes to the cafe's Google Drive, a `drive_files` row is written, background extraction is

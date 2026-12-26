@@ -25,9 +25,11 @@ export function sniffMime(buffer: Buffer | null | undefined, declared: unknown):
   return 'application/octet-stream';
 }
 
-/** A type the sniff found that the extraction pipeline cannot read (HEIC, video, audio), when the sender did not declare it. */
+/** Undeclared files are extracted only when the vision step can read them (it sends bytes as JPEG):
+ *  JPEG, PNG and PDF, the same rule autoExtractInBackground used before the sniff. */
+const EXTRACTABLE = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 export function isUnextractable(sniffed: string, declared: unknown): boolean {
   const d = String(declared || '').trim().toLowerCase();
   if (!GENERIC.has(d)) return false; // the sender's own type: unchanged behaviour
-  return sniffed === 'image/heic' || sniffed.startsWith('video/') || sniffed.startsWith('audio/');
+  return !EXTRACTABLE.has(sniffed);
 }
