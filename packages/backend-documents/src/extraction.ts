@@ -691,15 +691,17 @@ export function staleAutoTag(prev: any): string | null {
  * Write the automatic tag; never over an operator's tag (only empty, "Needs type", or the tag
  * the previous automatic result wrote, `prevAutoTag`).
  */
+/** SQL: the file's cached result has no operator type or tag mark ($2 file id, $3 workspace). */
+const NOT_OPERATOR_TAGGED = `NOT EXISTS (SELECT 1 FROM extraction_cache c WHERE c.file_id = $2 AND c.workspace_id = $3
+  AND (c.suggested->'document_type'->>'tagByOperator' = 'true' OR c.suggested->'document_type'->>'source' = 'operator'))`;
+
 async function tagFile(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null = null): Promise<void> {
   const tag = tagForSuggested(suggested);
   if (!tag) return;
   // The operator mark is checked at write time, so a re-tag made while a re-run was working wins.
   await pool.query(
     `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
-       AND (tag IS NULL OR tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text
-         AND NOT EXISTS (SELECT 1 FROM extraction_cache c WHERE c.file_id = $2 AND c.workspace_id = $3
-           AND (c.suggested->'document_type'->>'tagByOperator' = 'true' OR c.suggested->'document_type'->>'source' = 'operator'))))`,
+       AND (tag IS NULL OR ((tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text)) AND ${NOT_OPERATOR_TAGGED}))`,
     [tag, fileId, workspaceId, prevAutoTag],
   );
 }
@@ -722,17 +724,29 @@ export function operatorTagKept(keptTag: string | null | undefined, suggested: a
  */
 export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
   try {
+    // An operator's tag mark (backend-drive tag route) survives a rewrite, even one that started
+    // before the mark was written.
     await pool.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
        VALUES ($1, $2, $3, now())
-       ON CONFLICT (file_id) DO UPDATE SET suggested = EXCLUDED.suggested, created_at = now()
+       ON CONFLICT (file_id) DO UPDATE SET created_at = now(), suggested =
+         CASE WHEN extraction_cache.suggested->'document_type'->>'tagByOperator' = 'true'
+                   AND jsonb_typeof(EXCLUDED.suggested->'document_type') = 'object'
+              THEN jsonb_set(EXCLUDED.suggested, '{document_type,tagByOperator}', 'true'::jsonb)
+              ELSE EXCLUDED.suggested END
        WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
       [fileId, workspaceId, JSON.stringify(suggested)]
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const label = tagForSuggested(suggested);
     // Replaces the "Needs type" placeholder too (re-extract from /process/extract), never an operator's tag.
-    if (label) await pool.query(`UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND (tag IS NULL OR tag = 'Needs type')`, [label, fileId, workspaceId]);
+    if (label) {
+      await pool.query(
+        `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
+           AND (tag IS NULL OR (tag = 'Needs type' AND ${NOT_OPERATOR_TAGGED}))`,
+        [label, fileId, workspaceId],
+      );
+    }
   } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
 }
 
