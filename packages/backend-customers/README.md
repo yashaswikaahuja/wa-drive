@@ -37,4 +37,5 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   `POST /upload` with a `personId` of the same phone files the upload under that person.
 - **Drive revoked:** `POST /upload` answers 409 `Google Drive is disconnected. Connect Drive again in
   Settings.` when Google refuses the sign-in (`invalid_grant`), and marks Drive revoked
-  (`markDriveRevoked` from backend-drive).
+  (`markDriveRevoked` from backend-drive). Later uploads, and a workspace with no Drive linked, get the
+  same 409 (they used to get a 500 "Drive not connected").

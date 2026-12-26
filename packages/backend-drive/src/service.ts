@@ -52,14 +52,24 @@ export function isDriveGrantError(e: any): boolean {
  * null and GET /drive/status answers not connected, until the cafe links Drive again (the OAuth
  * callback clears the mark). The tokens are kept; they are simply no longer used.
  */
-export async function markDriveRevoked(wsId: string): Promise<void> {
+export async function markDriveRevoked(wsId: string, opts: { refreshToken?: string } = {}): Promise<void> {
   if (!wsId) return;
   try {
-    const r = await pool.query(
-      `INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_revoked_at',$2,now())
-       ON CONFLICT(workspace_id,key) DO NOTHING`,
-      [wsId, new Date().toISOString()]
-    );
+    // With refreshToken: only while that token is still the saved one. A check that started
+    // before an admin linked Drive again must not mark the new sign-in revoked.
+    const r = opts.refreshToken
+      ? await pool.query(
+        `INSERT INTO workspace_secrets(workspace_id,key,value,updated_at)
+         SELECT $1,'drive_revoked_at',$2,now()
+         WHERE EXISTS (SELECT 1 FROM workspace_secrets WHERE workspace_id=$1 AND key='drive_refresh_token' AND value=$3)
+         ON CONFLICT(workspace_id,key) DO NOTHING`,
+        [wsId, new Date().toISOString(), opts.refreshToken]
+      )
+      : await pool.query(
+        `INSERT INTO workspace_secrets(workspace_id,key,value,updated_at) VALUES($1,'drive_revoked_at',$2,now())
+         ON CONFLICT(workspace_id,key) DO NOTHING`,
+        [wsId, new Date().toISOString()]
+      );
     if (r.rowCount) console.warn('[Drive] Sign-in revoked by Google (invalid_grant) for workspace:', wsId.slice(0, 8));
   } catch (e: any) {
     console.warn('[Drive] could not record revoked sign-in:', e.message);
@@ -71,12 +81,15 @@ export async function clearDriveRevoked(wsId: string): Promise<void> {
   if (!wsId) return;
   await pool.query("DELETE FROM workspace_secrets WHERE workspace_id=$1 AND key='drive_revoked_at'", [wsId]);
   grantChecks.delete(wsId);
+  grantInFlight.delete(wsId);
 }
 
 type GrantResult = 'ok' | 'revoked' | 'unknown';
 const GRANT_CHECK_TTL_MS = 60_000;
 const GRANT_CHECK_TIMEOUT_MS = 8_000;
 const grantChecks = new Map<string, { at: number; result: GrantResult }>();
+/** One Google refresh at a time per workspace: Settings open in several tabs share it. */
+const grantInFlight = new Map<string, Promise<GrantResult>>();
 
 /** Ask Google for a fresh access token with the saved refresh token. Rejects with invalid_grant when revoked. */
 async function refreshWithGoogle(refreshToken: string): Promise<void> {
@@ -98,6 +111,27 @@ export async function checkDriveGrant(
 ): Promise<GrantResult> {
   const cached = grantChecks.get(wsId);
   if (cached && Date.now() - cached.at < GRANT_CHECK_TTL_MS) return cached.result;
+  const running = grantInFlight.get(wsId);
+  if (running) return running;
+  const check = askGoogle(wsId, refreshToken, refresh);
+  grantInFlight.set(wsId, check);
+  try {
+    const result = await check;
+    // Drive was linked again while it ran (clearDriveRevoked dropped it): the answer is about
+    // the old sign-in, so it is neither cached nor reported as revoked.
+    if (grantInFlight.get(wsId) !== check) return result === 'revoked' ? 'unknown' : result;
+    grantChecks.set(wsId, { at: Date.now(), result });
+    return result;
+  } finally {
+    if (grantInFlight.get(wsId) === check) grantInFlight.delete(wsId);
+  }
+}
+
+async function askGoogle(
+  wsId: string,
+  refreshToken: string,
+  refresh: (token: string) => Promise<void>,
+): Promise<GrantResult> {
   let result: GrantResult;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -111,8 +145,7 @@ export async function checkDriveGrant(
   } finally {
     if (timer) clearTimeout(timer);
   }
-  if (result === 'revoked') await markDriveRevoked(wsId);
-  grantChecks.set(wsId, { at: Date.now(), result });
+  if (result === 'revoked') await markDriveRevoked(wsId, { refreshToken });
   return result;
 }
 

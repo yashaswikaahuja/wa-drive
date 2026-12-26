@@ -42,7 +42,10 @@ the mark (`clearDriveRevoked`). `GET /api/drive/status` also asks Google directl
 (`checkDriveGrant`: refreshes an access token with the saved refresh token, 8 s timeout, one answer
 per workspace kept for 60 s), so access removed from the cafe's Google account shows as "Not
 connected" when Settings opens, before any upload fails. A network error or timeout changes
-nothing. Tests: `src/revoked.test.ts`.
+nothing. Checks that arrive together for one workspace share one Google refresh. A check only marks
+Drive revoked while the refresh token it used is still the saved one, and one still running when
+an admin links Drive again is reported as `unknown`, so it cannot revoke the new sign-in.
+Tests: `src/revoked.test.ts`.
 
 Every file route checks that the file belongs to the caller's workspace. Deleting a file also
 deletes its extraction cache row for that workspace only, and only when the file was this cafe's.
