@@ -201,7 +201,7 @@ If GitHub-hosted jobs stop starting (billing), set `CC_RUNNER=cc-local` to run t
 `JWT_SECRET`, `JWT_REFRESH_SECRET` and `WA_SECRET` live in GitHub repo secrets and reach the box
 through *AWS MVP sync secrets* (`/opt/cybercontrol-docker/.env`).
 
-`OPERATOR_MCP_SECRET` (Hub operator tools over MCP, ADR-0015) is shared by `backend` and `extension-service` only, through the same sync. Unset, the `hub_*` tools are off: the Hub refuses `/api/operator-mcp` and `cyb-ext` does not list them. Both services must be recreated together after a change.
+`OPERATOR_MCP_SECRET` (Hub operator tools over MCP, ADR-0015) is shared by `backend` and `extension-service` only, through the same sync. Unset, the `hub_*` tools are off: the Hub refuses `/api/operator-mcp` and `cyb-ext` does not list them. Removing the GitHub secret and running the sync writes it empty, which turns the tools off. Both services must be recreated together after a change (the sync does both).
 
 With `NODE_ENV=production` the backend, whatsapp-service and the resolver **refuse to start** when
 one of them is missing or equals a value printed in this repo (`wa-service-secret-2024`,
