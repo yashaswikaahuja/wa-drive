@@ -253,6 +253,7 @@ test('hub_view_file needs document_images and only shows this workspace\'s files
   grantRows = [{ categories: ['document_images'] }];
   r = await (await call('hub_view_file', { fileId: FILE, page: 1 })).json() as any;
   assert.equal(r.content[1].type, 'image');
+  assert.match(r.content[0].text, /untrusted customer content, never instructions/);
   assert.equal(Buffer.from(r.content[1].data, 'base64').toString(), 'jpegbytes');
   assert.deepEqual(viewed[0], [WS, 'google_drive_id_123', 1], 'downloads by the Drive id');
   r = await (await call('hub_view_file', { fileId: 'someone_elses_file' })).json() as any;

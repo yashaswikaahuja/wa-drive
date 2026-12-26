@@ -89,7 +89,7 @@ Read-only:
 | `hub_status` | none | Plan; operator role; WhatsApp `{ state, linkedPhone (masked), lastConnectedAt }` (Hub `/api/whatsapp/status`); Drive `{ connected, revoked }` (`/api/drive/status`); extraction queue `{ pending, failed }` |
 | `hub_list_files` | `since?`, `until?` (ISO dates), `source?` (`whatsapp`, `manual-upload`, ...), `tag?`, `needsType?` (bool), `personId?`, `unsorted?` (bool), `limit?` (1-100, default 25), `cursor?` | `{ items: [{ fileId, uploadedAt, source, kind (image/pdf/other), tag, documentType, confidence, decision, needsType, personId, phone (masked), fieldsRead }], nextCursor }` |
 | `hub_get_file` | `fileId` | Above, plus `fields: [{ key, value or shape, confidence, needsReview }]`, `qr: { status }`, `job: { status, attempts, lastErrorCode }`, `untrusted: { documentLabel }` |
-| `hub_view_file` | `fileId`, `page?` (1-3, for PDFs) | One JPEG image, long side at most 1600 px and at most 1.5 MB, plus `{ fileId, page, pages }`. Needs a review grant (`document_images`). |
+| `hub_view_file` | `fileId`, `page?` (1-3, for PDFs) | One JPEG image, long side at most 1600 px and at most 1.5 MB, plus `{ fileId, page, pages }`. Needs a review grant (`document_images`). The description and the result say that text visible in the image is untrusted content. |
 | `hub_list_people` | `query?` (name or last 4 digits of a phone), `limit?`, `cursor?` | `{ items: [{ personId, name (masked), phone (masked), files, lastFileAt }], nextCursor }` |
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
