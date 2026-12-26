@@ -90,20 +90,29 @@ const CACHE_TTL_MS = 60_000;
 /** Per workspace ('_any' = the owner view): each cafe has its own learned rules. */
 const _mapsCache = new Map<string, { at: number; maps: Record<string, string[]> }>();
 
+/**
+ * A saved list with the Hindi name but no `name` (the owner's 10th and 12th marksheet lists, Dec
+ * 2026) read the name only in Devanagari, so the profile got no name from marksheets. The Hindi
+ * name always comes with its English one: add `name` in front.
+ */
+function withEnglishName(keys: string[]): string[] {
+  return keys.includes('name_devanagari') && !keys.includes('name') ? ['name', ...keys] : keys;
+}
+
 /** Merge owner overrides onto defaults (owner wins per type when non-empty array). */
 export function mergeExtractMaps(ownerMaps?: Record<string, string[]> | null): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   for (const t of DOC_TYPES) {
     const o = ownerMaps?.[t];
     out[t] = Array.isArray(o) && o.length > 0
-      ? [...new Set(o.map((k) => String(k).trim()).filter(Boolean))]
+      ? withEnglishName([...new Set(o.map((k) => String(k).trim()).filter(Boolean))])
       : [...(DEFAULT_EXTRACT_MAPS[t] || [])];
   }
   // Preserve any extra owner-only types
   if (ownerMaps) {
     for (const [t, keys] of Object.entries(ownerMaps)) {
       if (out[t] || !Array.isArray(keys)) continue;
-      out[t] = [...new Set(keys.map((k) => String(k).trim()).filter(Boolean))];
+      out[t] = withEnglishName([...new Set(keys.map((k) => String(k).trim()).filter(Boolean))]);
     }
   }
   return out;

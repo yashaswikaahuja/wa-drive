@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveSeedType } from './doc-extract-maps.js';
+import { mergeExtractMaps, resolveSeedType } from './doc-extract-maps.js';
 
 test('seed keys pass through unchanged', () => {
   for (const t of ['aadhaar', 'pan', 'voter_id', 'driving_license', 'marksheet_10th', 'bank_passbook', 'other']) {
@@ -70,4 +70,16 @@ test('phrases that merely MENTION an ID are not that ID', () => {
   assert.equal(resolveSeedType('result'), 'result');
   assert.equal(resolveSeedType('ayushman_card'), 'ayushman');
   assert.equal(resolveSeedType('permanent_account_number_card_front'), 'pan');
+});
+
+test('a saved list with the Hindi name but no name also reads the English name', () => {
+  const maps = mergeExtractMaps({
+    marksheet_10th: ['name_devanagari', 'father_name', 'roll_number'],
+    pay_slip: ['name_devanagari', 'employee_id'],
+    pan: ['name', 'pan_number'],
+  });
+  assert.deepEqual(maps.marksheet_10th, ['name', 'name_devanagari', 'father_name', 'roll_number']);
+  assert.deepEqual(maps.pay_slip, ['name', 'name_devanagari', 'employee_id']);
+  assert.deepEqual(maps.pan, ['name', 'pan_number']);
+  assert.ok(maps.marksheet_12th.includes('name'), 'no saved list: the default');
 });

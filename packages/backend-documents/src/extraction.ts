@@ -900,6 +900,21 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
 }
 
 /**
+ * What the AI had said about a file before the operator set its type, kept on the operator's
+ * result so accuracy can be measured (AI type vs the type the operator chose). A second
+ * correction keeps the first AI guess. Null when there was no AI result.
+ */
+export function aiGuessOf(prev: any): { value: string; confidence: number | null; needsType: boolean } | null {
+  const dt = prev?.document_type;
+  if (!dt || typeof dt !== 'object') return null;
+  if (dt.source === 'operator') return dt.aiGuess && typeof dt.aiGuess === 'object' ? dt.aiGuess : null;
+  const value = String(dt.value || '').trim();
+  if (!value) return null;
+  const c = Number(dt.confidence);
+  return { value, confidence: Number.isFinite(c) ? c : null, needsType: !!prev.needs_type };
+}
+
+/**
  * Operator confirmed document type → typed field extract + profile upsert.
  * Downloads bytes from Drive via injected downloader callback.
  */
@@ -913,6 +928,7 @@ export async function applyConfirmedDocumentType(opts: {
 }): Promise<{ suggested: any; needsType: boolean }> {
   const type = normalizeDocTypeKey(opts.documentType);
   if (!type) throw new Error('Invalid document type');
+  const aiGuess = aiGuessOf(await getCachedExtraction(opts.fileId, opts.workspaceId));
   const { buffer } = await opts.download();
   const { suggested, needsType } = await extractFromBuffer(buffer, opts.fileId, {
     forcedType: type,
@@ -925,6 +941,7 @@ export async function applyConfirmedDocumentType(opts: {
     suggested.document_type.decision = 'known';
     suggested.document_type.correctedAt = new Date().toISOString();
     if (opts.operatorId) suggested.document_type.correctedBy = opts.operatorId;
+    if (aiGuess) suggested.document_type.aiGuess = aiGuess;
   }
   delete suggested.needs_type;
   const label = DOC_TYPE_LABELS[type] || type;

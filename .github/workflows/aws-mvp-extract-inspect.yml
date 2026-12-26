@@ -3,7 +3,8 @@ name: AWS MVP extraction inspect
 # Read-only look at how well documents are being typed: counts only. Per source (WhatsApp or
 # uploaded in the Hub), the tag, the detected document type, the decision and confidence, files
 # never extracted, the extraction job ledger, which vision models and keys are configured (names
-# and set/unset only), accuracy signals, and the hub's extraction log lines for 72 h by message.
+# and set/unset only), accuracy signals (operator re-tags, and the AI's type against the type the
+# operator set), the saved field list per seed type, and the hub's extraction log lines for 72 h.
 # Job logs are kept by GitHub, so nothing the model wrote freely is printed: learned type keys,
 # titles and learned-title tags are shown only as a fixed category (news, receipt, ...).
 # No file names, field values, names or phones are printed; digit runs are masked.
@@ -143,6 +144,39 @@ jobs:
           SELECT count(*) FILTER (WHERE NOT (${AUTO_TAG})) retagged, count(*) all_typed
           ${JOIN}
           WHERE ${F};
+          SQL
+
+          # Operator-set types keep the AI's earlier answer in document_type.aiGuess (backend-documents
+          # applyConfirmedDocumentType, recorded from Dec 2026 on). Window: when the operator set it.
+          key_of() { echo "CASE WHEN $1 IN (SELECT k FROM ${SEEDS} t(k,label)) THEN $1 ELSE 'learned: ' || ($(cat_of "$1")) END"; }
+          AIG="c.suggested->'document_type'->'aiGuess'"
+          OPF="f.workspace_id::text LIKE '${WS}%' AND c.suggested->'document_type'->>'source'='operator' AND ${AIG} IS NOT NULL
+               AND (c.suggested->'document_type'->>'correctedAt')::timestamptz > now() - interval '${DAYS} days'"
+          AI_UNSURE="coalesce((${AIG}->>'needsType')::boolean,false)"
+
+          echo "=== accuracy: AI type vs the type the operator set (ai_unsure = AI had asked) ==="
+          sql <<SQL
+          SELECT $(key_of "(${AIG}->>'value')") ai_type, count(*) set_by_operator,
+                 count(*) FILTER (WHERE ${AI_UNSURE}) ai_unsure,
+                 count(*) FILTER (WHERE NOT ${AI_UNSURE} AND ${AIG}->>'value' = ${V}) ai_right,
+                 count(*) FILTER (WHERE NOT ${AI_UNSURE} AND ${AIG}->>'value' <> ${V}) ai_wrong
+          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          WHERE ${OPF}
+          GROUP BY 1 ORDER BY 2 DESC LIMIT 60;
+          SELECT $(key_of "(${AIG}->>'value')") ai_type, $(key_of "${V}") operator_type,
+                 CASE WHEN ${AI_UNSURE} THEN 'asked' ELSE 'sure' END ai, count(*) n
+          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          WHERE ${OPF} AND ${AIG}->>'value' <> ${V}
+          GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 60;
+          SQL
+
+          echo "=== saved field lists for seed types (a workspace list replaces the default) ==="
+          sql <<SQL
+          SELECT e.key doc_type, e.value ? 'name' has_name, left(e.value::text, 300) fields, count(*) workspaces
+          FROM (SELECT settings->'ai'->'documentExtractMaps' m FROM workspaces WHERE id::text LIKE '${WS}%') w,
+               jsonb_each(CASE WHEN jsonb_typeof(w.m)='object' THEN w.m ELSE '{}'::jsonb END) e
+          WHERE e.key IN (SELECT k FROM ${SEEDS} t(k,label)) AND jsonb_typeof(e.value)='array' AND jsonb_array_length(e.value) > 0
+          GROUP BY 1,2,3 ORDER BY 1,4 DESC;
           SQL
 
           echo "=== per type: fields read, empty reads, ID number check ==="
