@@ -106,10 +106,13 @@ test('a check about the old sign-in does not revoke Drive linked again meanwhile
   const err = Object.assign(new Error('invalid_grant'), { response: { data: { error: 'invalid_grant' } } });
   let fail!: () => void;
   const pending = checkDriveGrant('ws-live-5', 'old', () => new Promise<void>((_, rej) => { fail = () => rej(err); }));
+  // A second tab joins the same check.
+  const joined = checkDriveGrant('ws-live-5', 'old', async () => { throw new Error('not asked'); });
   // An admin links Drive again: new token saved, mark cleared.
   secrets = { drive_refresh_token: 'new' };
   await clearDriveRevoked('ws-live-5');
   fail();
   assert.equal(await pending, 'unknown');
+  assert.equal(await joined, 'unknown', 'the joined caller gets the same guarded answer');
   assert.equal(secrets.drive_revoked_at, undefined, 'new sign-in not marked revoked');
 });

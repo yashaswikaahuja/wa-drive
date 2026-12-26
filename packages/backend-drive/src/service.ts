@@ -113,18 +113,20 @@ export async function checkDriveGrant(
   if (cached && Date.now() - cached.at < GRANT_CHECK_TTL_MS) return cached.result;
   const running = grantInFlight.get(wsId);
   if (running) return running;
-  const check = askGoogle(wsId, refreshToken, refresh);
-  grantInFlight.set(wsId, check);
-  try {
-    const result = await check;
+  // Every caller waits on this same guarded promise, so all of them see the relink check below.
+  let check!: Promise<GrantResult>;
+  check = (async () => {
+    const result = await askGoogle(wsId, refreshToken, refresh);
     // Drive was linked again while it ran (clearDriveRevoked dropped it): the answer is about
     // the old sign-in, so it is neither cached nor reported as revoked.
     if (grantInFlight.get(wsId) !== check) return result === 'revoked' ? 'unknown' : result;
     grantChecks.set(wsId, { at: Date.now(), result });
     return result;
-  } finally {
+  })().finally(() => {
     if (grantInFlight.get(wsId) === check) grantInFlight.delete(wsId);
-  }
+  });
+  grantInFlight.set(wsId, check);
+  return check;
 }
 
 async function askGoogle(
