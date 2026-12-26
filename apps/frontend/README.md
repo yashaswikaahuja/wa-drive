@@ -17,6 +17,11 @@
 
 Only parts documented so far:
 
+- **Field text** (`src/shared/fieldText.ts`): `fieldText(field)` gives an extracted field's text
+  (or a plain string or number), else ''. Use it for any value sent as a person's name: the
+  WhatsApp review sent the whole name field when its value was empty, and the server stored the
+  person as "[object Object]" (Dec 2026).
+
 - **Shared UI styles** (`src/shared/ui.css`, loaded once in `main.tsx` after `globals.css`): the one
   set of controls every page uses: `hub-card`, `hub-muted`, `hub-ink`, `hub-accent`, `hub-eyebrow`,
   `hub-link`, `hub-skel`, `hub-btn` (`sm`, `lg`, `icon`, `block`, `primary`, `wa`, `danger` = red
