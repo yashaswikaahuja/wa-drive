@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setPool } from '@cybercontrol/backend-core';
-import { isDriveGrantError, markDriveRevoked, getDriveForWorkspace, checkDriveGrant } from './service.js';
+import { isDriveGrantError, markDriveRevoked, clearDriveRevoked, getDriveForWorkspace, checkDriveGrant } from './service.js';
 
 // A Drive sign-in Google refused (invalid_grant) must read as "not connected" until the cafe
 // links Drive again, instead of "Connected" while every upload fails.
@@ -18,7 +18,9 @@ setPool({
       return { rows: Object.entries(secrets).map(([key, value]) => ({ key, value })) };
     }
     if (/INSERT INTO workspace_secrets[\s\S]*drive_revoked_at/.test(sql)) {
-      const fresh = !secrets.drive_revoked_at;
+      // The guarded form (refreshToken given) inserts only while that token is still saved.
+      const current = params.length < 3 || secrets.drive_refresh_token === params[2];
+      const fresh = current && !secrets.drive_revoked_at;
       if (fresh) secrets.drive_revoked_at = params[1];
       return { rows: [], rowCount: fresh ? 1 : 0 };
     }
@@ -86,4 +88,31 @@ test('a network error does not mark Drive revoked', async () => {
   const result = await checkDriveGrant('ws-live-3', 'r', async () => { throw new Error('getaddrinfo ENOTFOUND oauth2.googleapis.com'); });
   assert.equal(result, 'unknown');
   assert.equal(secrets.drive_revoked_at, undefined);
+});
+test('checks started together for one workspace share one Google refresh', async () => {
+  secrets = { drive_refresh_token: 'r' };
+  let asked = 0;
+  let release!: () => void;
+  const slow = () => { asked++; return new Promise<void>((r) => { release = r; }); };
+  const a = checkDriveGrant('ws-live-4', 'r', slow);
+  const b = checkDriveGrant('ws-live-4', 'r', slow);
+  release();
+  assert.deepEqual(await Promise.all([a, b]), ['ok', 'ok']);
+  assert.equal(asked, 1);
+});
+
+test('a check about the old sign-in does not revoke Drive linked again meanwhile', async () => {
+  secrets = { drive_refresh_token: 'old' };
+  const err = Object.assign(new Error('invalid_grant'), { response: { data: { error: 'invalid_grant' } } });
+  let fail!: () => void;
+  const pending = checkDriveGrant('ws-live-5', 'old', () => new Promise<void>((_, rej) => { fail = () => rej(err); }));
+  // A second tab joins the same check.
+  const joined = checkDriveGrant('ws-live-5', 'old', async () => { throw new Error('not asked'); });
+  // An admin links Drive again: new token saved, mark cleared.
+  secrets = { drive_refresh_token: 'new' };
+  await clearDriveRevoked('ws-live-5');
+  fail();
+  assert.equal(await pending, 'unknown');
+  assert.equal(await joined, 'unknown', 'the joined caller gets the same guarded answer');
+  assert.equal(secrets.drive_revoked_at, undefined, 'new sign-in not marked revoked');
 });

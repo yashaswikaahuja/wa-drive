@@ -403,7 +403,9 @@ router.post('/upload', authMiddleware, upload.single('file') as any, async (req:
   const wsId = req.user.workspaceId;
   try {
     const drive = await getDriveForWorkspace(wsId);
-    if (!drive) return res.status(500).json({ error: 'Drive not connected' });
+    // Not linked, or the sign-in was revoked (getDriveForWorkspace returns null after the first
+    // invalid_grant): the same reconnect answer as below, not a server error.
+    if (!drive) return res.status(409).json({ error: 'Google Drive is disconnected. Connect Drive again in Settings.' });
 
     const fileName = req.file.originalname || `${phone}_${Date.now()}_upload.jpg`;
     const mimetype = req.file.mimetype || 'image/jpeg';
