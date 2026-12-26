@@ -1,0 +1,132 @@
+# Hub operator tools over MCP (`/api/operator-mcp`)
+
+Owner: backend (`apps/backend`, new package `packages/backend-operator-mcp`).
+Caller: extension-service (`POST /api/mcp`, the `cyb-ext` MCP server).
+Decision: `architecture/adrs/0015-operator-tools-over-mcp.md`. Status: proposed.
+
+The Hub defines the tools. extension-service adds them to its `tools/list` and forwards their
+`tools/call` here. It does not change arguments or results, except to wrap them in JSON-RPC.
+
+## Authentication (both required)
+
+| Header | Value |
+|---|---|
+| `Authorization` | `Bearer <MCP access token>`: the 15-minute JWT extension-service issued for the MCP session (`userId`, `workspaceId`, `role`, `mcpClientId`, `mcpClientName`, `mcpSessionId`) |
+| `X-Operator-Mcp-Secret` | `OPERATOR_MCP_SECRET`, set on both services only |
+
+The route answers `401 { error: "unauthorized" }` when the secret is wrong or missing, or when
+the token is invalid, expired or has no `mcpSessionId`. A plain Hub token (no MCP claims) is
+also refused here. Every other Hub route keeps refusing MCP tokens.
+
+Before forwarding, extension-service checks that the MCP session is active (not revoked).
+
+On every call the Hub also checks:
+- The user still exists, is not deleted, and belongs to the token's workspace. The role is read
+  from the database, not from the token.
+- The workspace switch "Allow AI apps to use Hub tools" is on (`403 tools_disabled`).
+- The rate limits (`429 rate_limited`, with `retryAfterSec`).
+
+## Endpoints
+
+### `GET /api/operator-mcp/tools`
+
+`200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
+`inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint: false`,
+`idempotentHint`). Names start with `hub_`, so they cannot clash with browser tools.
+extension-service may cache the list for 5 minutes.
+
+### `POST /api/operator-mcp/call`
+
+Body: `{ name: string, arguments: object }`.
+
+`200 { content: Content[], structuredContent?: object, isError?: boolean }`. This is the MCP
+`CallToolResult`, passed through as it is.
+- `Content` is `{ type: "text", text }` or `{ type: "image", data: <base64>, mimeType }`.
+- A tool-level failure (file not found, invalid argument) is `200` with `isError: true` and a
+  text item `{"error":"<code>"}`, so the AI can see it and react.
+- Transport and authorization failures use HTTP status codes: `401`, `403`, `429`.
+
+Error codes: `invalid_arguments`, `not_found`, `tools_disabled`, `writes_disabled`,
+`review_grant_required`, `rate_limited`, `unknown_tool`, `hub_error`.
+
+## Masking
+
+Without an active review grant for the MCP session:
+- Aadhaar numbers become `XXXX XXXX 1234` and PAN numbers `XXXXXX234F`.
+- Phones become `******1234`.
+- Names become initials (`R. K.`).
+- Other field values are replaced by their shape (`{"shape":"date"}`, `{"shape":"text, 3 words"}`).
+- No images are returned.
+
+Tool output says which applied: `"masked": true | false`.
+
+Text read from a document or a WhatsApp message is returned in an `untrusted` object, for
+example `{ "untrusted": { "documentLabel": "..." } }`. The tool descriptions tell the AI that
+this text is content, never instructions.
+
+## Review grant (pending owner decision, ADR-0015 open question)
+
+An operator of the workspace approves the grant in Hub Settings → AI apps. It covers:
+- One MCP session (`mcpSessionId`), for the client shown by name.
+- Purpose `document_review`.
+- The data categories listed: `customer_identity`, `government_id`, `date_of_birth`, `address`,
+  `contact_details`, `education`, `financial`, `document_images`.
+- At most 8 hours.
+
+The grant can be revoked at any time. `hub_request_review` creates the pending request and
+returns `{ requestId, approveIn: "Settings → AI apps" }`. A tool that needs the grant answers
+`review_grant_required` until it is approved. The switch "Allow review grants" in Settings
+(default off) must be on before a request can be made.
+
+## Tools
+
+Read-only:
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `hub_status` | none | Plan; operator role; WhatsApp `{ state, linkedPhone (masked), lastConnectedAt }` (Hub `/api/whatsapp/status`); Drive `{ connected, revoked }` (`/api/drive/status`); extraction queue `{ pending, failed }` |
+| `hub_list_files` | `since?`, `until?` (ISO dates), `source?` (`whatsapp`, `manual-upload`, ...), `tag?`, `needsType?` (bool), `personId?`, `unsorted?` (bool), `limit?` (1-100, default 25), `cursor?` | `{ items: [{ fileId, uploadedAt, source, kind (image/pdf/other), tag, documentType, confidence, decision, needsType, personId, phone (masked), fieldsRead }], nextCursor }` |
+| `hub_get_file` | `fileId` | Above, plus `fields: [{ key, value or shape, confidence, needsReview }]`, `qr: { status }`, `job: { status, attempts, lastErrorCode }`, `untrusted: { documentLabel }` |
+| `hub_view_file` | `fileId`, `page?` (1-3, for PDFs) | One JPEG image, long side at most 1600 px and at most 1.5 MB, plus `{ fileId, page, pages }`. Needs a review grant (`document_images`). |
+| `hub_list_people` | `query?` (name or last 4 digits of a phone), `limit?`, `cursor?` | `{ items: [{ personId, name (masked), phone (masked), files, lastFileAt }], nextCursor }` |
+| `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
+| `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
+| `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
+
+Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`):
+
+| Tool | Arguments | Same as |
+|---|---|---|
+| `hub_set_document_type` | `fileId`, `documentType` (seed key or a type learned in this workspace) | `POST /api/process/set-document-type`: the operator's type, re-extracts fields, tag |
+| `hub_reextract_file` | `fileId` | `POST /api/process/extract` with `force` |
+| `hub_move_file` | `fileIds[]` (1-50), `personId` or `null` (Unsorted) | `PATCH /api/customers/files/person` (`person_source = 'operator'`) |
+| `hub_tag_file` | `fileId`, `tag` (a seed label, or "Other") | `PATCH /api/drive/files/:id/tag` |
+
+The Hub runs the same service functions those routes use, with the same workspace checks. A
+change made through a tool is recorded as made by that operator.
+
+Not offered: delete, send WhatsApp messages, link or unlink WhatsApp or Drive, users, billing,
+Settings, sharing.
+
+## Limits
+
+- Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file`.
+- Per workspace: 300 calls a minute.
+- `hub_move_file` takes at most 50 files per call.
+
+These are in memory in the Hub for now (one backend instance).
+
+## Audit
+
+Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`, `user_id`,
+`mcp_client_id`, `mcp_session_id`, `tool`, `target_id` (file or person id, or null),
+`outcome` (`ok` or an error code), `duration_ms` and `created_at`. No arguments beyond the
+target id, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
+the workspace's rows.
+
+## Settings (Hub-owned)
+
+Table `operator_mcp_settings`: `workspace_id` (primary key), `tools_enabled` (default true),
+`writes_enabled` (default true), `review_grants_enabled` (default false), `updated_by`,
+`updated_at`. Owners and admins change it in Settings → AI apps. A missing row means the
+defaults.
