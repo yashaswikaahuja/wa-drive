@@ -17,7 +17,7 @@ Existing architecture decisions already require server-owned policy, purpose-bou
 
 1. **One server-owned authorization boundary.** Sensitive reads, external transfers, and sensitive persistence must be authorized by a shared server-side policy layer immediately before the protected operation.
 2. **Three distinct scopes.** Website access, sensitive-data access, and external transmission are separate permissions. None implies another.
-3. **Narrow affirmative consent.** A consent grant is bound to subject, action, purpose, recipient and exact endpoint where relevant, source origin, data categories, optional field names, expiry, and revocation state.
+3. **Narrow affirmative consent.** (Amended by ADR-0015 for the `document_review` purpose: one grant may cover one MCP session instead of one subject.) A consent grant is bound to subject, action, purpose, recipient and exact endpoint where relevant, source origin, data categories, optional field names, expiry, and revocation state.
 4. **No implicit grants.** Browser host permissions, MCP authentication, workspace membership, a generic AI toggle, or a prior approval for another purpose/recipient are not consent.
 5. **Fail closed.** Missing, expired, revoked, malformed, or scope-mismatched grants do not authorize the operation.
 6. **One-time operation authorization.** The runtime authorization capability must be short-lived, operation-bound, non-replayable, and validated/consumed at the final trusted boundary. Storage and concurrency semantics are specified in a later implementation phase.
