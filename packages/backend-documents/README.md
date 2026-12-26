@@ -57,7 +57,9 @@
   job goes back to pending. An old row whose `document_type` is a plain string, not upgraded by
   the tag route, keeps a real tag (not empty, not "Needs type") as the operator's, even one equal
   to the new label: it cannot be told from a pick made before the mark existed, so an old AI tag
-  on such a row also stays (the safe side). `cacheExtraction` keeps an existing mark, and no
+  on such a row also stays (the safe side). A real tag on a file with no stored result yet is
+  also the operator's (the tag route had no row to mark); the normal extraction path saves its
+  result before its tag, so no automatic tag exists without a result. `cacheExtraction` keeps an existing mark, and no
   automatic tag (not even over "Needs type") is written over a marked file. Test:
   `src/stale-tag.test.ts`; against a real Postgres (row locks, both orders of a race with the
   tag route, plain-string upgrade, rollback) `src/rerun.integration.test.ts`, run by the
