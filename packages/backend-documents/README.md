@@ -37,6 +37,10 @@
   maps its answer to a seed type when it is an alias ("ayushman_card" → `ayushman`, using the seed
   field map, no learned copy). An invented name for a file the classifier called a seed type goes
   to Needs type instead of replacing it.
+- **Operator-set type keeps the AI's answer** (`applyConfirmedDocumentType`, `aiGuessOf`): the
+  operator's result stores `document_type.aiGuess` = `{ value, confidence, needsType }` from the
+  cached AI result before it (a second correction keeps the first guess). The extraction inspect
+  workflow counts AI type against operator type from it. Test: `src/ai-guess.test.ts`.
 
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
