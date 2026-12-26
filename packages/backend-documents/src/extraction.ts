@@ -709,13 +709,18 @@ async function tagFile(fileId: string, workspaceId: string, suggested: any, prev
 /**
  * After a re-run wrote its tag: is the file's tag the operator's? Yes when the latest cached
  * result carries the mark, or when a tag survived that is not the new automatic one (the re-run
- * replaces only empty, "Needs type" and the old automatic tag, so what is left was set by hand;
- * this also covers old plain-string rows that could not carry the mark).
+ * replaces only empty, "Needs type" and the old automatic tag, so what is left was set by hand).
+ * An old plain-string row could not carry the mark, and its tag is never replaced
+ * (`staleAutoTag`): when it is upgraded, any real tag it had is taken as the operator's, even
+ * one equal to the new automatic label, so a later re-run cannot replace a re-picked tag.
  */
 export function operatorTagKept(keptTag: string | null | undefined, suggested: any, latest: any): boolean {
-  if (latest?.document_type && typeof latest.document_type === 'object' && latest.document_type.tagByOperator) return true;
+  const dt = latest?.document_type;
+  if (dt && typeof dt === 'object' && dt.tagByOperator) return true;
   const tag = String(keptTag || '').trim();
-  return !!tag && tag !== 'Needs type' && tag !== tagForSuggested(suggested);
+  if (!tag || tag === 'Needs type') return false;
+  if (dt != null && typeof dt !== 'object') return true;
+  return tag !== tagForSuggested(suggested);
 }
 
 /**

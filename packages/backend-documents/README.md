@@ -52,7 +52,10 @@
   result is checked again after the AI call: an operator type set meanwhile wins, and a tag that
   survived and is not the new automatic one is marked `tagByOperator` (`operatorTagKept`).
   `cacheExtraction` keeps an existing `tagByOperator` mark when it rewrites a result, and no
-  automatic tag (not even over "Needs type") is written over a marked file.
+  automatic tag (not even over "Needs type") is written over a marked file. An old row whose
+  `document_type` is a plain string cannot carry the mark; when a re-run upgrades it, any real
+  tag it had (not empty, not "Needs type") is marked as the operator's, even one equal to the new
+  label. That keeps an old AI tag too, which is the safe side.
 
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
