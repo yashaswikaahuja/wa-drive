@@ -16,6 +16,10 @@ import {
 import { respondToMcp } from '../mcp-rpc.js';
 import { redactingRun } from '../../privacy/redact.js';
 import { mountOAuth, unauthorized } from '../mcp-oauth.js';
+import { createHubTools } from '../hub-tools.js';
+import { isMcpSessionActive } from '../../privacy/service.js';
+
+const hubTools = createHubTools({ sessionActive: isMcpSessionActive });
 
 const router = Router();
 mountOAuth(router);
@@ -105,7 +109,7 @@ router.post('/', async (req: any, res: any) => {
       for (const field of fields) returnedFields[field] = String(available[field] ?? '');
       return { profileId, displayLabel: profile.displayLabel || profile.name || 'Customer', fields: returnedFields };
     },
-  });
+  }, hubTools.forCaller(String(req.headers.authorization || ''), parsed.user as any));
   if (outcome.kind === 'accept') return res.status(202).end();
   if (wantsSse(accept)) {
     res.status(outcome.status);

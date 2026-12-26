@@ -14,6 +14,10 @@ Add that URL in the LLM app with no pasted token. The app opens a browser window
 
 If a tool returns `no_extension_connected`, the extension is not on the workspace socket. Ask the operator to open Chrome, confirm the CyberControl extension is signed in, and try again. `extension_timeout` means the extension did not answer in time. `fill` waits up to 88s, `fill_form` up to 80s, `upload_file` up to 30s, and a whole-page `snapshot` up to 45s. The workspace runs one browser task at a time, including `scroll` and `fill`; a second call waits for the first. The MCP gateway allows 240s so three queued fills can finish. Read the page again before repeating the same action.
 
+## Hub tools
+
+The same server also lists the Hub's own tools, named `hub_*` (status, files and their document types, people, activity). They run in the Hub, not in Chrome. Their results are masked unless the operator approved a review grant in the Hub (each result says `masked`). See `docs/contracts/operator-mcp.md`.
+
 ## Profiles and Fill
 
 `list_profiles` returns only the customer profile `id`, `displayLabel`, and `phoneLast4`. It does not return full phone numbers or saved profile fields.
