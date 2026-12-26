@@ -39,6 +39,7 @@ Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, 
 | `packages/backend-forms` | backend |  |
 | `packages/backend-jobs` | backend |  |
 | `packages/backend-operations` | backend |  |
+| `packages/backend-operator-mcp` | backend |  |
 | `packages/backend-owner` | backend |  |
 | `packages/backend-process` | backend |  |
 | `packages/backend-realtime` | backend |  |

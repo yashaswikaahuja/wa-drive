@@ -5,7 +5,7 @@ CyberControl API hub (no WhatsApp/Puppeteer)
 <!-- generated:start (tooling/departments/readmes.mjs, do not edit by hand) -->
 - **Package:** `cybercontrol-backend` (app)
 - **Department:** backend
-- **Depends on:** `packages/backend-address`, `packages/backend-core`, `packages/backend-communications`, `packages/backend-documents`, `packages/backend-owner`, `packages/backend-operations`, `packages/backend-drive`, `packages/backend-auth`, `packages/backend-customers`, `packages/backend-dashboard`, `packages/backend-forms`, `packages/backend-jobs`, `packages/backend-process`, `packages/backend-upload`, `packages/backend-users`, `packages/backend-whatsapp`, `packages/backend-realtime`
+- **Depends on:** `packages/backend-address`, `packages/backend-core`, `packages/backend-communications`, `packages/backend-documents`, `packages/backend-owner`, `packages/backend-operations`, `packages/backend-operator-mcp`, `packages/backend-drive`, `packages/backend-auth`, `packages/backend-customers`, `packages/backend-dashboard`, `packages/backend-forms`, `packages/backend-jobs`, `packages/backend-process`, `packages/backend-upload`, `packages/backend-users`, `packages/backend-whatsapp`, `packages/backend-realtime`
 - **Used by:** nothing in this repo
 - **Entry points:** `dist/index.js`
 - **Scripts:** `dev`, `build`, `start`, `typecheck`
@@ -13,6 +13,8 @@ CyberControl API hub (no WhatsApp/Puppeteer)
 <!-- generated:end -->
 
 ## Purpose and rules
+
+- `/api/operator-mcp` mounts `@cybercontrol/backend-operator-mcp` (Hub tools for the cyb-ext MCP server, ADR-0015). It needs `OPERATOR_MCP_SECRET`, shared only with extension-service; unset, every call is refused. Migration `029_operator_mcp.sql` adds its settings and audit tables.
 
 The Hub API process. `src/index.ts` builds the pool, CORS, mounts the `backend-*` routers under
 `/api`, starts Socket.IO and the background schedulers, and runs the separate tailnet-only

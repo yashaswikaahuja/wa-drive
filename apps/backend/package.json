@@ -21,6 +21,7 @@
     "@cybercontrol/backend-documents": "workspace:*",
     "@cybercontrol/backend-owner": "workspace:*",
     "@cybercontrol/backend-operations": "workspace:*",
+    "@cybercontrol/backend-operator-mcp": "workspace:*",
     "@cybercontrol/backend-drive": "workspace:*",
     "@cybercontrol/backend-auth": "workspace:*",
     "@cybercontrol/backend-customers": "workspace:*",
