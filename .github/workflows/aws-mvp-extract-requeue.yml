@@ -5,7 +5,8 @@ name: AWS MVP extraction re-queue
 # extraction_jobs ledger as pending; the backend's recovery sweeper redoes them 3 a minute
 # (recoverStuckExtractions in backend-documents), so the AI providers are not flooded.
 #
-# Picked: files with an automatic result (never an operator-set type) that are Needs type,
+# Picked: files with an automatic result (never an operator-set type, nor a file whose tag the
+# operator set: tagByOperator) that are Needs type,
 # "other", a learned type, "form", or a 10th/12th marksheet. Files with a pending job, or one
 # processing for under 30 minutes, are left alone (an older processing job is a crashed worker's). The sweeper replaces the old tag only when it is the tag the old automatic
 # result wrote, so an operator's tag stays. Run aws-mvp-db-backup.yml before apply=true.
@@ -75,6 +76,7 @@ jobs:
                 LEFT JOIN extraction_jobs j ON j.file_id=f.id
                 WHERE f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'
                   AND coalesce(c.suggested->'document_type'->>'source','') <> 'operator'
+                  AND coalesce(c.suggested->'document_type'->>'tagByOperator','') <> 'true'
                   AND (${REASON}) IS NOT NULL
                   AND NOT (coalesce(j.status,'') = 'pending' OR (j.status = 'processing' AND j.updated_at > now() - interval '30 minutes'))"
 
@@ -85,6 +87,15 @@ jobs:
                  count(*) FILTER (WHERE coalesce(nullif(f.drive_file_id,''), f.id::text) <> f.id::text) skipped_other_drive_id
           ${PICK}
           GROUP BY 1,2 ORDER BY 1,3 DESC;
+          SQL
+
+          # Old plain-string rows keep a real tag as the operator's (backend-documents operatorOwnsTag),
+          # so for these the re-run fixes the stored type but not the badge.
+          echo "=== picked rows with an old plain-string type (their real tag is kept) ==="
+          sql <<SQL
+          SELECT count(*) plain_string_rows,
+                 count(*) FILTER (WHERE f.tag IS NOT NULL AND f.tag <> 'Needs type') with_real_tag_kept
+          ${PICK} AND jsonb_typeof(c.suggested->'document_type') = 'string';
           SQL
 
           if [ "$APPLY" != "true" ]; then

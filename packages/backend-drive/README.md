@@ -19,7 +19,20 @@ deletes. Documents live in the cafe's own Drive (`drive.file` scope); tokens are
 
 Tags: `PATCH /api/drive/files/:id/tag` also sets `document_type.tagByOperator` on the file's cached
 extraction, so a re-run of the document typing never replaces the operator's tag, even one equal
-to the tag the AI had written (backend-documents `staleAutoTag`).
+to the tag the AI had written (backend-documents `staleAutoTag`). An old cached result whose
+`document_type` is a plain string is upgraded to `{ value, tagByOperator: true }` to carry it.
+The mark and the tag are saved in one transaction that locks the file's row first (the re-run in
+backend-documents `saveRerunResult` takes the same lock), so they succeed or fail together; a
+failure returns 500, never `ok: true` with an unprotected tag. The transaction is
+`setOperatorTag(fileId, workspaceId, tag)` (`src/operator-tag.ts`, exported), tested against
+Postgres in backend-documents `src/rerun.integration.test.ts`. A file not in the workspace is a
+404, a tag over `TAG_MAX_LENGTH` (64 characters, the column size, counted as Postgres counts them)
+a 400; the tag is saved trimmed. Lock order: every transaction that locks both a file's
+`drive_files` row and its `extraction_cache` row takes the file row first (this route,
+backend-documents `saveRerunResult` and `upsertProfileFromExtraction`, backend-customers person
+merge), so they cannot deadlock. The order holds per file, not across files: person rename
+locks many cache rows and then `profiles`, and single-statement bulk updates take file rows in no
+fixed order.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

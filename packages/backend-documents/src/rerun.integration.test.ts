@@ -1,0 +1,280 @@
+// Runs against a real Postgres. Skipped unless DOCUMENTS_TEST_DATABASE_URL is set (CI: the
+// "Documents DB tests" workflow). The tables drive_files and extraction_cache in that database
+// are dropped and created again: never point this at a database you need.
+//   DOCUMENTS_TEST_DATABASE_URL=postgres://cc:ccpass@localhost:5432/cc_documents_test pnpm test
+// Covers the re-run's saveRerunResult and the Drive tag route's setOperatorTag together: new,
+// unmarked, marked and plain-string rows, an operator type, another workspace, a failing tag
+// write, and an operator tag that waits on the re-run's row lock (and the other way round),
+// and the lock order of profile filing.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const url = process.env.DOCUMENTS_TEST_DATABASE_URL;
+const skip = url ? false : 'DOCUMENTS_TEST_DATABASE_URL not set';
+
+const WS = '00000000-0000-4000-8000-0000000000d1';
+const OTHER_WS = '00000000-0000-4000-8000-0000000000d2';
+const photo = () => ({ document_type: { value: 'photo', source: 'document', confidence: 1 } });
+
+let core: any;
+let saveRerunResult: (f: string, w: string, s: any) => Promise<boolean>;
+let cacheExtraction: (f: string, w: string, s: any) => Promise<void>;
+let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
+let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
+let OPERATOR_MARK_SQL: string;
+let OPERATOR_TAG_SQL: string;
+
+before(async () => {
+  if (skip) return;
+  // The tables below are dropped: only a database named *_test is accepted.
+  const dbName = decodeURIComponent(new URL(String(url)).pathname.replace(/^\//, ''));
+  if (!/_test$/.test(dbName)) throw new Error(`refusing to drop tables in "${dbName}": the database name must end in _test`);
+  process.env.DATABASE_URL = url;
+  core = await import('@cybercontrol/backend-core');
+  core.setPool(core.createPool());
+  ({ saveRerunResult, upsertProfileFromExtraction, cacheExtraction } = await import('./extraction.js'));
+  ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
+  await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles');
+  // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
+  await core.pool.query(`CREATE TABLE drive_files (
+    id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now(),
+    person_id UUID, person_source TEXT)`);
+  await core.pool.query(`CREATE TABLE extraction_cache (
+    file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, suggested JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(),
+    person_key TEXT, phone TEXT)`);
+  // What upsertProfileFromExtraction reads and writes.
+  await core.pool.query(`CREATE TABLE profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, primary_contact_phone TEXT,
+    name TEXT, display_label TEXT, relationship TEXT, data JSONB, deleted_at TIMESTAMPTZ, merged_into UUID)`);
+});
+
+after(async () => {
+  if (skip) return;
+  await core.pool.end();
+});
+
+async function file(id: string, tag: string | null, cache: any, ws = WS) {
+  await core.pool.query('INSERT INTO drive_files (id, workspace_id, tag) VALUES ($1, $2, $3)', [id, ws, tag]);
+  if (cache !== undefined) {
+    await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', [id, ws, JSON.stringify(cache)]);
+  }
+}
+async function state(id: string) {
+  const tag = (await core.pool.query('SELECT tag FROM drive_files WHERE id = $1', [id])).rows[0]?.tag ?? null;
+  const cache = (await core.pool.query('SELECT suggested FROM extraction_cache WHERE file_id = $1', [id])).rows[0]?.suggested ?? null;
+  return { tag, cache };
+}
+
+test('new file: the re-run writes its result and tag', { skip }, async () => {
+  await file('new', null, undefined);
+  assert.equal(await saveRerunResult('new', WS, photo()), true);
+  const s = await state('new');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.value, 'photo');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+});
+
+test('tagged before any stored result: the tag is kept and marked, even equal to the new label', { skip }, async () => {
+  await file('early-tag', null, undefined);
+  assert.equal(await setOperatorTag('early-tag', WS, 'Photo'), true, 'no cache row to mark yet');
+  assert.equal(await saveRerunResult('early-tag', WS, photo()), true);
+  let s = await state('early-tag');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, true);
+  // A later re-run with another label leaves it.
+  assert.equal(await saveRerunResult('early-tag', WS, { document_type: { value: 'form', source: 'document' } }), true);
+  s = await state('early-tag');
+  assert.equal(s.tag, 'Photo');
+});
+
+test('unmarked row: the old automatic tag is replaced', { skip }, async () => {
+  await file('auto', 'Form', { document_type: { value: 'form', source: 'document' } });
+  assert.equal(await saveRerunResult('auto', WS, photo()), true);
+  assert.equal((await state('auto')).tag, 'Photo');
+});
+
+test('marked row: the operator tag (equal to the old automatic one) stays and stays marked', { skip }, async () => {
+  await file('marked', 'Form', { document_type: { value: 'form', source: 'document' } });
+  assert.equal(await setOperatorTag('marked', WS, 'Form'), true);
+  assert.equal((await state('marked')).cache.document_type.tagByOperator, true);
+  assert.equal(await saveRerunResult('marked', WS, photo()), true);
+  const s = await state('marked');
+  assert.equal(s.tag, 'Form');
+  assert.equal(s.cache.document_type.value, 'photo', 'the stored type is still updated');
+  assert.equal(s.cache.document_type.tagByOperator, true, 'the mark outlives the re-run');
+});
+
+test('plain-string row: the tag route upgrades it, and a re-run keeps the tag', { skip }, async () => {
+  await file('legacy', 'Form', { document_type: 'form' });
+  assert.equal(await setOperatorTag('legacy', WS, 'Form'), true);
+  assert.deepEqual((await state('legacy')).cache.document_type, { value: 'form', tagByOperator: true });
+  assert.equal(await saveRerunResult('legacy', WS, photo()), true);
+  assert.equal((await state('legacy')).tag, 'Form');
+});
+
+test('plain-string row never re-tagged: a real tag is kept and marked; empty is filled', { skip }, async () => {
+  await file('legacy-ai', 'Other', { document_type: 'other' });
+  await saveRerunResult('legacy-ai', WS, photo());
+  let s = await state('legacy-ai');
+  assert.equal(s.tag, 'Other');
+  assert.equal(s.cache.document_type.tagByOperator, true);
+
+  await file('legacy-empty', 'Needs type', { document_type: 'other' });
+  await saveRerunResult('legacy-empty', WS, photo());
+  s = await state('legacy-empty');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+});
+
+test('operator-set type: the re-run writes nothing', { skip }, async () => {
+  const op = { document_type: { value: 'aadhaar', source: 'operator' } };
+  await file('optype', 'Aadhaar', op);
+  assert.equal(await saveRerunResult('optype', WS, photo()), false);
+  const s = await state('optype');
+  assert.equal(s.tag, 'Aadhaar');
+  assert.deepEqual(s.cache, op);
+});
+
+test('another workspace: neither path changes the file', { skip }, async () => {
+  await file('foreign', 'Form', { document_type: { value: 'form', source: 'document' } }, OTHER_WS);
+  assert.equal(await setOperatorTag('foreign', WS, 'Aadhaar'), false);
+  assert.equal(await saveRerunResult('foreign', WS, photo()), false);
+  const s = await state('foreign');
+  assert.equal(s.tag, 'Form');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+});
+
+test('a failing tag write rolls back the mark too', { skip }, async () => {
+  await file('fail', 'Form', { document_type: { value: 'form', source: 'document' } });
+  await assert.rejects(setOperatorTag('fail', WS, 'x'.repeat(65)), 'longer than VARCHAR(64)');
+  const s = await state('fail');
+  assert.equal(s.tag, 'Form');
+  assert.equal(s.cache.document_type.tagByOperator, undefined, 'no mark without the tag');
+});
+
+/** Resolves to 'pending' when `p` has not settled within `ms`. */
+async function pendingAfter(p: Promise<unknown>, ms = 400): Promise<'pending' | 'settled'> {
+  return Promise.race([p.then(() => 'settled' as const, () => 'settled' as const), new Promise<'pending'>((r) => setTimeout(() => r('pending'), ms))]);
+}
+
+/** Some session in this database is waiting on a lock (pending, and pending because of a lock). */
+async function lockWaits(): Promise<number> {
+  return Number((await core.pool.query(
+    `SELECT count(*) n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+  )).rows[0].n);
+}
+
+test('the re-run takes the row lock: it waits for an operator tag in progress, then keeps it', { skip }, async () => {
+  await file('race1', 'Form', { document_type: { value: 'form', source: 'document' } });
+  const op = await core.pool.connect();
+  try {
+    // The tag route's transaction (setOperatorTag's statements), held open with the row locked.
+    await op.query('BEGIN');
+    await op.query('SELECT 1 FROM drive_files WHERE id = $1 FOR UPDATE', ['race1']);
+    const rerun = saveRerunResult('race1', WS, photo());
+    assert.equal(await pendingAfter(rerun), 'pending', 'saveRerunResult must wait for the file row lock');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
+    await op.query(OPERATOR_MARK_SQL, ['race1', WS]);
+    await op.query(OPERATOR_TAG_SQL, ['Form', 'race1', WS]);
+    await op.query('COMMIT');
+    assert.equal(await rerun, true);
+  } finally {
+    op.release();
+  }
+  const s = await state('race1');
+  assert.equal(s.tag, 'Form', 'the re-run read the committed mark after the lock');
+  assert.equal(s.cache.document_type.tagByOperator, true);
+});
+
+test('setOperatorTag waits for the real saveRerunResult holding the row lock, then lands last', { skip }, async () => {
+  await file('race2', 'Form', { document_type: { value: 'form', source: 'document' } });
+  // Test-only trigger: the re-run's cache write sleeps, so the real saveRerunResult holds the
+  // file row lock long enough for the real setOperatorTag to queue behind it.
+  await core.pool.query(`CREATE OR REPLACE FUNCTION test_slow_cache() RETURNS trigger AS $$
+    BEGIN IF NEW.file_id = 'race2' AND NEW.suggested->'document_type'->>'value' = 'photo' THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END
+    $$ LANGUAGE plpgsql`);
+  await core.pool.query(`CREATE TRIGGER test_slow_cache BEFORE INSERT OR UPDATE ON extraction_cache
+    FOR EACH ROW EXECUTE FUNCTION test_slow_cache()`);
+  try {
+    const rerun = saveRerunResult('race2', WS, photo());
+    assert.equal(await pendingAfter(rerun, 300), 'pending', 'the re-run is inside its transaction');
+    const manual = setOperatorTag('race2', WS, 'Aadhaar');
+    assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
+    assert.equal(await rerun, true);
+    assert.equal(await manual, true);
+  } finally {
+    await core.pool.query('DROP TRIGGER IF EXISTS test_slow_cache ON extraction_cache');
+    await core.pool.query('DROP FUNCTION IF EXISTS test_slow_cache()');
+  }
+  const s = await state('race2');
+  assert.equal(s.tag, 'Aadhaar', 'the operator tag landed after the re-run');
+  assert.equal(s.cache.document_type.value, 'photo', 'over the re-run result');
+  assert.equal(s.cache.document_type.tagByOperator, true);
+});
+test('no cache row at the re-run read: an operator type saved meanwhile is not overwritten', { skip }, async () => {
+  await file('optype-late', null, undefined);
+  const op = { document_type: { value: 'aadhaar', source: 'operator' } };
+  const x = await core.pool.connect();
+  try {
+    // An operator type being saved (uncommitted): the re-run's read sees no row, and its insert
+    // waits on the same key until this commits.
+    await x.query('BEGIN');
+    await x.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', ['optype-late', WS, JSON.stringify(op)]);
+    const rerun = saveRerunResult('optype-late', WS, photo());
+    assert.equal(await pendingAfter(rerun), 'pending', 'the insert waits on the uncommitted key');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
+    await x.query('COMMIT');
+    assert.equal(await rerun, false, 'nothing saved over the operator type');
+  } finally {
+    x.release();
+  }
+  const s = await state('optype-late');
+  assert.deepEqual(s.cache, op);
+  assert.equal(s.tag, null, 'no tag written either');
+});
+test('profile filing locks the file row before the cache row (same order as the tag route)', { skip }, async () => {
+  await file('filing', null, { document_type: { value: 'aadhaar', source: 'document' } });
+  const holder = await core.pool.connect();
+  const probe = await core.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM drive_files WHERE id = $1 FOR UPDATE', ['filing']);
+    // A made-up test phone and name, not customer data.
+    const filed = upsertProfileFromExtraction(WS, '9000000001', { name: { value: 'Test Person' } }, 'filing');
+    assert.equal(await pendingAfter(filed), 'pending', 'filing waits for the file row');
+    assert.ok(await lockWaits() >= 1, 'on a lock');
+    // While it waits it must not hold the cache row: with the cache first this would fail.
+    await probe.query('BEGIN');
+    await probe.query('SELECT 1 FROM extraction_cache WHERE file_id = $1 FOR UPDATE NOWAIT', ['filing']);
+    await probe.query('ROLLBACK');
+    await holder.query('COMMIT');
+    assert.ok(await filed, 'the person was created');
+  } finally {
+    holder.release();
+    probe.release();
+  }
+  const row = (await core.pool.query('SELECT f.person_id, c.person_key FROM drive_files f JOIN extraction_cache c ON c.file_id = f.id WHERE f.id = $1', ['filing'])).rows[0];
+  assert.ok(row.person_id, 'filed under the person');
+  assert.equal(row.person_key, 'testperson');
+});
+test('first stored result on a file already tagged by hand: the tag is marked', { skip }, async () => {
+  await file('first-tagged', 'Photo', undefined); // tagged while the first extraction ran
+  await cacheExtraction('first-tagged', WS, photo());
+  const s = await state('first-tagged');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, true, 'a later re-run cannot take it for the automatic tag');
+  assert.equal(await saveRerunResult('first-tagged', WS, { document_type: { value: 'form', source: 'document' } }), true);
+  assert.equal((await state('first-tagged')).tag, 'Photo');
+});
+
+test('first stored result on an untagged file: tag filled, not marked; a rewrite keeps no false mark', { skip }, async () => {
+  await file('first-plain', null, undefined);
+  await cacheExtraction('first-plain', WS, photo());
+  let s = await state('first-plain');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+  await cacheExtraction('first-plain', WS, { document_type: { value: 'form', source: 'document' } });
+  s = await state('first-plain');
+  assert.equal(s.cache.document_type.tagByOperator, undefined, 'a rewrite does not mark the automatic tag');
+});

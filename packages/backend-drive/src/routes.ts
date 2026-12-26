@@ -2,6 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
 import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail, clearDriveRevoked, checkDriveGrant } from './service.js';
 import { parseFitQuery, fitFile, FIT_MAX_BYTES, type FitResult } from './fit.js';
+import { setOperatorTag, TAG_MAX_LENGTH, tagLength } from './operator-tag.js';
 
 const router: ExpressRouter = Router();
 
@@ -215,18 +216,16 @@ export default router;
 
 // Tag a file with document category (Hub badge). Prefer POST /process/set-document-type for typed extract.
 router.patch('/files/:id/tag', authMiddleware, async (req: any, res) => {
-  const { tag } = req.body;
+  // Saved trimmed: surrounding spaces would make an operator tag differ from the same label.
+  const tag = typeof req.body?.tag === 'string' ? req.body.tag.trim() : '';
   if (!tag) return res.status(400).json({ error: 'tag required' });
+  if (tagLength(tag) > TAG_MAX_LENGTH) return res.status(400).json({ error: `tag is at most ${TAG_MAX_LENGTH} characters` });
   try {
-    // Mark the tag as the operator's, so a re-run of the typing never replaces it, even when it
-    // equals the tag the AI had written (backend-documents staleAutoTag). The mark is written
-    // first: a re-run's tag update checks it, so it can never land between the two writes.
-    await pool.query(
-      `UPDATE extraction_cache SET suggested = jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb)
-       WHERE file_id = $1 AND workspace_id = $2 AND jsonb_typeof(suggested->'document_type') = 'object'`,
-      [req.params.id, req.user.workspaceId],
-    ).catch(() => {});
-    await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, req.params.id, req.user.workspaceId]);
+    // Mark and tag together, under the file's row lock (operator-tag.ts). A failure is a 500,
+    // never a silent success with an unprotected tag.
+    if (!(await setOperatorTag(req.params.id, req.user.workspaceId, tag))) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });

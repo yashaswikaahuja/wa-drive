@@ -47,16 +47,31 @@
 - **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`):
   a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
   new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
-  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced. Test:
-  `src/stale-tag.test.ts`. The tag update checks the operator mark in SQL when it writes, and the
-  result is checked again after the AI call: an operator type set meanwhile wins, and a tag that
-  survived and is not the new automatic one is marked `tagByOperator` (`operatorTagKept`).
-  `cacheExtraction` keeps an existing `tagByOperator` mark when it rewrites a result, and no
-  automatic tag (not even over "Needs type") is written over a marked file. An old row whose
-  `document_type` is a plain string cannot carry the mark; when a re-run upgrades it, any real
-  tag it had (not empty, not "Needs type") is marked as the operator's, even one equal to the new
-  label. That keeps an old AI tag too, which is the safe side.
-
+  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced.
+  After the AI call, `saveRerunResult` runs one transaction that first locks the file's
+  `drive_files` row (as the Drive tag route does, so the two cannot interleave), reads the tag
+  and the cached result as they are now, and writes both or neither. An operator type set
+  meanwhile wins (nothing written). `operatorOwnsTag` decides whether the current tag is the
+  operator's (marked `tagByOperator` by the tag route, or a real tag that is neither the old nor
+  the new automatic one) and `rerunTag` which tag stays. A failed read or write throws, so the
+  job goes back to pending. An old row whose `document_type` is a plain string, not upgraded by
+  the tag route, keeps a real tag (not empty, not "Needs type") as the operator's, even one equal
+  to the new label: it cannot be told from a pick made before the mark existed, so an old AI tag
+  on such a row also stays (the safe side). A real tag on a file with no stored result yet is
+  also the operator's (the tag route had no row to mark); the normal extraction path saves its
+  result before its tag, so no automatic tag exists without a result. `cacheExtraction` is one
+  transaction that locks the file row first; on the file's first result it marks a real tag
+  already there as the operator's (tagged while the first extraction ran). It keeps an existing mark, and no
+  automatic tag (not even over "Needs type") is written over a marked file. Test:
+  `src/stale-tag.test.ts`; against a real Postgres (row locks, both orders of a race with the
+  tag route, plain-string upgrade, rollback) `src/rerun.integration.test.ts`, run by the
+  "Documents DB tests" workflow and skipped without `DOCUMENTS_TEST_DATABASE_URL` (the workflow
+  fails if any test is skipped; the test refuses a database whose name does not end in `_test`).
+  The re-run's cache write never goes over a `source = 'operator'` row, even one saved after its
+  read (nothing is written then). Lock order, also in `upsertProfileFromExtraction`: the
+  `drive_files` row, then its `extraction_cache` row, so these transactions cannot deadlock. The first
+  read of the stored result throws on error (no `getCachedExtraction`), so a failed read sends
+  the job back to pending instead of spending an AI call on an operator's file.
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 
