@@ -32,6 +32,9 @@
   Aadhaar, Ayushman or a licence. A form is one applicant's application form; a residence, caste or
   income certificate is "certificate"; a family ration card is still `ration_card`. (Seen in production: ~100 Airtel recharge screens typed
   "form", Ayushman job notices typed "ayushman".)
+- **English name with the Hindi one** (`mergeExtractMaps`): a saved list that has `name_devanagari`
+  but no `name` gets `name` added. The owner's 10th and 12th marksheet lists (in all workspaces)
+  had only the Hindi name, so marksheets gave the profile no name. Test: `src/doc-extract-maps.test.ts`.
 - **Learned rules are per workspace** (`doc-extract-maps.ts`): `getExtractFieldsForType(type, workspaceId)` reads that cafe's maps (the owner's overrides, which the owner panel writes into every workspace, plus the cafe's learned rules), cached 60 s per workspace. `saveExtractRule` starts from that workspace's own stored maps. Until Dec 2026 both read whichever workspace was created last, so a cafe got another cafe's learned field lists and every save copied them in. Without a workspace (owner panel) the read is unchanged. Test: `src/extract-rules-workspace.test.ts`.
 - **Rule maker** runs only for unclear files, never for a sure "other". `settleProposedType`
   maps its answer to a seed type when it is an alias ("ayushman_card" → `ayushman`, using the seed
