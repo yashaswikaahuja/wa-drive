@@ -56,6 +56,9 @@ importers:
       '@cybercontrol/backend-operations':
         specifier: workspace:*
         version: link:../../packages/backend-operations
+      '@cybercontrol/backend-operator-mcp':
+        specifier: workspace:*
+        version: link:../../packages/backend-operator-mcp
       '@cybercontrol/backend-owner':
         specifier: workspace:*
         version: link:../../packages/backend-owner
@@ -937,6 +940,37 @@ importers:
         specifier: ^3.0.3
         version: 3.0.3
     devDependencies:
+      '@types/node':
+        specifier: ^20.19.39
+        version: 20.19.43
+      typescript:
+        specifier: ^5.1.3
+        version: 5.9.3
+
+  packages/backend-operator-mcp:
+    dependencies:
+      '@cybercontrol/backend-core':
+        specifier: workspace:*
+        version: link:../backend-core
+      '@cybercontrol/backend-documents':
+        specifier: workspace:*
+        version: link:../backend-documents
+      '@cybercontrol/backend-drive':
+        specifier: workspace:*
+        version: link:../backend-drive
+      express:
+        specifier: ^4.18.2
+        version: 4.22.2
+      jsonwebtoken:
+        specifier: ^9.0.3
+        version: 9.0.3
+    devDependencies:
+      '@types/express':
+        specifier: ^5.0.6
+        version: 5.0.6
+      '@types/jsonwebtoken':
+        specifier: ^9.0.10
+        version: 9.0.10
       '@types/node':
         specifier: ^20.19.39
         version: 20.19.43
@@ -7194,10 +7228,6 @@ packages:
     resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
     engines: {node: '>=12.0.0'}
 
-  proxy-addr@2.0.7:
-    resolution: {integrity: sha512-llQsMLSUDUPT44jdrU/O37qlnifitDP+ZwrmmZcoSKyLKvtZxpyV0n2/bD/N4tBAAZ/gJEdZU7KMraoK1+XYAg==}
-    engines: {node: '>= 0.10'}
-
   proxy-addr@2.0.8:
     resolution: {integrity: sha512-5nnx0yGyVUcY6t9RnWcARWtwT9F1D8O9rt08htPvnd49W1IgZtmLkhu9WfMzQj1cFxjHIO6connUNVW5k7AVyQ==}
     engines: {node: '>= 0.10'}
@@ -13156,7 +13186,7 @@ snapshots:
       on-finished: 2.4.1
       parseurl: 1.3.3
       path-to-regexp: 0.1.13
-      proxy-addr: 2.0.7
+      proxy-addr: 2.0.8
       qs: 6.15.3
       range-parser: 1.2.1
       safe-buffer: 5.2.1
@@ -13584,7 +13614,7 @@ snapshots:
       gaxios: 7.1.3
       google-auth-library: 10.5.0
       google-logging-utils: 1.1.3
-      qs: 6.15.3
+      qs: 6.17.1
       url-template: 2.0.8
     transitivePeerDependencies:
       - supports-color
@@ -14788,11 +14818,6 @@ snapshots:
       '@protobufjs/utf8': 1.1.2
       '@types/node': 20.19.43
       long: 5.3.2
-
-  proxy-addr@2.0.7:
-    dependencies:
-      forwarded: 0.2.0
-      ipaddr.js: 1.9.1
 
   proxy-addr@2.0.8:
     dependencies:

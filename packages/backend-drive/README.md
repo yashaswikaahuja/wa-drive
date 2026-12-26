@@ -6,7 +6,7 @@
 - **Package:** `@cybercontrol/backend-drive` (library)
 - **Department:** backend
 - **Depends on:** `packages/backend-core`
-- **Used by:** `apps/backend`, `packages/backend-customers`, `packages/backend-documents`, `packages/backend-process`, `packages/backend-upload`
+- **Used by:** `apps/backend`, `packages/backend-customers`, `packages/backend-documents`, `packages/backend-operator-mcp`, `packages/backend-process`, `packages/backend-upload`
 - **Entry points:** `.`
 - **Scripts:** `build`, `test`
 <!-- generated:end -->

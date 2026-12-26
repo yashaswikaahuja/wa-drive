@@ -33,6 +33,7 @@ import whatsappRoutes from '@cybercontrol/backend-whatsapp';
 import customersRoutes from '@cybercontrol/backend-customers';
 import jobsRoutes from '@cybercontrol/backend-jobs';
 import dashboardRoutes from '@cybercontrol/backend-dashboard';
+import operatorMcpRoutes from '@cybercontrol/backend-operator-mcp';
 import formsRoutes from '@cybercontrol/backend-forms';
 import usersRoutes from '@cybercontrol/backend-users';
 import ownerRoutes from '@cybercontrol/backend-owner';
@@ -103,6 +104,8 @@ app.use('/api/customers', customersRoutes);
 // /api/profiles, /api/mappings, /api/adapters → extension-service (port 3300, routed by nginx)
 app.use('/api/jobs', jobsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+// Hub tools for the cyb-ext MCP server; called only by extension-service (ADR-0015).
+app.use('/api/operator-mcp', operatorMcpRoutes());
 app.use('/api/forms', formsRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/address', addressRoutes);
