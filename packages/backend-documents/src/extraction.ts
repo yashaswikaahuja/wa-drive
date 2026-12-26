@@ -807,35 +807,56 @@ export async function saveRerunResult(fileId: string, workspaceId: string, sugge
 /**
  * Store extraction result so the operator's Build Profile is instant. Also writes the doc tag.
  * A row owned by another workspace is never overwritten (`file_id` is the global primary key).
+ * One transaction that locks the file's row first (the order of the tag route and the re-run),
+ * so a manual tag either lands before this (and is seen) or after it (and marks the new row).
+ * - First result for the file: a real tag already on it (not empty, not "Needs type") is the
+ *   operator's, because no automatic path writes a tag before its result. It is marked
+ *   `tagByOperator`, so a later re-run cannot take it for the old automatic tag.
+ * - Rewrite: an existing mark survives, even one written after the new result was computed.
  */
 export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
+  let client: any = null;
+  let broken = false;
   try {
-    // An operator's tag mark (backend-drive tag route) survives a rewrite, even one that started
-    // before the mark was written.
-    await pool.query(
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const file = (await client.query(
+      'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2 FOR UPDATE', [fileId, workspaceId],
+    )).rows[0];
+    const json = JSON.stringify(suggested);
+    const objectType = !!(suggested?.document_type && typeof suggested.document_type === 'object');
+    const first = objectType && isRealTag(file?.tag)
+      ? JSON.stringify({ ...suggested, document_type: { ...suggested.document_type, tagByOperator: true } })
+      : json;
+    await client.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
-       VALUES ($1, $2, $3, now())
+       VALUES ($1, $2, $4::jsonb, now())
        ON CONFLICT (file_id) DO UPDATE SET created_at = now(), suggested =
          CASE WHEN extraction_cache.suggested->'document_type'->>'tagByOperator' = 'true'
-                   AND jsonb_typeof(EXCLUDED.suggested->'document_type') = 'object'
-              THEN jsonb_set(EXCLUDED.suggested, '{document_type,tagByOperator}', 'true'::jsonb)
-              ELSE EXCLUDED.suggested END
+                   AND jsonb_typeof($3::jsonb->'document_type') = 'object'
+              THEN jsonb_set($3::jsonb, '{document_type,tagByOperator}', 'true'::jsonb)
+              ELSE $3::jsonb END
        WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
-      [fileId, workspaceId, JSON.stringify(suggested)]
+      [fileId, workspaceId, json, first],
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const label = tagForSuggested(suggested);
     // Replaces the "Needs type" placeholder too (re-extract from /process/extract), never an operator's tag.
     if (label) {
-      await pool.query(
+      await client.query(
         `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
            AND (tag IS NULL OR (tag = 'Needs type' AND ${NOT_OPERATOR_TAGGED}))`,
         [label, fileId, workspaceId],
       );
     }
-  } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
+    await client.query('COMMIT');
+  } catch (e: any) {
+    if (client) broken = await client.query('ROLLBACK').then(() => false, () => true);
+    console.warn('[extract] cache write failed:', e.message);
+  } finally {
+    client?.release(broken);
+  }
 }
-
 // Fuzzy name match (same logic as group-docs) for find-or-create
 function namesMatch(a: string, b: string): boolean {
   const norm = (x: string) => (x || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();

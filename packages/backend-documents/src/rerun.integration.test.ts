@@ -18,6 +18,7 @@ const photo = () => ({ document_type: { value: 'photo', source: 'document', conf
 
 let core: any;
 let saveRerunResult: (f: string, w: string, s: any) => Promise<boolean>;
+let cacheExtraction: (f: string, w: string, s: any) => Promise<void>;
 let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
 let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
 let OPERATOR_MARK_SQL: string;
@@ -31,7 +32,7 @@ before(async () => {
   process.env.DATABASE_URL = url;
   core = await import('@cybercontrol/backend-core');
   core.setPool(core.createPool());
-  ({ saveRerunResult, upsertProfileFromExtraction } = await import('./extraction.js'));
+  ({ saveRerunResult, upsertProfileFromExtraction, cacheExtraction } = await import('./extraction.js'));
   ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
   await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles');
   // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
@@ -256,4 +257,24 @@ test('profile filing locks the file row before the cache row (same order as the 
   const row = (await core.pool.query('SELECT f.person_id, c.person_key FROM drive_files f JOIN extraction_cache c ON c.file_id = f.id WHERE f.id = $1', ['filing'])).rows[0];
   assert.ok(row.person_id, 'filed under the person');
   assert.equal(row.person_key, 'testperson');
+});
+test('first stored result on a file already tagged by hand: the tag is marked', { skip }, async () => {
+  await file('first-tagged', 'Photo', undefined); // tagged while the first extraction ran
+  await cacheExtraction('first-tagged', WS, photo());
+  const s = await state('first-tagged');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, true, 'a later re-run cannot take it for the automatic tag');
+  assert.equal(await saveRerunResult('first-tagged', WS, { document_type: { value: 'form', source: 'document' } }), true);
+  assert.equal((await state('first-tagged')).tag, 'Photo');
+});
+
+test('first stored result on an untagged file: tag filled, not marked; a rewrite keeps no false mark', { skip }, async () => {
+  await file('first-plain', null, undefined);
+  await cacheExtraction('first-plain', WS, photo());
+  let s = await state('first-plain');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+  await cacheExtraction('first-plain', WS, { document_type: { value: 'form', source: 'document' } });
+  s = await state('first-plain');
+  assert.equal(s.cache.document_type.tagByOperator, undefined, 'a rewrite does not mark the automatic tag');
 });
