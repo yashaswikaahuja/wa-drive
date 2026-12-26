@@ -976,8 +976,9 @@ export async function applyConfirmedDocumentType(opts: {
   }
   delete suggested.needs_type;
   const label = DOC_TYPE_LABELS[type] || type;
-  try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2', [label, opts.fileId]); } catch {}
+  // The operator's result first, then the tag: a re-run checks the result before writing a tag.
   await cacheExtraction(opts.fileId, opts.workspaceId, suggested);
+  try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2', [label, opts.fileId]); } catch {}
   if (opts.phone) {
     await fileIntoPersonFolder(opts.workspaceId, opts.phone, opts.fileId, needsType ? null : suggested);
   }
