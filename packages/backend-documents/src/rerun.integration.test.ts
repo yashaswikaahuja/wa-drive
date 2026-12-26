@@ -18,7 +18,7 @@ const photo = () => ({ document_type: { value: 'photo', source: 'document', conf
 
 let core: any;
 let saveRerunResult: (f: string, w: string, s: any) => Promise<boolean>;
-let cacheExtraction: (f: string, w: string, s: any) => Promise<void>;
+let cacheExtraction: (f: string, w: string, s: any) => Promise<boolean>;
 let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
 let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
 let OPERATOR_MARK_SQL: string;
@@ -186,27 +186,45 @@ test('the re-run takes the row lock: it waits for an operator tag in progress, t
   assert.equal(s.cache.document_type.tagByOperator, true);
 });
 
+/**
+ * Test-only trigger: an automatic cache write for `fileId` (no `tagByOperator` yet) sleeps, so
+ * the real function writing it holds the file row lock long enough for a contender to queue.
+ * The tag route's own write (it sets the mark) is not slowed. Every promise `run` starts is
+ * settled before the trigger is dropped.
+ */
+async function withSlowCacheWrite(fileId: string, run: (started: Array<Promise<unknown>>) => Promise<void>) {
+  await core.pool.query(`CREATE OR REPLACE FUNCTION test_slow_cache() RETURNS trigger AS $$
+    BEGIN
+      IF NEW.file_id = TG_ARGV[0] AND coalesce(NEW.suggested->'document_type'->>'tagByOperator', '') <> 'true' THEN
+        PERFORM pg_sleep(2.5);
+      END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql`);
+  await core.pool.query(`CREATE TRIGGER test_slow_cache BEFORE INSERT OR UPDATE ON extraction_cache
+    FOR EACH ROW EXECUTE FUNCTION test_slow_cache('${fileId.replace(/'/g, "''")}')`);
+  const started: Array<Promise<unknown>> = [];
+  try {
+    await run(started);
+  } finally {
+    await Promise.allSettled(started);
+    await core.pool.query('DROP TRIGGER IF EXISTS test_slow_cache ON extraction_cache');
+    await core.pool.query('DROP FUNCTION IF EXISTS test_slow_cache()');
+  }
+}
+
 test('setOperatorTag waits for the real saveRerunResult holding the row lock, then lands last', { skip }, async () => {
   await file('race2', 'Form', { document_type: { value: 'form', source: 'document' } });
-  // Test-only trigger: the re-run's cache write sleeps, so the real saveRerunResult holds the
-  // file row lock long enough for the real setOperatorTag to queue behind it.
-  await core.pool.query(`CREATE OR REPLACE FUNCTION test_slow_cache() RETURNS trigger AS $$
-    BEGIN IF NEW.file_id = 'race2' AND NEW.suggested->'document_type'->>'value' = 'photo' THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END
-    $$ LANGUAGE plpgsql`);
-  await core.pool.query(`CREATE TRIGGER test_slow_cache BEFORE INSERT OR UPDATE ON extraction_cache
-    FOR EACH ROW EXECUTE FUNCTION test_slow_cache()`);
-  try {
+  await withSlowCacheWrite('race2', async (started) => {
     const rerun = saveRerunResult('race2', WS, photo());
+    started.push(rerun);
     assert.equal(await pendingAfter(rerun, 300), 'pending', 'the re-run is inside its transaction');
     const manual = setOperatorTag('race2', WS, 'Aadhaar');
+    started.push(manual);
     assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
     assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
     assert.equal(await rerun, true);
     assert.equal(await manual, true);
-  } finally {
-    await core.pool.query('DROP TRIGGER IF EXISTS test_slow_cache ON extraction_cache');
-    await core.pool.query('DROP FUNCTION IF EXISTS test_slow_cache()');
-  }
+  });
   const s = await state('race2');
   assert.equal(s.tag, 'Aadhaar', 'the operator tag landed after the re-run');
   assert.equal(s.cache.document_type.value, 'photo', 'over the re-run result');
@@ -277,4 +295,57 @@ test('first stored result on an untagged file: tag filled, not marked; a rewrite
   await cacheExtraction('first-plain', WS, { document_type: { value: 'form', source: 'document' } });
   s = await state('first-plain');
   assert.equal(s.cache.document_type.tagByOperator, undefined, 'a rewrite does not mark the automatic tag');
+});
+test('first stored result on a "Needs type" file: the tag is replaced, not marked', { skip }, async () => {
+  await file('first-needs', 'Needs type', undefined);
+  assert.equal(await cacheExtraction('first-needs', WS, photo()), true);
+  const s = await state('first-needs');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+});
+
+test("another workspace's cache row: nothing saved, and no tag written in this workspace", { skip }, async () => {
+  await file('first-foreign', null, undefined);
+  const theirs = { document_type: { value: 'pan', source: 'document' } };
+  await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', ['first-foreign', OTHER_WS, JSON.stringify(theirs)]);
+  assert.equal(await cacheExtraction('first-foreign', WS, photo()), false);
+  const s = await state('first-foreign');
+  assert.equal(s.tag, null, 'no automatic tag without a stored result');
+  assert.deepEqual(s.cache, theirs, 'their row is untouched');
+});
+
+test('a failing tag write rolls back the first stored result', { skip }, async () => {
+  await file('first-fail', null, undefined);
+  await core.pool.query(`CREATE OR REPLACE FUNCTION test_fail_tag() RETURNS trigger AS $$
+    BEGIN IF NEW.id = 'first-fail' THEN RAISE EXCEPTION 'test: tag write fails'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await core.pool.query('CREATE TRIGGER test_fail_tag BEFORE UPDATE ON drive_files FOR EACH ROW EXECUTE FUNCTION test_fail_tag()');
+  try {
+    assert.equal(await cacheExtraction('first-fail', WS, photo()), false);
+  } finally {
+    await core.pool.query('DROP TRIGGER IF EXISTS test_fail_tag ON drive_files');
+    await core.pool.query('DROP FUNCTION IF EXISTS test_fail_tag()');
+  }
+  const s = await state('first-fail');
+  assert.equal(s.cache, null, 'no result without its tag');
+  assert.equal(s.tag, null);
+});
+
+test('a hand tag during the first cache write waits for it, lands last and marks the new row', { skip }, async () => {
+  await file('first-race', null, undefined);
+  await withSlowCacheWrite('first-race', async (started) => {
+    const write = cacheExtraction('first-race', WS, photo());
+    started.push(write);
+    assert.equal(await pendingAfter(write, 300), 'pending', 'the first write is inside its transaction');
+    const manual = setOperatorTag('first-race', WS, 'Photo');
+    started.push(manual);
+    assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
+    assert.equal(await write, true);
+    assert.equal(await manual, true);
+  });
+  const s = await state('first-race');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, true, 'the same-label hand tag is protected');
+  assert.equal(await saveRerunResult('first-race', WS, { document_type: { value: 'form', source: 'document' } }), true);
+  assert.equal((await state('first-race')).tag, 'Photo', 'a later re-run keeps it');
 });

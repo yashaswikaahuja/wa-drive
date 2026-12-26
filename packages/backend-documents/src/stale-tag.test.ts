@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { operatorOwnsTag, rerunTag, staleAutoTag } from './extraction.js';
+import { firstResultFor, operatorOwnsTag, rerunTag, staleAutoTag } from './extraction.js';
 
 test('a re-run may replace the tag the earlier automatic result wrote', () => {
   assert.equal(staleAutoTag({ document_type: { value: 'other', source: 'ai', confidence: 0.9 }, needs_type: true }), 'Other');
@@ -84,4 +84,17 @@ test('rerunTag: what a re-run may replace', () => {
   assert.equal(rerunTag('Form', photo, { document_type: { value: 'form', tagByOperator: true } }), 'Form', 'marked');
   assert.equal(rerunTag('Needs type', photo, { document_type: { value: 'other', tagByOperator: true } }), 'Needs type', 'a marked Needs type too');
   assert.equal(rerunTag('Form', photo, { document_type: 'form' }), 'Form', 'old plain-string row');
+});
+test('firstResultFor: a real tag already on the file marks the first stored result', () => {
+  const r = { document_type: { value: 'photo', source: 'document' }, name: { value: 'x' } };
+  assert.equal(firstResultFor(r, 'Photo').document_type.tagByOperator, true, 'hand-set, even the same label');
+  assert.equal(firstResultFor(r, 'Aadhaar').document_type.tagByOperator, true);
+  assert.equal(firstResultFor(r, null), r, 'no tag: as is');
+  assert.equal(firstResultFor(r, ''), r);
+  assert.equal(firstResultFor(r, '  '), r);
+  assert.equal(firstResultFor(r, 'Needs type'), r, 'the placeholder is not a choice');
+  assert.equal(r.document_type.hasOwnProperty('tagByOperator'), false, 'the input is not changed');
+  const legacy = { document_type: 'photo' };
+  assert.equal(firstResultFor(legacy, 'Photo'), legacy, 'a plain-string type is stored as it is');
+  assert.equal(firstResultFor({}, 'Photo').document_type, undefined);
 });

@@ -687,24 +687,9 @@ export function staleAutoTag(prev: any): string | null {
   return tagForSuggested(prev);
 }
 
-/**
- * Write the automatic tag; never over an operator's tag (only empty, "Needs type", or the tag
- * the previous automatic result wrote, `prevAutoTag`).
- */
 /** SQL: the file's cached result has no operator type or tag mark ($2 file id, $3 workspace). */
 const NOT_OPERATOR_TAGGED = `NOT EXISTS (SELECT 1 FROM extraction_cache c WHERE c.file_id = $2 AND c.workspace_id = $3
   AND (c.suggested->'document_type'->>'tagByOperator' = 'true' OR c.suggested->'document_type'->>'source' = 'operator'))`;
-
-async function tagFile(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null = null): Promise<void> {
-  const tag = tagForSuggested(suggested);
-  if (!tag) return;
-  // The operator mark is checked at write time, so a re-tag made while a re-run was working wins.
-  await pool.query(
-    `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
-       AND (tag IS NULL OR ((tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text)) AND ${NOT_OPERATOR_TAGGED}))`,
-    [tag, fileId, workspaceId, prevAutoTag],
-  );
-}
 
 /** A tag someone chose: not empty and not the "Needs type" placeholder. */
 const isRealTag = (t: string | null | undefined) => { const s = String(t || '').trim(); return !!s && s !== 'Needs type'; };
@@ -813,8 +798,11 @@ export async function saveRerunResult(fileId: string, workspaceId: string, sugge
  *   operator's, because no automatic path writes a tag before its result. It is marked
  *   `tagByOperator`, so a later re-run cannot take it for the old automatic tag.
  * - Rewrite: an existing mark survives, even one written after the new result was computed.
+ * The tag is written only when the result is saved, in the same transaction, so no automatic
+ * tag exists without a stored result. Returns false when nothing was saved (another
+ * workspace's row, or an error, which is logged and rolled back).
  */
-export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
+export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
   let client: any = null;
   let broken = false;
   try {
@@ -824,11 +812,8 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
       'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2 FOR UPDATE', [fileId, workspaceId],
     )).rows[0];
     const json = JSON.stringify(suggested);
-    const objectType = !!(suggested?.document_type && typeof suggested.document_type === 'object');
-    const first = objectType && isRealTag(file?.tag)
-      ? JSON.stringify({ ...suggested, document_type: { ...suggested.document_type, tagByOperator: true } })
-      : json;
-    await client.query(
+    const first = JSON.stringify(firstResultFor(suggested, file?.tag));
+    const saved = await client.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
        VALUES ($1, $2, $4::jsonb, now())
        ON CONFLICT (file_id) DO UPDATE SET created_at = now(), suggested =
@@ -839,6 +824,7 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
        WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
       [fileId, workspaceId, json, first],
     );
+    if (!saved.rowCount) { await client.query('ROLLBACK'); return false; }
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const label = tagForSuggested(suggested);
     // Replaces the "Needs type" placeholder too (re-extract from /process/extract), never an operator's tag.
@@ -850,12 +836,25 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
       );
     }
     await client.query('COMMIT');
+    return true;
   } catch (e: any) {
     if (client) broken = await client.query('ROLLBACK').then(() => false, () => true);
     console.warn('[extract] cache write failed:', e.message);
+    return false;
   } finally {
     client?.release(broken);
   }
+}
+
+/**
+ * What a file's first stored result is saved as, given the tag already on the file: marked
+ * `tagByOperator` when that tag is real (not empty, not "Needs type"), since no automatic path
+ * writes a tag before its result. Plain-string or missing types are stored as they are.
+ */
+export function firstResultFor(suggested: any, currentTag: string | null | undefined): any {
+  const dt = suggested?.document_type;
+  if (!dt || typeof dt !== 'object' || !isRealTag(currentTag)) return suggested;
+  return { ...suggested, document_type: { ...dt, tagByOperator: true } };
 }
 // Fuzzy name match (same logic as group-docs) for find-or-create
 function namesMatch(a: string, b: string): boolean {
@@ -997,12 +996,10 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       const { suggested, raw, needsType, ruleLearned } = await extractFromBuffer(buf, fileId, { workspaceId });
       const docType = String(raw?.document_type || suggested?.document_type?.value || '').trim();
       if (needsType) {
-        // The result before the tag: a real tag with no stored result counts as the operator's
-        // (operatorOwnsTag), so a crash between the two must not leave an automatic one like that.
+        // cacheExtraction writes the tag in the same transaction as the result, and only when the
+        // result is saved: a real tag with no stored result counts as the operator's
+        // (operatorOwnsTag), so no automatic tag may exist without one.
         await cacheExtraction(fileId, workspaceId, suggested);
-        try {
-          await tagFile(fileId, workspaceId, suggested);
-        } catch {}
         // Do NOT upsert profile until operator confirms type (prevents override fights + token waste).
         // Still filed by time: it may sit next to a named document of one person.
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);
@@ -1011,11 +1008,8 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         return;
       }
       if (Object.keys(suggested).length > 0) {
-        // The result before the tag (see the needs-type branch above).
+        // Result and tag together (see the needs-type branch above).
         await cacheExtraction(fileId, workspaceId, suggested);
-        if (docType) {
-          try { await tagFile(fileId, workspaceId, suggested); } catch {}
-        }
         // Named documents create/match their person; photos, signatures and unnamed pages are
         // pinned by time (person-filing.ts).
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);

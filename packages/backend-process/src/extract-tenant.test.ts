@@ -18,6 +18,8 @@ const fakePool: any = {
       const ok = owners[params[0]] === params[1];
       return { rows: ok ? [{ suggested: { aadhaar_number: { value: `secret-of-${params[0]}` }, document_type: { value: 'aadhaar', qrStep: 'v2' } } }] : [] };
     }
+    // cacheExtraction writes the tag only when its upsert saved a row.
+    if (/INSERT INTO extraction_cache/.test(sql)) return { rows: [], rowCount: 1 };
     return { rows: [] };
   },
   // cacheExtraction runs in a transaction (it locks the file row first): a client that records
