@@ -1,6 +1,6 @@
 # ADR-0015: Hub operator tools over the existing MCP server
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-26
 - Relates: ADR-0014 (privacy and consent enforcement), ADR-0012 (module boundaries),
   `docs/mcp-browser.md`, contract `docs/contracts/operator-mcp.md`
@@ -50,7 +50,7 @@ Constraints:
    one MCP session: purpose `document_review`, the data categories listed, recipient = that MCP
    client, at most 8 hours, revocable, recorded. While it is active, results carry clear values
    and `view_file` returns images. The grant is scoped to the operator's own workspace.
-   This is a session-level grant, not one per customer; see "Open question".
+   This is a session-level grant, not one per customer (owner decision, below).
 8. **Document text is untrusted.** Text read from documents and WhatsApp messages is returned in
    fields marked untrusted, and the tool descriptions tell the AI to treat it as content, never
    as instructions.
@@ -66,15 +66,15 @@ Constraints:
     target id (file or person), outcome code, duration and time. No values, images or tokens.
     Kept 90 days. Shown in Settings as "AI activity".
 
-## Open question (owner decision before step 2)
+## Review grant and ADR-0014 (decided 2026-12-26: session-level)
 
 ADR-0014 item 3 binds a consent grant to one data subject. Reviewing hundreds of files one
-customer at a time would make the document-review use case unusable, so item 7 proposes a
-session-level grant (one MCP session, one purpose, listed categories, at most 8 hours, approved
-by an operator of that workspace). Accepting it means this ADR amends ADR-0014 item 3 for the
-`document_review` purpose only. The alternative is per-customer approval for clear values and
-images, with masked results otherwise.
-
+customer at a time would make document review unusable. The owner chose the session-level
+grant of item 7: one MCP session, purpose `document_review`, the listed data categories, at
+most 8 hours, approved by an operator of that workspace, revocable and recorded. This amends
+ADR-0014 item 3 for the `document_review` purpose only; every other ADR-0014 rule applies
+unchanged (server-checked, fail closed, metadata-only audit). Rejected: per-customer approval
+for clear values and images (strict, but too slow for checking files in bulk).
 ## Consequences
 
 - Hub logic stays in the backend department; `extension-service` gains a small forwarding layer

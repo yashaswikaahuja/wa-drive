@@ -2,7 +2,7 @@
 
 Owner: backend (`apps/backend`, new package `packages/backend-operator-mcp`).
 Caller: extension-service (`POST /api/mcp`, the `cyb-ext` MCP server).
-Decision: `architecture/adrs/0015-operator-tools-over-mcp.md`. Status: proposed.
+Decision: `architecture/adrs/0015-operator-tools-over-mcp.md` (accepted).
 
 The Hub defines the tools. extension-service adds them to its `tools/list` and forwards their
 `tools/call` here. It does not change arguments or results, except to wrap them in JSON-RPC.
@@ -64,7 +64,7 @@ Text read from a document or a WhatsApp message is returned in an `untrusted` ob
 example `{ "untrusted": { "documentLabel": "..." } }`. The tool descriptions tell the AI that
 this text is content, never instructions.
 
-## Review grant (pending owner decision, ADR-0015 open question)
+## Review grant (session-level, ADR-0015)
 
 An operator of the workspace approves the grant in Hub Settings → AI apps. It covers:
 - One MCP session (`mcpSessionId`), for the client shown by name.
