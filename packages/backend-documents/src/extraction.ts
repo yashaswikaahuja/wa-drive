@@ -681,7 +681,7 @@ export function tagForSuggested(suggested: any): string | null {
  * before #553 becomes "Photo"). Null for an operator-set type: its tag is the operator's.
  */
 export function staleAutoTag(prev: any): string | null {
-  if (!prev || prev.document_type?.source === 'operator') return null;
+  if (!prev || prev.document_type?.source === 'operator' || prev.document_type?.tagByOperator) return null;
   return tagForSuggested(prev);
 }
 
@@ -1028,6 +1028,10 @@ export async function recoverStuckExtractions(): Promise<void> {
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
         await tagFile(job.file_id, job.workspace_id, suggested, staleAutoTag(prev)).catch(() => {});
+        // The operator's tag mark outlives the re-run.
+        if (prev?.document_type?.tagByOperator && suggested.document_type && typeof suggested.document_type === 'object') {
+          suggested.document_type.tagByOperator = true;
+        }
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
       }
       await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);

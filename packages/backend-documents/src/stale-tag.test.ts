@@ -13,5 +13,6 @@ test('a re-run may replace the tag the earlier automatic result wrote', () => {
 
 test('never the tag of an operator-set type, nor without an earlier result', () => {
   assert.equal(staleAutoTag({ document_type: { value: 'aadhaar', source: 'operator' } }), null);
+  assert.equal(staleAutoTag({ document_type: { value: 'form', source: 'document', tagByOperator: true } }), null, 'operator re-picked the same tag');
   assert.equal(staleAutoTag(null), null);
 });
