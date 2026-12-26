@@ -717,6 +717,8 @@ const isRealTag = (t: string | null | undefined) => { const s = String(t || '').
  * - An old plain-string row with a real tag, never re-picked since the route could mark it: yes,
  *   even one equal to the new label (it cannot be told from a pick made before the mark
  *   existed, so it is kept; the safe side).
+ * - No stored result yet (the tag route had no row to mark): a real tag is the operator's, even
+ *   one equal to the new label (the safe side).
  * - Otherwise not when the re-run will replace it as the old automatic tag (`staleAutoTag`) or
  *   when it already equals the new automatic tag; any other real tag was set by hand.
  */
@@ -726,6 +728,9 @@ export function operatorOwnsTag(tagBefore: string | null | undefined, suggested:
   if (!isRealTag(tagBefore)) return false;
   const tag = String(tagBefore).trim();
   if (typeof dt === 'string') return true;
+  // No stored result yet: the tag route had no row to mark, so a real tag is the operator's,
+  // even one equal to the new label (the safe side).
+  if (latest == null) return true;
   const stale = staleAutoTag(latest);
   if (stale != null && tag === stale) return false;
   return tag !== tagForSuggested(suggested);
@@ -971,10 +976,12 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       const { suggested, raw, needsType, ruleLearned } = await extractFromBuffer(buf, fileId, { workspaceId });
       const docType = String(raw?.document_type || suggested?.document_type?.value || '').trim();
       if (needsType) {
+        // The result before the tag: a real tag with no stored result counts as the operator's
+        // (operatorOwnsTag), so a crash between the two must not leave an automatic one like that.
+        await cacheExtraction(fileId, workspaceId, suggested);
         try {
           await tagFile(fileId, workspaceId, suggested);
         } catch {}
-        await cacheExtraction(fileId, workspaceId, suggested);
         // Do NOT upsert profile until operator confirms type (prevents override fights + token waste).
         // Still filed by time: it may sit next to a named document of one person.
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);
@@ -982,11 +989,12 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         markExtractionJobDone(fileId);
         return;
       }
-      if (docType) {
-        try { await tagFile(fileId, workspaceId, suggested); } catch {}
-      }
       if (Object.keys(suggested).length > 0) {
+        // The result before the tag (see the needs-type branch above).
         await cacheExtraction(fileId, workspaceId, suggested);
+        if (docType) {
+          try { await tagFile(fileId, workspaceId, suggested); } catch {}
+        }
         // Named documents create/match their person; photos, signatures and unnamed pages are
         // pinned by time (person-filing.ts).
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);

@@ -43,6 +43,8 @@ test('object row: the old automatic tag is replaced, a hand-set tag is kept and 
 
   assert.equal(operatorOwnsTag(null, photo, form), false);
   assert.equal(operatorOwnsTag('Needs type', photo, form), false);
+  assert.equal(operatorOwnsTag('Photo', photo, null), true, 'no stored result: a real tag equal to the new label is the operator\'s');
+  assert.equal(operatorOwnsTag(null, photo, null), false);
   assert.equal(operatorOwnsTag('Photo', photo, { document_type: { value: 'other', tagByOperator: true } }), true, 'marked by the route');
 });
 

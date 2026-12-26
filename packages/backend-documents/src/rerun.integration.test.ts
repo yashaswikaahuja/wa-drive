@@ -73,6 +73,19 @@ test('new file: the re-run writes its result and tag', { skip }, async () => {
   assert.equal(s.cache.document_type.tagByOperator, undefined);
 });
 
+test('tagged before any stored result: the tag is kept and marked, even equal to the new label', { skip }, async () => {
+  await file('early-tag', null, undefined);
+  assert.equal(await setOperatorTag('early-tag', WS, 'Photo'), true, 'no cache row to mark yet');
+  assert.equal(await saveRerunResult('early-tag', WS, photo()), true);
+  let s = await state('early-tag');
+  assert.equal(s.tag, 'Photo');
+  assert.equal(s.cache.document_type.tagByOperator, true);
+  // A later re-run with another label leaves it.
+  assert.equal(await saveRerunResult('early-tag', WS, { document_type: { value: 'form', source: 'document' } }), true);
+  s = await state('early-tag');
+  assert.equal(s.tag, 'Photo');
+});
+
 test('unmarked row: the old automatic tag is replaced', { skip }, async () => {
   await file('auto', 'Form', { document_type: { value: 'form', source: 'document' } });
   assert.equal(await saveRerunResult('auto', WS, photo()), true);
