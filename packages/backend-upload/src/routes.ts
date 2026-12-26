@@ -5,7 +5,7 @@ import { pool, requireWorkerSecret, maskPhone, redactDigits, fileExt } from '@cy
 import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive, isDriveGrantError, markDriveRevoked } from '@cybercontrol/backend-drive';
 import { getIO } from '@cybercontrol/backend-realtime';
 import { autoExtractInBackground, enqueueExtractionJob } from '@cybercontrol/backend-documents';
-import { sniffMime } from './mime.js';
+import { sniffMime, isUnextractable } from './mime.js';
 
 const router: ExpressRouter = Router();
 
@@ -121,7 +121,9 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     // Zero-effort prep: extract in background so Build Profile is instant later.
     // Does NOT auto-apply to profile — operator still reviews. Just pre-computes.
-    if (uploadWsId) autoExtractInBackground(req.file.buffer, fileId, uploadWsId, mimetype, phone);
+    // The vision step sends bytes as JPEG and has no HEIC converter: a sniffed HEIC is not queued
+    // for extraction (before the sniff, an octet-stream HEIC was skipped the same way).
+    if (uploadWsId && !isUnextractable(mimetype, declaredMime)) autoExtractInBackground(req.file.buffer, fileId, uploadWsId, mimetype, phone);
 
     req.file.buffer = null; // Release buffer
 

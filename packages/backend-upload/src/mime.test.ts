@@ -18,3 +18,11 @@ test('a specific declared type is kept', () => {
   assert.equal(sniffMime(pad([0xff, 0xd8, 0xff]), 'application/vnd.ms-excel'), 'application/vnd.ms-excel');
   assert.equal(sniffMime(pad('%PDF'), 'IMAGE/JPEG'), 'image/jpeg');
 });
+
+test('a sniffed HEIC, video or audio is not sent to extraction; declared types keep their old path', async () => {
+  const { isUnextractable } = await import('./mime.js');
+  assert.equal(isUnextractable('image/heic', 'application/octet-stream'), true);
+  assert.equal(isUnextractable('video/mp4', ''), true);
+  assert.equal(isUnextractable('image/jpeg', 'application/octet-stream'), false);
+  assert.equal(isUnextractable('image/heic', 'image/heic'), false);
+});
