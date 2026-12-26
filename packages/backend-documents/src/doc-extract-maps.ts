@@ -87,7 +87,8 @@ export const DEFAULT_EXTRACT_MAPS: Record<string, string[]> = {
 };
 
 const CACHE_TTL_MS = 60_000;
-let _mapsCache: { at: number; maps: Record<string, string[]>; key: string } | null = null;
+/** Per workspace ('_any' = the owner view): each cafe has its own learned rules. */
+const _mapsCache = new Map<string, { at: number; maps: Record<string, string[]> }>();
 
 /** Merge owner overrides onto defaults (owner wins per type when non-empty array). */
 export function mergeExtractMaps(ownerMaps?: Record<string, string[]> | null): Record<string, string[]> {
@@ -111,9 +112,8 @@ export function mergeExtractMaps(ownerMaps?: Record<string, string[]> | null): R
 /** Load owner/learned maps (prefer a workspace when provided). */
 export async function loadOwnerExtractMaps(workspaceId?: string | null): Promise<Record<string, string[]>> {
   const cacheKey = workspaceId || '_any';
-  if (_mapsCache && _mapsCache.key === cacheKey && Date.now() - _mapsCache.at < CACHE_TTL_MS) {
-    return _mapsCache.maps;
-  }
+  const hit = _mapsCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.maps;
   try {
     const { rows } = workspaceId
       ? await pool.query(
@@ -130,28 +130,34 @@ export async function loadOwnerExtractMaps(workspaceId?: string | null): Promise
     const raw = rows[0]?.maps;
     const owner = raw && typeof raw === 'object' ? (raw as Record<string, string[]>) : null;
     const maps = mergeExtractMaps(owner);
-    _mapsCache = { at: Date.now(), maps, key: cacheKey };
+    _mapsCache.set(cacheKey, { at: Date.now(), maps });
     return maps;
   } catch {
     const maps = mergeExtractMaps(null);
-    _mapsCache = { at: Date.now(), maps, key: cacheKey };
+    _mapsCache.set(cacheKey, { at: Date.now(), maps });
     return maps;
   }
 }
 
 export function invalidateExtractMapsCache() {
-  _mapsCache = null;
+  _mapsCache.clear();
 }
 
-export async function getExtractFieldsForType(docType: string): Promise<string[]> {
-  const maps = await loadOwnerExtractMaps();
+/**
+ * Fields to read for a type. With a workspace: that cafe's maps (the owner's overrides are
+ * written into every workspace, plus the cafe's learned rules). Without one: the owner view.
+ * It used to ignore the workspace and read whichever workspace was created last, so a cafe
+ * got another cafe's learned rules and never its own (Dec 2026).
+ */
+export async function getExtractFieldsForType(docType: string, workspaceId?: string | null): Promise<string[]> {
+  const maps = await loadOwnerExtractMaps(workspaceId);
   const t = String(docType || '').toLowerCase().trim();
   return maps[t] || DEFAULT_EXTRACT_MAPS[t] || [];
 }
 
 /** True when we already have a non-empty extract rule (seed or owner/learned). */
-export async function hasExtractRule(docType: string): Promise<boolean> {
-  const fields = await getExtractFieldsForType(docType);
+export async function hasExtractRule(docType: string, workspaceId?: string | null): Promise<boolean> {
+  const fields = await getExtractFieldsForType(docType, workspaceId);
   return fields.length > 0;
 }
 
@@ -301,8 +307,14 @@ export async function saveExtractRule(
   const type = normalizeDocTypeKey(docType);
   if (!type || type === 'other') throw new Error('Cannot save extract rule for invalid/other type');
   const clean = sanitizeProposedFields(fields);
-  const current = await loadOwnerExtractMaps();
-  const next = { ...current, [type]: clean };
+  // This workspace's own stored maps only. It used to start from another workspace's maps
+  // (loadOwnerExtractMaps() without a workspace) and write them all into this one.
+  const { rows: stored } = await pool.query(
+    `SELECT settings->'ai'->'documentExtractMaps' AS maps FROM workspaces WHERE id = $1`,
+    [workspaceId],
+  );
+  const own = stored[0]?.maps && typeof stored[0].maps === 'object' ? stored[0].maps as Record<string, string[]> : {};
+  const next = { ...own, [type]: clean };
 
   await pool.query(
     `UPDATE workspaces

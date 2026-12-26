@@ -288,7 +288,7 @@ export async function ensureExtractRule(
   if (type === 'photo' || type === 'signature') {
     return { fields: [], learned: false, documentType: type, documentLabel: DOC_TYPE_LABELS[type] || type };
   }
-  const existing = await getExtractFieldsForType(type);
+  const existing = await getExtractFieldsForType(type, workspaceId);
   if (existing.length > 0) {
     return {
       fields: existing,
@@ -420,6 +420,7 @@ export async function extractFieldsForType(
   fileId: string,
   docType: string,
   fieldKeys?: string[],
+  workspaceId?: string | null,
 ): Promise<{ suggested: any; raw: any }> {
   if (!llmKeys().length && !mistralKey()) {
     throw new Error('No vision API key configured (MISTRAL_API_KEY or AI_API_KEY/LLM_API_KEY/GROQ_API_KEY)');
@@ -435,7 +436,7 @@ export async function extractFieldsForType(
       raw: { document_type: type },
     };
   }
-  const fields = fieldKeys && fieldKeys.length ? fieldKeys : await getExtractFieldsForType(type);
+  const fields = fieldKeys && fieldKeys.length ? fieldKeys : await getExtractFieldsForType(type, workspaceId);
   if (!fields.length) {
     return {
       suggested: {
@@ -568,7 +569,7 @@ export async function extractFromBuffer(
           documentLabel = settled.seed ? (DOC_TYPE_LABELS[settled.type] || proposed.documentLabel) : proposed.documentLabel;
           decision = 'known';
           confidence = proposed.confidence;
-          const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, settled.seed ? undefined : proposed.fields);
+          const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, settled.seed ? undefined : proposed.fields, workspaceId);
           if (documentLabel && !suggested.document_label) {
             suggested.document_label = {
               value: documentLabel, source: 'document', documentType, documentId: fileId,
@@ -623,7 +624,7 @@ export async function extractFromBuffer(
     documentLabel = ensured.documentLabel || documentLabel;
   }
 
-  const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, fieldKeys);
+  const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, fieldKeys, workspaceId);
   if (documentLabel && !suggested.document_label) {
     suggested.document_label = {
       value: documentLabel, source: 'document', documentType, documentId: fileId,
