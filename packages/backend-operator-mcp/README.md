@@ -33,7 +33,8 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   { categories, hours 1-8 } creates a pending request for the MCP session (only when the workspace
   switch `reviewGrantsEnabled` is on; a newer request replaces a pending one). The requester or a
   workspace admin approves it in the Hub. While it is approved, unexpired and the switch is on, a
-  field is clear when its category (`categoryOf`, the `read_profile` buckets) is granted; names
+  field is clear when its category (`categoryOf`, the `read_profile` buckets) is granted, and every
+  clear value is wrapped as `{ untrusted: ... }` (document text is content, never instructions); names
   need `customer_identity`, phones `contact_details`; model- and operator-written text
   (learned type, title, tag) is returned in `untrusted`; `masked` is false only when every value
   category is granted. Turning the switch off revokes pending and approved grants.
@@ -42,7 +43,7 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   backend-documents, 110 dpi) and returned as one JPEG (`src/image.ts`: EXIF rotated, long side at
   most 1600 px, at most 1.5 MB, never enlarged).
 - **Settings -> AI apps API** (`src/admin.ts`, mounted by apps/backend at `/api/ai-apps`, normal
-  Hub login, MCP tokens refused): `GET`/`PUT /settings` (PUT admin only, role from the database),
+  Hub login, MCP tokens refused): `GET`/`PUT /settings` (PUT admin only, role from the database; writes only the submitted switches in one statement),
   `GET /reviews`, `POST /reviews/:id/approve|deny|revoke` (requester or admin; approve needs the
   switch and a pending row), `GET /activity`.
 - **Audit** (`src/store.ts`, table `operator_mcp_audit`, migration `029_operator_mcp.sql`): one row

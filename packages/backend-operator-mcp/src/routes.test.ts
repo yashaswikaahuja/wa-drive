@@ -228,8 +228,9 @@ test('review grants: request needs the switch; an approved grant unmasks only it
   grantRows = [{ categories: ['government_id', 'customer_identity'] }];
   f = await data(await call('hub_get_file', { fileId: FILE }));
   const byKey = Object.fromEntries(f.fields.map((x: any) => [x.key, x]));
-  assert.equal(byKey.aadhaar_number.value, '234567891234');
-  assert.equal(byKey.name.value, 'Ram Kumar');
+  assert.equal(byKey.aadhaar_number.untrusted.value, '234567891234');
+  assert.equal(byKey.aadhaar_number.value, undefined, 'clear values only inside untrusted');
+  assert.equal(byKey.name.untrusted.value, 'Ram Kumar');
   assert.equal(byKey.dob.shape, 'date', 'date_of_birth was not granted');
   assert.equal(byKey.address.shape, 'text, 3 words');
   assert.equal(f.phone, '******3210', 'contact_details was not granted');

@@ -16,12 +16,20 @@ const GRANT = '55555555-5555-5555-5555-555555555555';
 let settings: any = null;
 let grant: any = null;
 const writes: string[] = [];
+const settingsWrites: any[][] = [];
 async function q(sql: string, params: any[] = []) {
   if (/SELECT role FROM users/.test(sql)) return { rows: [{ role: params[0] === ADMIN ? 'admin' : 'operator' }] };
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: settings ? [settings] : [] };
   if (/INSERT INTO operator_mcp_settings/.test(sql)) {
-    settings = { tools_enabled: params[1], writes_enabled: params[2], review_grants_enabled: params[3] };
-    return { rows: [] };
+    // Mirrors the coalesce: a null parameter keeps the stored value or the default.
+    const cur = settings || { tools_enabled: true, writes_enabled: true, review_grants_enabled: false };
+    settings = {
+      tools_enabled: params[1] ?? cur.tools_enabled,
+      writes_enabled: params[2] ?? cur.writes_enabled,
+      review_grants_enabled: params[3] ?? cur.review_grants_enabled,
+    };
+    settingsWrites.push(params.slice(1, 4));
+    return { rows: [settings] };
   }
   if (/SELECT requested_by, status FROM operator_mcp_review_grants/.test(sql)) {
     return { rows: grant && params[0] === GRANT && params[1] === WS ? [grant] : [] };
@@ -70,6 +78,7 @@ test('settings: defaults, admin-only changes, grants off revokes active grants',
   const on = await (await send('PUT', '/settings', { reviewGrantsEnabled: true })).json() as any;
   assert.equal(on.reviewGrantsEnabled, true);
   assert.equal(on.toolsEnabled, true, 'other switches kept');
+  assert.deepEqual(settingsWrites.at(-1), [null, null, true], 'only the submitted switch is written');
   writes.length = 0;
   await send('PUT', '/settings', { reviewGrantsEnabled: false });
   assert.deepEqual(writes, ['revoke_all']);

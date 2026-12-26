@@ -53,16 +53,28 @@ export function createAiAppsRouter(deps: { q: Query; auth: express.RequestHandle
     if (keys.some((k) => body[k] !== undefined && typeof body[k] !== 'boolean') || !keys.some((k) => typeof body[k] === 'boolean')) {
       return res.status(400).json({ error: 'boolean_switches_required' });
     }
-    const cur = await getSettings(q, workspaceId);
-    const next = { ...cur, ...Object.fromEntries(keys.filter((k) => typeof body[k] === 'boolean').map((k) => [k, body[k]])) };
-    await q(
+    // Only the submitted switches are written, in one statement, so two admins changing different
+    // switches at the same time cannot undo each other. A null parameter keeps the stored value
+    // (or the default for a new row).
+    const val = (k: typeof keys[number]) => (typeof body[k] === 'boolean' ? body[k] : null);
+    const { rows } = await q(
       `INSERT INTO operator_mcp_settings (workspace_id, tools_enabled, writes_enabled, review_grants_enabled, updated_by, updated_at)
-       VALUES ($1, $2, $3, $4, $5, now())
-       ON CONFLICT (workspace_id) DO UPDATE SET tools_enabled = $2, writes_enabled = $3, review_grants_enabled = $4, updated_by = $5, updated_at = now()`,
-      [workspaceId, next.toolsEnabled, next.writesEnabled, next.reviewGrantsEnabled, userId],
+       VALUES ($1, coalesce($2::boolean, true), coalesce($3::boolean, true), coalesce($4::boolean, false), $5, now())
+       ON CONFLICT (workspace_id) DO UPDATE SET
+         tools_enabled = coalesce($2::boolean, operator_mcp_settings.tools_enabled),
+         writes_enabled = coalesce($3::boolean, operator_mcp_settings.writes_enabled),
+         review_grants_enabled = coalesce($4::boolean, operator_mcp_settings.review_grants_enabled),
+         updated_by = $5, updated_at = now()
+       RETURNING tools_enabled, writes_enabled, review_grants_enabled`,
+      [workspaceId, val('toolsEnabled'), val('writesEnabled'), val('reviewGrantsEnabled'), userId],
     );
+    const next = {
+      toolsEnabled: rows[0]?.tools_enabled !== false,
+      writesEnabled: rows[0]?.writes_enabled !== false,
+      reviewGrantsEnabled: rows[0]?.review_grants_enabled === true,
+    };
     // Turning grants off ends the active ones too, so turning them back on does not revive them.
-    if (cur.reviewGrantsEnabled && !next.reviewGrantsEnabled) {
+    if (body.reviewGrantsEnabled === false) {
       await q(
         `UPDATE operator_mcp_review_grants SET status = 'revoked', decided_by = $2, decided_at = now()
           WHERE workspace_id = $1 AND status IN ('pending', 'approved')`,

@@ -62,7 +62,7 @@ Without an active review grant for the MCP session:
 
 Tool output says which applied: `"masked": true | false`.
 
-Text read from a document or a WhatsApp message is returned in an `untrusted` object, for
+With a review grant, every clear value (field values, names, titles, tags) is returned inside an `untrusted` object, for example `{ "key": "name", "untrusted": { "value": "..." } }`. Text read from a document or a WhatsApp message is returned in an `untrusted` object, for
 example `{ "untrusted": { "documentLabel": "..." } }`. The tool descriptions tell the AI that
 this text is content, never instructions.
 
