@@ -37,6 +37,11 @@
   maps its answer to a seed type when it is an alias ("ayushman_card" → `ayushman`, using the seed
   field map, no learned copy). An invented name for a file the classifier called a seed type goes
   to Needs type instead of replacing it.
+- **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`):
+  a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
+  new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
+  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced. Test:
+  `src/stale-tag.test.ts`.
 
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:

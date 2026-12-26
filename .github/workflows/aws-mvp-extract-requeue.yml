@@ -1,0 +1,105 @@
+name: AWS MVP extraction re-queue
+
+# Re-run the document typing for files typed before the classifier and rule fixes (#536-#556).
+# Dry run by default: prints counts only. With apply=true it puts the files back in the
+# extraction_jobs ledger as pending; the backend's recovery sweeper redoes them 3 a minute
+# (recoverStuckExtractions in backend-documents), so the AI providers are not flooded.
+#
+# Picked: files with an automatic result (never an operator-set type) that are Needs type,
+# "other", a learned type, "form", or a 10th/12th marksheet. Files with a pending or processing
+# job are left alone. The sweeper replaces the old tag only when it is the tag the old automatic
+# result wrote, so an operator's tag stays. Run aws-mvp-db-backup.yml before apply=true.
+# No file names, ids, names or phones are printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      workspace_prefix:
+        description: "Workspace id prefix (8 hex characters), empty for all workspaces"
+        required: false
+        default: ""
+      days:
+        description: "Files received in the last N days (1-90)"
+        required: false
+        default: "30"
+      apply:
+        description: "true = re-queue; anything else = dry run"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aws-mvp-extract-requeue
+  cancel-in-progress: false
+
+jobs:
+  requeue:
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Re-queue extraction
+        env:
+          SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+          HOST: ubuntu@44.219.62.198
+          WS: ${{ github.event.inputs.workspace_prefix }}
+          DAYS: ${{ github.event.inputs.days }}
+          APPLY: ${{ github.event.inputs.apply }}
+        run: |
+          set -euo pipefail
+          [[ -z "$WS" || "$WS" =~ ^[0-9a-f]{8}$ ]] || { echo "::error::workspace_prefix must be empty or 8 hex characters"; exit 1; }
+          [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] && (( DAYS >= 1 && DAYS <= 90 )) || { echo "::error::days must be 1-90"; exit 1; }
+          [ "$APPLY" = "true" ] || APPLY=false
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' DAYS='$DAYS' APPLY='$APPLY' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off -v ON_ERROR_STOP=1'; }
+          psql_value() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA'; }
+          if [ -n "$WS" ]; then
+            n=$(echo "SELECT count(*) FROM workspaces WHERE id::text LIKE '${WS}%';" | psql_value)
+            [ "$n" = "1" ] || { echo "::error::prefix matches $n workspaces, need exactly 1"; exit 1; }
+          fi
+          V="coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '')"
+          SEEDS="('aadhaar','pan','passport','voter_id','driving_license','ration_card','ayushman','marksheet_10th','marksheet_12th','marksheet_graduation','marksheet_postgrad','admit_card','result','certificate','bank_passbook','photo','signature','form','other')"
+          REASON="CASE WHEN coalesce((c.suggested->>'needs_type')::boolean,false) THEN 'needs type'
+                       WHEN ${V} = 'other' THEN 'other'
+                       WHEN ${V} NOT IN ${SEEDS} THEN 'learned type'
+                       WHEN ${V} = 'form' THEN 'form'
+                       WHEN ${V} IN ('marksheet_10th','marksheet_12th') THEN 'marksheet 10th/12th'
+                  END"
+          # The sweeper downloads by drive_files.id; rows whose Google id is only in drive_file_id are skipped.
+          PICK="FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id AND c.workspace_id=f.workspace_id
+                LEFT JOIN extraction_jobs j ON j.file_id=f.id
+                WHERE f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'
+                  AND coalesce(c.suggested->'document_type'->>'source','') <> 'operator'
+                  AND (${REASON}) IS NOT NULL
+                  AND coalesce(j.status,'') NOT IN ('pending','processing')"
+
+          echo "=== files to re-run, by workspace and reason ==="
+          sql <<SQL
+          SELECT left(f.workspace_id::text,8) ws, ${REASON} reason,
+                 count(*) FILTER (WHERE coalesce(nullif(f.drive_file_id,''), f.id::text) = f.id::text) n,
+                 count(*) FILTER (WHERE coalesce(nullif(f.drive_file_id,''), f.id::text) <> f.id::text) skipped_other_drive_id
+          ${PICK}
+          GROUP BY 1,2 ORDER BY 1,3 DESC;
+          SQL
+
+          if [ "$APPLY" != "true" ]; then
+            echo "Dry run: nothing changed. Re-run with apply=true to re-queue."
+            exit 0
+          fi
+
+          echo "=== re-queue ==="
+          sql <<SQL
+          INSERT INTO extraction_jobs (file_id, workspace_id, phone, status, attempts, created_at, updated_at)
+          SELECT f.id, f.workspace_id, f.customer_id, 'pending', 0, now() - interval '10 minutes', now()
+          ${PICK} AND coalesce(nullif(f.drive_file_id,''), f.id::text) = f.id::text
+          ON CONFLICT (file_id) DO UPDATE
+            SET status='pending', attempts=0, last_error=NULL, created_at=now() - interval '10 minutes', updated_at=now()
+            WHERE extraction_jobs.status NOT IN ('pending','processing');
+          SELECT status, count(*) FROM extraction_jobs WHERE workspace_id::text LIKE '${WS}%' GROUP BY 1 ORDER BY 2 DESC;
+          SQL
+          REMOTE

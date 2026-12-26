@@ -676,13 +676,26 @@ export function tagForSuggested(suggested: any): string | null {
   return title.slice(0, 64) || null;
 }
 
-/** Write the automatic tag; never over an operator's tag (only empty or "Needs type"). */
-async function tagFile(fileId: string, workspaceId: string, suggested: any): Promise<void> {
+/**
+ * The tag an earlier automatic result wrote, which a re-run may replace (a selfie tagged "Other"
+ * before #553 becomes "Photo"). Null for an operator-set type: its tag is the operator's.
+ */
+export function staleAutoTag(prev: any): string | null {
+  if (!prev || prev.document_type?.source === 'operator') return null;
+  return tagForSuggested(prev);
+}
+
+/**
+ * Write the automatic tag; never over an operator's tag (only empty, "Needs type", or the tag
+ * the previous automatic result wrote, `prevAutoTag`).
+ */
+async function tagFile(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null = null): Promise<void> {
   const tag = tagForSuggested(suggested);
   if (!tag) return;
   await pool.query(
-    `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND (tag IS NULL OR tag = 'Needs type')`,
-    [tag, fileId, workspaceId],
+    `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
+       AND (tag IS NULL OR tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text))`,
+    [tag, fileId, workspaceId, prevAutoTag],
   );
 }
 
@@ -987,10 +1000,17 @@ export async function recoverStuckExtractions(): Promise<void> {
     try {
       const drive = await getDriveForWorkspace(job.workspace_id);
       if (!drive) throw new Error('no Drive client for workspace');
+      // A re-queued file (aws-mvp-extract-requeue) already has a result. The operator's type is
+      // never redone; an automatic one is, and its old tag may be replaced.
+      const prev = await getCachedExtraction(job.file_id, job.workspace_id);
+      if (prev?.document_type?.source === 'operator') {
+        await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
+        continue;
+      }
       const buffer = await downloadFileFromDrive(drive, job.file_id);
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
-        await tagFile(job.file_id, job.workspace_id, suggested).catch(() => {});
+        await tagFile(job.file_id, job.workspace_id, suggested, staleAutoTag(prev)).catch(() => {});
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
       }
       await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);
