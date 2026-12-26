@@ -26,3 +26,8 @@ test('a sniffed HEIC, video or audio is not sent to extraction; declared types k
   assert.equal(isUnextractable('image/jpeg', 'application/octet-stream'), false);
   assert.equal(isUnextractable('image/heic', 'image/heic'), false);
 });
+
+test('MP4 audio brands are audio, not video', () => {
+  assert.equal(sniffMime(Buffer.concat([Buffer.from('\0\0\0\x20ftypM4A ', 'latin1'), Buffer.alloc(16)]), 'application/octet-stream'), 'audio/mp4');
+  assert.equal(sniffMime(Buffer.concat([Buffer.from('\0\0\0\x20ftypisom', 'latin1'), Buffer.alloc(16)]), 'application/octet-stream'), 'video/mp4');
+});

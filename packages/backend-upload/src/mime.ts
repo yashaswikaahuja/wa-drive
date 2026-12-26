@@ -17,6 +17,7 @@ export function sniffMime(buffer: Buffer | null | undefined, declared: unknown):
     if (b.slice(4, 8).toString('latin1') === 'ftyp') {
       const brand = b.slice(8, 12).toString('latin1');
       if (/^(heic|heix|mif1|msf1)$/.test(brand)) return 'image/heic';
+      if (/^M4[ABP] $/.test(brand)) return 'audio/mp4';
       return 'video/mp4';
     }
     if (b.slice(0, 4).toString('latin1') === 'OggS') return 'audio/ogg';

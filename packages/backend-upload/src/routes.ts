@@ -146,7 +146,7 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     // Durable extraction ledger (safety net): record the job in-request so it survives a backend
     // restart even if the in-memory autoExtract above is lost. Non-fatal; no-ops if table absent.
-    if (uploadWsId) enqueueExtractionJob(fileId, uploadWsId, phone);
+    if (uploadWsId && !isUnextractable(mimetype, declaredMime)) enqueueExtractionJob(fileId, uploadWsId, phone);
 
     // Socket emit to workspace room
     const io = getIO();
