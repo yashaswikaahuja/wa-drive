@@ -20,6 +20,11 @@ const fakePool: any = {
     }
     return { rows: [] };
   },
+  // cacheExtraction runs in a transaction (it locks the file row first): a client that records
+  // into the same calls list, so the checks below still see its statements.
+  async connect() {
+    return { query: (sql: string, params: any[] = []) => fakePool.query(sql, params), release() {} };
+  },
 };
 setPool(fakePool);
 
