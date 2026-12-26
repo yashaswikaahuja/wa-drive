@@ -5,6 +5,7 @@ import { pool, requireWorkerSecret, maskPhone, redactDigits, fileExt } from '@cy
 import { getDriveForWorkspace, findOrCreateFolder, uploadFileToDrive, isDriveGrantError, markDriveRevoked } from '@cybercontrol/backend-drive';
 import { getIO } from '@cybercontrol/backend-realtime';
 import { autoExtractInBackground, enqueueExtractionJob } from '@cybercontrol/backend-documents';
+import { sniffMime, isUnextractable } from './mime.js';
 
 const router: ExpressRouter = Router();
 
@@ -57,7 +58,9 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
   const { phone, senderName, profilePicUrl } = req.body;
   const fileName = req.body.fileName || req.file.originalname || ('file_' + Date.now() + '.jpg');
-  const mimetype = req.body.mimetype || req.file.mimetype || 'application/octet-stream';
+  // The worker often declares WhatsApp media as octet-stream; store the real type (src/mime.ts).
+  const declaredMime = String(req.body.mimetype || req.file.mimetype || '');
+  const mimetype = sniffMime(req.file.buffer, declaredMime);
   const fileSize = req.file.size;
 
   // senderName must be the WhatsApp address-book / push name from WA service.
@@ -92,7 +95,8 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
   } catch {}
 
   // Sharp image validation
-  if (mimetype.startsWith('image/')) {
+  // Validated as before only when the sender said image: a sniffed HEIC would now fail sharp.
+  if (declaredMime.startsWith('image/')) {
     if (!req.file.buffer || req.file.buffer.length < 100) {
       console.error(`[Hub] ✗ Rejected ${logFile} — buffer empty or too small (${req.file.buffer?.length ?? 0} bytes)`);
       return res.status(400).json({ error: 'Invalid image: buffer empty or too small' });
@@ -117,7 +121,9 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     // Zero-effort prep: extract in background so Build Profile is instant later.
     // Does NOT auto-apply to profile — operator still reviews. Just pre-computes.
-    if (uploadWsId) autoExtractInBackground(req.file.buffer, fileId, uploadWsId, mimetype, phone);
+    // The vision step sends bytes as JPEG and has no HEIC converter: a sniffed HEIC is not queued
+    // for extraction (before the sniff, an octet-stream HEIC was skipped the same way).
+    if (uploadWsId && !isUnextractable(mimetype, declaredMime)) autoExtractInBackground(req.file.buffer, fileId, uploadWsId, mimetype, phone);
 
     req.file.buffer = null; // Release buffer
 
@@ -140,7 +146,7 @@ router.post('/upload', requireWorkerSecret, upload.single('file'), async (req: a
 
     // Durable extraction ledger (safety net): record the job in-request so it survives a backend
     // restart even if the in-memory autoExtract above is lost. Non-fatal; no-ops if table absent.
-    if (uploadWsId) enqueueExtractionJob(fileId, uploadWsId, phone);
+    if (uploadWsId && !isUnextractable(mimetype, declaredMime)) enqueueExtractionJob(fileId, uploadWsId, phone);
 
     // Socket emit to workspace room
     const io = getIO();
