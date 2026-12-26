@@ -30,7 +30,9 @@ Postgres in backend-documents `src/rerun.integration.test.ts`. A file not in the
 a 400; the tag is saved trimmed. Lock order: every transaction that locks both a file's
 `drive_files` row and its `extraction_cache` row takes the file row first (this route,
 backend-documents `saveRerunResult` and `upsertProfileFromExtraction`, backend-customers person
-merge), so they cannot deadlock; the order is per file, not across files.
+merge), so they cannot deadlock. The order holds per file, not across files: person rename
+locks many cache rows and then `profiles`, and single-statement bulk updates take file rows in no
+fixed order.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

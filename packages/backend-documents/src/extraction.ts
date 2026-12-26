@@ -751,8 +751,10 @@ export function rerunTag(tagBefore: string | null | undefined, suggested: any, l
 /**
  * Save a re-run's result and tag. One transaction that first locks the file's row, as the tag
  * route does, then reads the tag and the cached result as they are now: a manual tag or type is
- * either already there (and decides the outcome) or waits until this commits. Returns false
- * when the operator set the type meanwhile (nothing written) or the file is gone.
+ * either already there (and decides the outcome) or waits until this commits. Returns false,
+ * with nothing written, when the result is not saved: the operator set the type (before or
+ * during this), the file is gone, or the cache row belongs to another workspace. The sweeper
+ * then marks the job done without person filing.
  */
 export async function saveRerunResult(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
   const client = await pool.connect();

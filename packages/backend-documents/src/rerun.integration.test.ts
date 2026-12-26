@@ -4,7 +4,8 @@
 //   DOCUMENTS_TEST_DATABASE_URL=postgres://cc:ccpass@localhost:5432/cc_documents_test pnpm test
 // Covers the re-run's saveRerunResult and the Drive tag route's setOperatorTag together: new,
 // unmarked, marked and plain-string rows, an operator type, another workspace, a failing tag
-// write, and an operator tag that waits on the re-run's row lock (and the other way round).
+// write, and an operator tag that waits on the re-run's row lock (and the other way round),
+// and the lock order of profile filing.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -171,28 +172,32 @@ test('the re-run takes the row lock: it waits for an operator tag in progress, t
   assert.equal(s.cache.document_type.tagByOperator, true);
 });
 
-test('setOperatorTag takes the row lock: it waits for a re-run in progress, then lands last', { skip }, async () => {
+test('setOperatorTag waits for the real saveRerunResult holding the row lock, then lands last', { skip }, async () => {
   await file('race2', 'Form', { document_type: { value: 'form', source: 'document' } });
-  const rr = await core.pool.connect();
+  // Test-only trigger: the re-run's cache write sleeps, so the real saveRerunResult holds the
+  // file row lock long enough for the real setOperatorTag to queue behind it.
+  await core.pool.query(`CREATE OR REPLACE FUNCTION test_slow_cache() RETURNS trigger AS $$
+    BEGIN IF NEW.file_id = 'race2' AND NEW.suggested->'document_type'->>'value' = 'photo' THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END
+    $$ LANGUAGE plpgsql`);
+  await core.pool.query(`CREATE TRIGGER test_slow_cache BEFORE INSERT OR UPDATE ON extraction_cache
+    FOR EACH ROW EXECUTE FUNCTION test_slow_cache()`);
   try {
-    // saveRerunResult's transaction for an unmarked row with the old automatic tag, held open.
-    await rr.query('BEGIN');
-    await rr.query('SELECT tag FROM drive_files WHERE id = $1 FOR UPDATE', ['race2']);
+    const rerun = saveRerunResult('race2', WS, photo());
+    assert.equal(await pendingAfter(rerun, 300), 'pending', 'the re-run is inside its transaction');
     const manual = setOperatorTag('race2', WS, 'Aadhaar');
     assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
     assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
-    await rr.query(`UPDATE extraction_cache SET suggested = $1 WHERE file_id = $2`, [JSON.stringify(photo()), 'race2']);
-    await rr.query('UPDATE drive_files SET tag = $1 WHERE id = $2', ['Photo', 'race2']);
-    await rr.query('COMMIT');
+    assert.equal(await rerun, true);
     assert.equal(await manual, true);
   } finally {
-    rr.release();
+    await core.pool.query('DROP TRIGGER IF EXISTS test_slow_cache ON extraction_cache');
+    await core.pool.query('DROP FUNCTION IF EXISTS test_slow_cache()');
   }
   const s = await state('race2');
-  assert.equal(s.tag, 'Aadhaar');
+  assert.equal(s.tag, 'Aadhaar', 'the operator tag landed after the re-run');
+  assert.equal(s.cache.document_type.value, 'photo', 'over the re-run result');
   assert.equal(s.cache.document_type.tagByOperator, true);
 });
-
 test('no cache row at the re-run read: an operator type saved meanwhile is not overwritten', { skip }, async () => {
   await file('optype-late', null, undefined);
   const op = { document_type: { value: 'aadhaar', source: 'operator' } };
