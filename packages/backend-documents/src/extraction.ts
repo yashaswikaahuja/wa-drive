@@ -694,11 +694,26 @@ export function staleAutoTag(prev: any): string | null {
 async function tagFile(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null = null): Promise<void> {
   const tag = tagForSuggested(suggested);
   if (!tag) return;
+  // The operator mark is checked at write time, so a re-tag made while a re-run was working wins.
   await pool.query(
     `UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3
-       AND (tag IS NULL OR tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text))`,
+       AND (tag IS NULL OR tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text
+         AND NOT EXISTS (SELECT 1 FROM extraction_cache c WHERE c.file_id = $2 AND c.workspace_id = $3
+           AND (c.suggested->'document_type'->>'tagByOperator' = 'true' OR c.suggested->'document_type'->>'source' = 'operator'))))`,
     [tag, fileId, workspaceId, prevAutoTag],
   );
+}
+
+/**
+ * After a re-run wrote its tag: is the file's tag the operator's? Yes when the latest cached
+ * result carries the mark, or when a tag survived that is not the new automatic one (the re-run
+ * replaces only empty, "Needs type" and the old automatic tag, so what is left was set by hand;
+ * this also covers old plain-string rows that could not carry the mark).
+ */
+export function operatorTagKept(keptTag: string | null | undefined, suggested: any, latest: any): boolean {
+  if (latest?.document_type && typeof latest.document_type === 'object' && latest.document_type.tagByOperator) return true;
+  const tag = String(keptTag || '').trim();
+  return !!tag && tag !== 'Needs type' && tag !== tagForSuggested(suggested);
 }
 
 /**
@@ -1030,8 +1045,16 @@ export async function recoverStuckExtractions(): Promise<void> {
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
         await tagFile(job.file_id, job.workspace_id, suggested, staleAutoTag(prev)).catch(() => {});
-        // The operator's tag mark outlives the re-run.
-        if (prev?.document_type?.tagByOperator && suggested.document_type && typeof suggested.document_type === 'object') {
+        // Read again now: the operator may have set the type or the tag while the AI worked.
+        const latest = await getCachedExtraction(job.file_id, job.workspace_id);
+        if (latest?.document_type?.source === 'operator') {
+          await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
+          continue;
+        }
+        const kept = (await pool.query(
+          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
+        ).catch(() => ({ rows: [] as any[] }))).rows[0]?.tag;
+        if (operatorTagKept(kept, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
           suggested.document_type.tagByOperator = true;
         }
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
