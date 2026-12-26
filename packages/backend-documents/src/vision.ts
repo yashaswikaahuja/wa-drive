@@ -81,7 +81,8 @@ export async function callVision(
           response = await doFetch('https://api.mistral.ai/v1/chat/completions', {
             method: 'POST',
             headers: { Authorization: `Bearer ${mKey}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ model, messages: [{ role: 'user', content }], max_tokens: maxTokens }),
+            // temperature 0: the same image gets the same type (Mistral's default is 0.7).
+            body: JSON.stringify({ model, messages: [{ role: 'user', content }], max_tokens: maxTokens, temperature: 0 }),
           });
         } catch (e: any) {
           failures.push(`mistral ${model} network`);

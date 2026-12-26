@@ -26,6 +26,16 @@
   "Needs type". An unknown document is "Needs type", unless the model is sure (confidence ≥
   `SURE_OTHER_CONFIDENCE`, 0.75) that it is "other" (newspaper, promotion, receipt): that is
   "Other". The automatic tag only fills an empty or "Needs type" tag, never an operator's.
+- **Classifier rules** (`buildClassifyPrompt`, temperature 0): an ID type only when the image is
+  that document of one person. App screenshots (recharge, SIM port, UPI, receipts), news, job
+  notices, adverts, greetings, packaging and photos of places are "other", even when they mention
+  Aadhaar, Ayushman or a licence. A form is one applicant's application form; a residence, caste or
+  income certificate is "certificate". (Seen in production: ~100 Airtel recharge screens typed
+  "form", Ayushman job notices typed "ayushman".)
+- **Rule maker** runs only for unclear files, never for a sure "other". `settleProposedType`
+  maps its answer to a seed type when it is an alias ("ayushman_card" → `ayushman`, using the seed
+  field map, no learned copy). An invented name for a file the classifier called a seed type goes
+  to Needs type instead of replacing it.
 
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:

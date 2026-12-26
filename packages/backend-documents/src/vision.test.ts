@@ -34,9 +34,11 @@ test('rate-limit wait uses Retry-After, at least 2 s per attempt, at most 20 s',
   assert.equal(rateLimitWaitMs(2, 'soon'), 6000);
 });
 
-test('Mistral answer is returned', async () => {
-  const { f } = fakeFetch([() => ok('```json\n{"document_type":"pan"}\n```')]);
+test('Mistral answer is returned, asked at temperature 0', async () => {
+  let temperature: unknown;
+  const { f } = fakeFetch([(_u, body) => { temperature = body.temperature; return ok('```json\n{"document_type":"pan"}\n```'); }]);
   assert.equal(await callVision('x', 'p', 10, { fetch: f, sleep: async () => {} }), '{"document_type":"pan"}');
+  assert.equal(temperature, 0);
 });
 
 test('a rate-limited Mistral key goes straight to Groq with the current vision model', async () => {

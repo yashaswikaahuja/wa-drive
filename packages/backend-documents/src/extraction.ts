@@ -31,17 +31,24 @@ calls itself something longer. Distinguishing cues:
 - driving_license: "Driving Licence", DL number, Transport Dept, vehicle classes.
 - passport: passport booklet, passport number, Republic of India passport.
 - ration_card: ration/PDS card, food security, family member list with rations.
-- ayushman: Ayushman Bharat / PM-JAY / ABHA / health golden card, ayushman id.
+- ayushman: the person's own Ayushman Bharat / PM-JAY / ABHA / golden card with their name and card id.
 - marksheet_10th / marksheet_12th / marksheet_graduation / marksheet_postgrad: board/university marksheets by level (Xth=matric/secondary, XIIth=intermediate/senior secondary, graduation=degree, postgrad=masters).
 - admit_card: hall ticket / call letter / admit card for an exam.
 - result: scorecard / rank card / result sheet.
 - certificate: caste/income/residence/birth/other certificate.
 - bank_passbook: passbook, bank statement, cheque, account statement.
-- form: a blank or filled application form.
+- form: a paper or printed application form for ONE applicant, with fields to fill (name, father's name,
+  address...), blank or filled. A residence/caste/income certificate is "certificate", not form.
 - photo: a person's photo/selfie/passport photo (no document). signature: a signature image.
-- other: ONLY when it genuinely fits none of the above (random text, notices, greetings, invoices, messages).
+- other: everything that is not one person's document. Always "other", whatever words or numbers it shows:
+  phone/app screenshots (recharge, Airtel/Jio, SIM port/MNP, UPI/PhonePe/Paytm, payment or bill receipts,
+  SMS, WhatsApp chats, error logs), newspapers and news, job or recruitment notices and posters,
+  advertisements and offers, greetings and invitations, religious images, product boxes, lottery tickets,
+  guess papers and study notes, street/site/group photos.
+  A notice or advert that only MENTIONS Aadhaar, Ayushman, a driving licence or a certificate is "other".
 
-confidence is 0..1 (how sure). Prefer a specific type over "other" when ID cues are present.
+Pick an ID type only when the image IS that document of one person (its number and holder's name are on it).
+confidence is 0..1 (how sure).
 Return ONLY the JSON.`;
 }
 
@@ -307,6 +314,20 @@ export async function ensureExtractRule(
   };
 }
 
+/**
+ * The rule maker's type, settled against the seed list. A seed alias ("ayushman_card",
+ * "aadhar_card") becomes the seed, so it uses the seed field map instead of a learned copy. An
+ * invented name for a file the classifier called a seed type is a disagreement: null, and the
+ * file goes to Needs type for the operator rather than either guess winning.
+ */
+export function settleProposedType(proposed: string, hint: string | null): { type: string; seed: boolean } | null {
+  const seed = resolveSeedType(proposed);
+  if (seed !== 'other') return { type: seed, seed: true };
+  if (hint && hint !== 'other' && (DOC_TYPES as readonly string[]).includes(hint)) return null;
+  const key = normalizeDocTypeKey(proposed);
+  return key && key !== 'other' ? { type: key, seed: false } : null;
+}
+
 /** Bump when the QR/address step changes enough that old Aadhaar results should be redone. */
 export const QR_STEP_VERSION = 'v2';
 
@@ -531,17 +552,22 @@ export async function extractFromBuffer(
   // If still unusable / low confidence → Needs type for operator.
   if ((!documentType || documentType === 'other' || decision === 'unknown' || decision === 'uncertain')
     && !opts?.forcedType) {
-    if (workspaceId && confidence >= 0.55) {
+    // A sure "other" (news, adverts, app screenshots) is not a customer document: no new type.
+    const sureOther = documentType === 'other' && confidence >= SURE_OTHER_CONFIDENCE;
+    if (workspaceId && confidence >= 0.55 && !sureOther) {
       try {
-        const proposed = await proposeDocumentRule(buffer, fileId, documentType !== 'other' ? documentType : null);
-        if (proposed.documentType && proposed.documentType !== 'other' && proposed.fields.length > 0
-          && proposed.confidence >= 0.6) {
-          await saveExtractRule(workspaceId, proposed.documentType, proposed.fields, proposed.documentLabel);
-          documentType = proposed.documentType;
-          documentLabel = proposed.documentLabel;
+        const hint = documentType !== 'other' ? documentType : null;
+        const proposed = await proposeDocumentRule(buffer, fileId, hint);
+        const settled = proposed.documentType && proposed.documentType !== 'other'
+          ? settleProposedType(proposed.documentType, hint) : null;
+        if (settled && proposed.confidence >= 0.6 && (settled.seed || proposed.fields.length > 0)) {
+          // A seed type keeps its own field map; only a new type gets a learned rule.
+          if (!settled.seed) await saveExtractRule(workspaceId, settled.type, proposed.fields, proposed.documentLabel);
+          documentType = settled.type;
+          documentLabel = settled.seed ? (DOC_TYPE_LABELS[settled.type] || proposed.documentLabel) : proposed.documentLabel;
           decision = 'known';
           confidence = proposed.confidence;
-          const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, proposed.fields);
+          const { suggested, raw } = await extractFieldsForType(buffer, fileId, documentType, settled.seed ? undefined : proposed.fields);
           if (documentLabel && !suggested.document_label) {
             suggested.document_label = {
               value: documentLabel, source: 'document', documentType, documentId: fileId,
@@ -550,9 +576,9 @@ export async function extractFromBuffer(
           if (suggested.document_type) {
             suggested.document_type.confidence = confidence;
             suggested.document_type.decision = 'known';
-            suggested.document_type.ruleLearned = true;
+            if (!settled.seed) suggested.document_type.ruleLearned = true;
           }
-          return { suggested, raw, needsType: false, ruleLearned: true };
+          return { suggested, raw, needsType: false, ruleLearned: !settled.seed };
         }
       } catch (e: any) {
         // An outage is not an unknown document: fail so the job is retried later.
