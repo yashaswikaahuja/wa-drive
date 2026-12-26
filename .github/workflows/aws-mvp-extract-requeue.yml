@@ -5,7 +5,8 @@ name: AWS MVP extraction re-queue
 # extraction_jobs ledger as pending; the backend's recovery sweeper redoes them 3 a minute
 # (recoverStuckExtractions in backend-documents), so the AI providers are not flooded.
 #
-# Picked: files with an automatic result (never an operator-set type) that are Needs type,
+# Picked: files with an automatic result (never an operator-set type, nor a file whose tag the
+# operator set: tagByOperator) that are Needs type,
 # "other", a learned type, "form", or a 10th/12th marksheet. Files with a pending job, or one
 # processing for under 30 minutes, are left alone (an older processing job is a crashed worker's). The sweeper replaces the old tag only when it is the tag the old automatic
 # result wrote, so an operator's tag stays. Run aws-mvp-db-backup.yml before apply=true.
@@ -75,6 +76,7 @@ jobs:
                 LEFT JOIN extraction_jobs j ON j.file_id=f.id
                 WHERE f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'
                   AND coalesce(c.suggested->'document_type'->>'source','') <> 'operator'
+                  AND coalesce(c.suggested->'document_type'->>'tagByOperator','') <> 'true'
                   AND (${REASON}) IS NOT NULL
                   AND NOT (coalesce(j.status,'') = 'pending' OR (j.status = 'processing' AND j.updated_at > now() - interval '30 minutes'))"
 

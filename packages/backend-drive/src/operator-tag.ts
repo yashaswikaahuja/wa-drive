@@ -1,0 +1,38 @@
+import { pool } from '@cybercontrol/backend-core';
+
+/**
+ * The operator's manual tag (`PATCH /api/drive/files/:id/tag`). One transaction that locks the
+ * file's row first (the re-run's `saveRerunResult` in backend-documents takes the same lock, so
+ * the two cannot interleave), then marks the cached extraction `tagByOperator` and sets the tag.
+ * Both are saved or neither: an error rolls back and is thrown. The mark keeps a re-run from
+ * replacing the tag, even one equal to the tag the AI had written. An old cached result whose
+ * `document_type` is a plain string is upgraded to `{ value, tagByOperator: true }` to carry it.
+ * Returns false when the file is not in this workspace (nothing changed).
+ */
+export async function setOperatorTag(fileId: string, workspaceId: string, tag: string): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const found = await client.query(
+      'SELECT 1 FROM drive_files WHERE id = $1 AND workspace_id = $2 FOR UPDATE', [fileId, workspaceId],
+    );
+    if (!found.rowCount) { await client.query('ROLLBACK'); return false; }
+    await client.query(
+      `UPDATE extraction_cache SET suggested = CASE
+         WHEN jsonb_typeof(suggested->'document_type') = 'object'
+           THEN jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb)
+         ELSE jsonb_set(suggested, '{document_type}', jsonb_build_object('value', suggested->'document_type', 'tagByOperator', true))
+       END
+       WHERE file_id = $1 AND workspace_id = $2 AND jsonb_typeof(suggested->'document_type') IN ('object', 'string')`,
+      [fileId, workspaceId],
+    );
+    await client.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, fileId, workspaceId]);
+    await client.query('COMMIT');
+    return true;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}

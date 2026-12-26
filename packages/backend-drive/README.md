@@ -23,7 +23,9 @@ to the tag the AI had written (backend-documents `staleAutoTag`). An old cached 
 `document_type` is a plain string is upgraded to `{ value, tagByOperator: true }` to carry it.
 The mark and the tag are saved in one transaction that locks the file's row first (the re-run in
 backend-documents `saveRerunResult` takes the same lock), so they succeed or fail together; a
-failure returns 500, never `ok: true` with an unprotected tag.
+failure returns 500, never `ok: true` with an unprotected tag. The transaction is
+`setOperatorTag(fileId, workspaceId, tag)` (`src/operator-tag.ts`, exported), tested against
+Postgres in backend-documents `src/rerun.integration.test.ts`.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

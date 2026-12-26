@@ -754,7 +754,7 @@ export function rerunTag(tagBefore: string | null | undefined, suggested: any, l
  * either already there (and decides the outcome) or waits until this commits. Returns false
  * when the operator set the type meanwhile (nothing written) or the file is gone.
  */
-async function saveRerunResult(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
+export async function saveRerunResult(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -1123,8 +1123,12 @@ export async function recoverStuckExtractions(): Promise<void> {
       const drive = await getDriveForWorkspace(job.workspace_id);
       if (!drive) throw new Error('no Drive client for workspace');
       // A re-queued file (aws-mvp-extract-requeue) already has a result. The operator's type is
-      // never redone; an automatic one is, and its old tag may be replaced.
-      const prev = await getCachedExtraction(job.file_id, job.workspace_id);
+      // never redone; an automatic one is, and its old tag may be replaced. Read directly, not
+      // with getCachedExtraction (null on error): a failed read throws and the job goes back to
+      // pending, instead of spending an AI call (and maybe learning a rule) on an operator's file.
+      const prev = (await pool.query(
+        'SELECT suggested FROM extraction_cache WHERE file_id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
+      )).rows[0]?.suggested ?? null;
       if (prev?.document_type?.source === 'operator') {
         await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
         continue;

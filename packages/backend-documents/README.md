@@ -59,7 +59,11 @@
   to the new label: it cannot be told from a pick made before the mark existed, so an old AI tag
   on such a row also stays (the safe side). `cacheExtraction` keeps an existing mark, and no
   automatic tag (not even over "Needs type") is written over a marked file. Test:
-  `src/stale-tag.test.ts`.
+  `src/stale-tag.test.ts`; against a real Postgres (row locks, both orders of a race with the
+  tag route, plain-string upgrade, rollback) `src/rerun.integration.test.ts`, run by the
+  "Documents DB tests" workflow and skipped without `DOCUMENTS_TEST_DATABASE_URL`. The first
+  read of the stored result throws on error (no `getCachedExtraction`), so a failed read sends
+  the job back to pending instead of spending an AI call on an operator's file.
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 

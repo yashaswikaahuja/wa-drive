@@ -1,0 +1,59 @@
+name: Documents DB tests
+
+# backend-documents tests against a real Postgres: the re-run's saveRerunResult and the Drive tag
+# route's setOperatorTag (row locks, transactions, plain-string upgrade). Without the database
+# these tests are skipped (src/rerun.integration.test.ts).
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'packages/backend-documents/**'
+      - 'packages/backend-drive/**'
+      - 'packages/backend-core/**'
+      - '.github/workflows/documents-db-ci.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'packages/backend-documents/**'
+      - 'packages/backend-drive/**'
+      - 'packages/backend-core/**'
+      - '.github/workflows/documents-db-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  documents-db:
+    runs-on: ${{ vars.CC_DOCKER_RUNNER || vars.CC_RUNNER || 'ubuntu-latest' }}
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: cc
+          POSTGRES_PASSWORD: ccpass
+          POSTGRES_DB: cc_documents_test
+        ports:
+          # Random host port: a self-hosted runner may already run Postgres on 5432.
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U cc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build backend-documents and its dependencies
+        run: pnpm --filter "@cybercontrol/backend-documents..." run build
+      - name: Tests with Postgres
+        env:
+          DOCUMENTS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cc_documents_test
+        run: pnpm --filter @cybercontrol/backend-documents test
