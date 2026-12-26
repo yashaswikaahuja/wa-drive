@@ -468,9 +468,13 @@ router.put('/document-extract-maps', async (req: any, res) => {
     await req.pool.query(
       `UPDATE workspaces SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{ai}', COALESCE(settings->'ai', '{}'::jsonb))`
     );
+    // Merge into each workspace's own maps: replacing the whole object wiped every cafe's learned
+    // types (pay_slip, ...). An empty list for a seed type is saved as [] (= the default).
     await req.pool.query(
       `UPDATE workspaces
-       SET settings = jsonb_set(settings, '{ai,documentExtractMaps}', $1::jsonb)`,
+       SET settings = jsonb_set(settings, '{ai,documentExtractMaps}',
+         (CASE WHEN jsonb_typeof(settings->'ai'->'documentExtractMaps') = 'object'
+               THEN settings->'ai'->'documentExtractMaps' ELSE '{}'::jsonb END) || $1::jsonb)`,
       [JSON.stringify(cleaned)],
     );
     invalidateExtractMapsCache();

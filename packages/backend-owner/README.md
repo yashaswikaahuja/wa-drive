@@ -23,5 +23,8 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   `workspaces.settings.ai` with one statement and `$1::jsonb`. It used to splice the values into the
   SQL text, so a quote in a key or model name became SQL. Masked keys (`••••…`) mean "unchanged";
   non-string values are ignored. Tested in `src/ai-settings.test.ts`.
+- **Document field lists** (`PUT /owner/document-extract-maps`): the seed-type lists sent are
+  merged into each workspace's `settings.ai.documentExtractMaps`. It used to replace the whole
+  object, which deleted every cafe's learned types.
 - **Drive linked** in the workspace list is false when the sign-in was revoked by Google
   (`drive_revoked_at` in `workspace_secrets`, see backend-drive), not only when no token exists.
