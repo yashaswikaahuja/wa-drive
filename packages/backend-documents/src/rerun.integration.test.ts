@@ -8,6 +8,7 @@
 // and the lock order of profile filing.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const url = process.env.DOCUMENTS_TEST_DATABASE_URL;
 const skip = url ? false : 'DOCUMENTS_TEST_DATABASE_URL not set';
@@ -34,11 +35,16 @@ before(async () => {
   core.setPool(core.createPool());
   ({ saveRerunResult, upsertProfileFromExtraction, cacheExtraction } = await import('./extraction.js'));
   ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
-  await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles');
+  await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles, extraction_jobs');
   // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
   await core.pool.query(`CREATE TABLE drive_files (
     id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now(),
-    person_id UUID, person_source TEXT)`);
+    person_id UUID, person_source TEXT, customer_id VARCHAR(64), drive_file_id VARCHAR(255))`);
+  // The re-queue's pick reads the job ledger (apps/backend/migrations/extraction_jobs.sql).
+  await core.pool.query(`CREATE TABLE extraction_jobs (
+    file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, phone TEXT, status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await core.pool.query(`CREATE TABLE extraction_cache (
     file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, suggested JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(),
     person_key TEXT, phone TEXT)`);
@@ -348,4 +354,66 @@ test('a hand tag during the first cache write waits for it, lands last and marks
   assert.equal(s.cache.document_type.tagByOperator, true, 'the same-label hand tag is protected');
   assert.equal(await saveRerunResult('first-race', WS, { document_type: { value: 'form', source: 'document' } }), true);
   assert.equal((await state('first-race')).tag, 'Photo', 'a later re-run keeps it');
+});
+// The re-queue's file selection, the exact text the workflow runs through psql. Only the two psql
+// variables become query parameters here.
+const PICK_SQL = readFileSync(new URL('../sql/extract-requeue-pick.sql', import.meta.url), 'utf8')
+  .replace(/:'ws_prefix'/g, '$1::text')
+  .replace(/:'days'/g, '$2');
+
+test('the re-queue picks automatic results and skips operator choices, live jobs and old files', { skip }, async () => {
+  const PW = '00000000-0000-4000-8000-0000000000e1'; // its own workspace prefix: '00000000' is shared, so filter on the full id below
+  const auto = (value: string, extra: any = {}) => ({ document_type: { value, source: 'document', ...extra } });
+  const add = async (id: string, cache: any, opts: { tag?: string | null; days?: number; job?: [string, number]; driveId?: string } = {}) => {
+    await core.pool.query(
+      `INSERT INTO drive_files (id, workspace_id, tag, uploaded_at, customer_id, drive_file_id)
+       VALUES ($1, $2, $3, now() - make_interval(days => $4), '9000000002', $5)`,
+      [id, PW, opts.tag ?? null, opts.days ?? 1, opts.driveId ?? null],
+    );
+    await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', [id, PW, JSON.stringify(cache)]);
+    if (opts.job) {
+      await core.pool.query(
+        `INSERT INTO extraction_jobs (file_id, workspace_id, status, updated_at) VALUES ($1, $2, $3, now() - make_interval(mins => $4))`,
+        [id, PW, opts.job[0], opts.job[1]],
+      );
+    }
+  };
+  // Picked, one per reason.
+  await add('pick-needs', { ...auto('other'), needs_type: true }, { tag: 'Needs type' });
+  await add('pick-other', auto('other'), { tag: 'Other' });
+  await add('pick-learned', auto('pay_slip'), { tag: 'Salary Slip' });
+  await add('pick-form', auto('form'), { tag: 'Form' });
+  await add('pick-marks', auto('marksheet_12th'), { tag: '12th Marksheet' });
+  await add('pick-stale-job', auto('form'), { job: ['processing', 45] }); // a crashed worker's job
+  await add('pick-done-job', auto('form'), { job: ['done', 5] });
+  await add('pick-legacy', { document_type: 'form' }, { tag: 'Form' });
+  await add('pick-drive-id', auto('form'), { driveId: 'another-google-id' });
+  // Skipped.
+  await add('skip-operator-type', { document_type: { value: 'aadhaar', source: 'operator' } });
+  await add('skip-operator-tag', auto('form', { tagByOperator: true }), { tag: 'Form' });
+  await add('skip-seed', auto('aadhaar'), { tag: 'Aadhaar' });
+  await add('skip-pending', auto('form'), { job: ['pending', 60] });
+  await add('skip-processing', auto('form'), { job: ['processing', 5] });
+  await add('skip-old', auto('form'), { days: 40 });
+
+  const rows = (await core.pool.query(PICK_SQL, ['', '30'])).rows.filter((r: any) => r.workspace_id === PW);
+  const picked = new Map<string, any>(rows.map((r: any) => [r.file_id, r]));
+  assert.deepEqual([...picked.keys()].sort(), [
+    'pick-done-job', 'pick-drive-id', 'pick-form', 'pick-learned', 'pick-legacy', 'pick-marks', 'pick-needs', 'pick-other', 'pick-stale-job',
+  ]);
+  assert.equal(picked.get('pick-needs').reason, 'needs type');
+  assert.equal(picked.get('pick-other').reason, 'other');
+  assert.equal(picked.get('pick-learned').reason, 'learned type');
+  assert.equal(picked.get('pick-form').reason, 'form');
+  assert.equal(picked.get('pick-marks').reason, 'marksheet 10th/12th');
+  assert.equal(picked.get('pick-legacy').plain_string, true);
+  assert.equal(picked.get('pick-form').plain_string, false);
+  assert.equal(picked.get('pick-drive-id').drive_id_ok, false, 'counted, not re-queued');
+  assert.equal(picked.get('pick-form').drive_id_ok, true);
+  assert.equal(picked.get('pick-form').phone, '9000000002');
+
+  // The workspace prefix and the day window narrow it.
+  assert.equal((await core.pool.query(PICK_SQL, ['ffffffff', '30'])).rows.length, 0, 'another workspace prefix');
+  const wide = (await core.pool.query(PICK_SQL, [PW.slice(0, 8), '90'])).rows.filter((r: any) => r.workspace_id === PW);
+  assert.ok(wide.some((r: any) => r.file_id === 'skip-old'), 'a 40-day-old file is picked with days = 90');
 });

@@ -44,7 +44,9 @@
   operator's result stores `document_type.aiGuess` = `{ value, confidence, needsType }` from the
   cached AI result before it (a second correction keeps the first guess). The extraction inspect
   workflow counts AI type against operator type from it. Test: `src/ai-guess.test.ts`.
-- **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`):
+- **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`,
+  whose file selection is `sql/extract-requeue-pick.sql`: the workflow runs that text through
+  psql, and `src/rerun.integration.test.ts` runs the same text against Postgres, so change it only there):
   a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
   new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
   tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced.
