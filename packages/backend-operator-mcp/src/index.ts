@@ -1,10 +1,13 @@
-import { pool } from '@cybercontrol/backend-core';
-import { checkDriveGrant, getDriveForWorkspace } from '@cybercontrol/backend-drive';
-import { loadDocumentConflicts } from '@cybercontrol/backend-documents';
+import { pool, authMiddleware } from '@cybercontrol/backend-core';
+import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive } from '@cybercontrol/backend-drive';
+import { loadDocumentConflicts, renderPdfPages } from '@cybercontrol/backend-documents';
+import { createAiAppsRouter } from './admin.js';
+import { toViewJpeg } from './image.js';
 import { createOperatorMcpRouter } from './routes.js';
 import { pruneAudit } from './store.js';
 
 export { createOperatorMcpRouter } from './routes.js';
+export { createAiAppsRouter } from './admin.js';
 export { TOOLS, toolDefinitions } from './tools.js';
 export * from './mask.js';
 
@@ -24,6 +27,24 @@ async function driveStatus(workspaceId: string): Promise<{ connected: boolean; r
   return { connected: !!(await getDriveForWorkspace(workspaceId)) };
 }
 
+/** One page of a stored file as a view JPEG (hub_view_file). The caller checked the file is the workspace's. */
+async function viewFile(workspaceId: string, fileId: string, _mime: string | null, page: number) {
+  const drive = await getDriveForWorkspace(workspaceId);
+  if (!drive) throw new Error('drive not connected');
+  const bytes = await downloadFileFromDrive(drive, fileId);
+  if (bytes.slice(0, 4).toString('latin1') === '%PDF') {
+    const pages = await renderPdfPages(bytes, { dpi: 110, maxPages: 3 });
+    if (page > pages.length) throw new Error('page_out_of_range');
+    return { data: await toViewJpeg(pages[page - 1]!), page, pages: pages.length };
+  }
+  if (page !== 1) throw new Error('page_out_of_range');
+  return { data: await toViewJpeg(bytes), page: 1, pages: 1 };
+}
+
+/** Settings -> AI apps for the Hub web app, mounted at /api/ai-apps (normal Hub login). */
+export function aiAppsRoutes() {
+  return createAiAppsRouter({ q: (sql, params) => pool.query(sql, params), auth: authMiddleware as any });
+}
 /** The router mounted at /api/operator-mcp, wired to the Hub's pool and services. */
 export default function operatorMcpRoutes() {
   const q = (sql: string, params?: any[]) => pool.query(sql, params);
@@ -33,6 +54,7 @@ export default function operatorMcpRoutes() {
   return createOperatorMcpRouter({
     q,
     driveStatus,
+    viewFile,
     conflicts: (ws, personId, phone, personKey) => loadDocumentConflicts(ws, personId, phone, personKey) as any,
   });
 }

@@ -8,12 +8,14 @@ import { JWT_SECRET } from '@cybercontrol/backend-core';
 import { loadOperator, verifyCaller, type Operator, type Query } from './auth.js';
 import { createLimits } from './limits.js';
 import { getSettings, writeAudit } from './store.js';
+import { activeGrant } from './grants.js';
 import { findTool, targetOf, toolDefinitions, ToolError, type ToolContext, type ToolResult } from './tools.js';
 
 export interface OperatorMcpDeps {
   q: Query;
   driveStatus: ToolContext['driveStatus'];
   conflicts: ToolContext['conflicts'];
+  viewFile: ToolContext['viewFile'];
   /** Read on every request so a rotated secret applies without a restart. */
   secret?: () => string;
   jwtSecret?: string;
@@ -71,7 +73,17 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
       await audit('rate_limited');
       return res.status(429).json({ error: 'rate_limited', retryAfterSec: lim.retryAfterSec });
     }
-    const ctx: ToolContext = { q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts };
+    const settings = req.operatorSettings;
+    let reveal = new Set<any>();
+    try {
+      // Grants count only while the workspace allows them (owner switch, checked on every call).
+      if (settings.reviewGrantsEnabled) reveal = await activeGrant(deps.q, op);
+    } catch (e: any) {
+      console.warn('[OperatorMcp] grant check failed:', e?.code || e?.message);
+      await audit('hub_error');
+      return res.json(toolError('hub_error'));
+    }
+    const ctx: ToolContext = { q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile, reveal, settings };
     try {
       const result = await tool.run(ctx, args);
       await audit('ok');

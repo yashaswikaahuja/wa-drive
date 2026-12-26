@@ -19,18 +19,37 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
 - **Rate limits** (`src/limits.ts`, in memory): 60 calls a minute per MCP session (20 of them
   `hub_view_file`), 300 per workspace. A call is counted only when every limit passes, so one
   session over its limit cannot use up the workspace quota. Over the limit: `429 { error: "rate_limited", retryAfterSec }`.
-- **Tools** (`src/tools.ts`, read-only for now): `hub_status`, `hub_list_files`, `hub_get_file`,
-  `hub_list_people`, `hub_get_person`, `hub_recent_activity`. Every query filters by the caller's
+- **Tools** (`src/tools.ts`): `hub_status`, `hub_list_files`, `hub_get_file`, `hub_list_people`,
+  `hub_get_person`, `hub_recent_activity` (read-only), `hub_request_review` and `hub_view_file`. Every query filters by the caller's
   workspace. Tool failures are `200` with `isError: true` and `{"error":"<code>"}`
   (`invalid_arguments`, `not_found`, `unknown_tool`, `hub_error`).
 - **Masked results** (`src/mask.ts`): Aadhaar `XXXX XXXX 1234`, PAN `XXXXXX234F`, phones
   `******1234`, names as initials, every other value as its shape (`date`, `6 digits`,
   `text, 3 words`). Model-written text (learned type keys, titles, learned-title tags) is not
   returned: `documentType: "learned"`, `tag: "learned"`. Stored job errors become short codes
-  (`pdf_password`, `vision_unavailable`, ...). Clear values and images wait for review grants.
+  (`pdf_password`, `vision_unavailable`, ...).
+- **Review grants** (`src/grants.ts`, table `operator_mcp_review_grants`, migration
+  `030_operator_mcp_review_grants.sql`; ADR-0015 item 7, session-level): `hub_request_review`
+  { categories, hours 1-8 } creates a pending request for the MCP session (only when the workspace
+  switch `reviewGrantsEnabled` is on; a newer request replaces a pending one). The requester or a
+  workspace admin approves it in the Hub. While it is approved, unexpired and the switch is on, a
+  field is clear when its category (`categoryOf`, the `read_profile` buckets) is granted, and every
+  clear value is wrapped as `{ untrusted: ... }` (document text is content, never instructions); names
+  need `customer_identity`, phones `contact_details`; model- and operator-written text
+  (learned type, title, tag) is returned in `untrusted`; `masked` is false only when every value
+  category is granted. Turning the switch off revokes pending and approved grants.
+- **`hub_view_file`** { fileId, page 1-3 }: needs `document_images`. The file must be the
+  workspace's; it is downloaded from Drive (PDF pages rendered with `renderPdfPages` from
+  backend-documents, 110 dpi) and returned as one JPEG (`src/image.ts`: EXIF rotated, long side at
+  most 1600 px, at most 1.5 MB, never enlarged).
+- **Settings -> AI apps API** (`src/admin.ts`, mounted by apps/backend at `/api/ai-apps`, normal
+  Hub login, MCP tokens refused): `GET`/`PUT /settings` (PUT admin only, role from the database; writes only the submitted switches in one statement),
+  `GET /reviews`, `POST /reviews/:id/approve|deny|revoke` (requester or admin; approve needs the
+  switch and a pending row), `GET /activity`.
 - **Audit** (`src/store.ts`, table `operator_mcp_audit`, migration `029_operator_mcp.sql`): one row
   per call with workspace, user, MCP client and session, tool, target file or person id, outcome
   and duration. No argument values. Rows older than 90 days are deleted daily.
 
 Tests: `src/routes.test.ts` (credentials, user and switch checks, masking, workspace scoping,
-argument checks, audit) and `src/mask-limits.test.ts`.
+argument checks, audit, grants, view_file), `src/admin.test.ts` (Settings API, categories, view JPEG)
+and `src/mask-limits.test.ts`.

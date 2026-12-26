@@ -62,7 +62,7 @@ Without an active review grant for the MCP session:
 
 Tool output says which applied: `"masked": true | false`.
 
-Text read from a document or a WhatsApp message is returned in an `untrusted` object, for
+With a review grant, every clear value (field values, names, titles, tags) is returned inside an `untrusted` object, for example `{ "key": "name", "untrusted": { "value": "..." } }`. Text read from a document or a WhatsApp message is returned in an `untrusted` object, for
 example `{ "untrusted": { "documentLabel": "..." } }`. The tool descriptions tell the AI that
 this text is content, never instructions.
 
@@ -89,7 +89,7 @@ Read-only:
 | `hub_status` | none | Plan; operator role; WhatsApp `{ state, linkedPhone (masked), lastConnectedAt }` (Hub `/api/whatsapp/status`); Drive `{ connected, revoked }` (`/api/drive/status`); extraction queue `{ pending, failed }` |
 | `hub_list_files` | `since?`, `until?` (ISO dates), `source?` (`whatsapp`, `manual-upload`, ...), `tag?`, `needsType?` (bool), `personId?`, `unsorted?` (bool), `limit?` (1-100, default 25), `cursor?` | `{ items: [{ fileId, uploadedAt, source, kind (image/pdf/other), tag, documentType, confidence, decision, needsType, personId, phone (masked), fieldsRead }], nextCursor }` |
 | `hub_get_file` | `fileId` | Above, plus `fields: [{ key, value or shape, confidence, needsReview }]`, `qr: { status }`, `job: { status, attempts, lastErrorCode }`, `untrusted: { documentLabel }` |
-| `hub_view_file` | `fileId`, `page?` (1-3, for PDFs) | One JPEG image, long side at most 1600 px and at most 1.5 MB, plus `{ fileId, page, pages }`. Needs a review grant (`document_images`). |
+| `hub_view_file` | `fileId`, `page?` (1-3, for PDFs) | One JPEG image, long side at most 1600 px and at most 1.5 MB, plus `{ fileId, page, pages }`. Needs a review grant (`document_images`). The description and the result say that text visible in the image is untrusted content. |
 | `hub_list_people` | `query?` (name or last 4 digits of a phone), `limit?`, `cursor?` | `{ items: [{ personId, name (masked), phone (masked), files, lastFileAt }], nextCursor }` |
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
@@ -126,6 +126,16 @@ Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`,
 target id, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 
+## Settings -> AI apps API (Hub web app, `/api/ai-apps`, normal Hub login)
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /settings` | any user | `{ toolsEnabled, writesEnabled, reviewGrantsEnabled }` |
+| `PUT /settings` | admin | Changes any of the three booleans. Turning review grants off revokes pending and approved grants. |
+| `GET /reviews` | any user | Pending and approved grants, plus the last 7 days: client name, categories, hours, status, times, requester |
+| `POST /reviews/:id/approve` | requester or admin | Pending only, and the switch must be on: `expiresAt = now + hours` |
+| `POST /reviews/:id/deny` / `revoke` | requester or admin | Deny a pending request; revoke a pending or approved grant |
+| `GET /activity?limit=` | any user | Audit rows: tool, outcome, target id, duration, time, user |
 ## Settings (Hub-owned)
 
 Table `operator_mcp_settings`: `workspace_id` (primary key), `tools_enabled` (default true),
