@@ -453,6 +453,17 @@ export async function setWorkspaceProfilePolicy(workspaceId: string, userId: str
   return rows[0];
 }
 
+/** The MCP session exists, belongs to this user and workspace, and has not expired (revoked = removed or expired). */
+export async function isMcpSessionActive(workspaceId: string, userId: string, sessionId: string): Promise<boolean> {
+  if (!workspaceId || !userId || !sessionId) return false;
+  await ensurePrivacySchema();
+  const { rows } = await pool.query(
+    `SELECT 1 FROM mcp_oauth_sessions WHERE session_id = $1 AND workspace_id = $2 AND user_id = $3 AND expires_at > now()`,
+    [sessionId, workspaceId, userId],
+  );
+  return rows.length > 0;
+}
+
 export async function listMcpProfileSessions(workspaceId: string, userId: string) {
   await ensurePrivacySchema();
   const { rows } = await pool.query(
