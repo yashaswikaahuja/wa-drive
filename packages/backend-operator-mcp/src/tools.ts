@@ -79,7 +79,8 @@ function kindOf(mime: unknown): string {
 const NON_IMAGE = CATEGORIES.filter((c) => c !== 'document_images');
 /** masked is false only when every value category is granted. */
 const isMasked = (reveal: Set<Category>) => !NON_IMAGE.every((c) => reveal.has(c));
-const phoneOut = (v: unknown, reveal: Set<Category>) => (v ? (reveal.has('contact_details') ? String(v).replace(/\D/g, '') : maskPhone(v)) : null);
+/** Masked phone, or with contact_details granted the clear digits wrapped as untrusted (every clear value is). */
+const phoneOut = (v: unknown, reveal: Set<Category>): string | { untrusted: string } | null => (v ? (reveal.has('contact_details') ? { untrusted: String(v).replace(/\D/g, '') } : maskPhone(v)) : null);
 /** Initials, or with customer_identity granted the clear name wrapped as untrusted content. */
 const nameOut = (v: unknown, reveal: Set<Category>): string | { untrusted: string } => (reveal.has('customer_identity') ? { untrusted: String(v ?? '') } : initials(v));
 

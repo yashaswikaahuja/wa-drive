@@ -236,6 +236,10 @@ test('review grants: request needs the switch; an approved grant unmasks only it
   assert.equal(f.phone, '******3210', 'contact_details was not granted');
   assert.equal(f.untrusted.tag, 'Salary Slip', 'model text only inside untrusted');
   assert.equal(f.masked, true, 'not every category granted');
+  grantRows = [{ categories: ['contact_details'] }];
+  const withPhone = await data(await call('hub_get_file', { fileId: FILE }));
+  assert.deepEqual(withPhone.phone, { untrusted: '919876543210' }, 'clear phones are wrapped too');
+  grantRows = [{ categories: ['government_id', 'customer_identity'] }];
 
   // The owner switch off: the grant stops counting at once.
   settingsRow = { tools_enabled: true, writes_enabled: true, review_grants_enabled: false };
