@@ -706,21 +706,31 @@ async function tagFile(fileId: string, workspaceId: string, suggested: any, prev
   );
 }
 
+/** A tag someone chose: not empty and not the "Needs type" placeholder. */
+const isRealTag = (t: string | null | undefined) => { const s = String(t || '').trim(); return !!s && s !== 'Needs type'; };
+
 /**
- * After a re-run wrote its tag: is the file's tag the operator's? Yes when the latest cached
- * result carries the mark, or when a tag survived that is not the new automatic one (the re-run
- * replaces only empty, "Needs type" and the old automatic tag, so what is left was set by hand).
- * An old plain-string row could not carry the mark, and its tag is never replaced
- * (`staleAutoTag`): when it is upgraded, any real tag it had is taken as the operator's, even
- * one equal to the new automatic label, so a later re-run cannot replace a re-picked tag.
+ * After a re-run wrote its tag: is the file's tag the operator's? `tagBefore` is the tag read
+ * before the re-run's `tagFile`, `tagAfter` the one read after it.
+ * - Yes when the latest cached result carries the mark.
+ * - An old plain-string row could not carry the mark, and its tag is never replaced
+ *   (`staleAutoTag`): a real tag it had before the re-run is taken as the operator's, even one
+ *   equal to the new automatic label, so a later re-run cannot replace a re-picked tag. A tag the
+ *   re-run itself wrote over empty or "Needs type" is not (that needs `tagBefore`: after the
+ *   write it looks like any other tag).
+ * - Otherwise a real tag that survived and is not the new automatic one was set by hand (the
+ *   re-run replaces only empty, "Needs type" and the old automatic tag).
  */
-export function operatorTagKept(keptTag: string | null | undefined, suggested: any, latest: any): boolean {
+export function operatorTagKept(
+  tags: { tagBefore: string | null | undefined; tagAfter: string | null | undefined },
+  suggested: any,
+  latest: any,
+): boolean {
   const dt = latest?.document_type;
   if (dt && typeof dt === 'object' && dt.tagByOperator) return true;
-  const tag = String(keptTag || '').trim();
-  if (!tag || tag === 'Needs type') return false;
-  if (dt != null && typeof dt !== 'object') return true;
-  return tag !== tagForSuggested(suggested);
+  if (!isRealTag(tags.tagAfter)) return false;
+  if (typeof dt === 'string') return isRealTag(tags.tagBefore) || String(tags.tagAfter).trim() !== tagForSuggested(suggested);
+  return String(tags.tagAfter).trim() !== tagForSuggested(suggested);
 }
 
 /**
@@ -1064,6 +1074,11 @@ export async function recoverStuckExtractions(): Promise<void> {
       const buffer = await downloadFileFromDrive(drive, job.file_id);
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
+        const readTag = async () => (await pool.query(
+          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
+        ).catch(() => ({ rows: [] as any[] }))).rows[0]?.tag ?? null;
+        // Read before the write: afterwards the re-run's own tag looks like any other tag.
+        const tagBefore = await readTag();
         await tagFile(job.file_id, job.workspace_id, suggested, staleAutoTag(prev)).catch(() => {});
         // Read again now: the operator may have set the type or the tag while the AI worked.
         const latest = await getCachedExtraction(job.file_id, job.workspace_id);
@@ -1071,10 +1086,8 @@ export async function recoverStuckExtractions(): Promise<void> {
           await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
           continue;
         }
-        const kept = (await pool.query(
-          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
-        ).catch(() => ({ rows: [] as any[] }))).rows[0]?.tag;
-        if (operatorTagKept(kept, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
+        const tagAfter = await readTag();
+        if (operatorTagKept({ tagBefore, tagAfter }, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
           suggested.document_type.tagByOperator = true;
         }
         await cacheExtraction(job.file_id, job.workspace_id, suggested);
