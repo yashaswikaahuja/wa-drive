@@ -34,7 +34,8 @@ FROM (
     AND f.uploaded_at > now() - make_interval(days => :'days'::int)
     AND coalesce(c.suggested->'document_type'->>'source', '') <> 'operator'
     AND coalesce(c.suggested->'document_type'->>'tagByOperator', '') <> 'true'
+    -- coalesce: with no job row the comparison is NULL, and NOT (... OR NULL) would drop the file.
     AND NOT (coalesce(j.status, '') = 'pending'
-             OR (j.status = 'processing' AND j.updated_at > now() - interval '30 minutes'))
+             OR coalesce(j.status = 'processing' AND j.updated_at > now() - interval '30 minutes', false))
 ) p
 WHERE p.reason IS NOT NULL
