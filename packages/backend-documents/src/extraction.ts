@@ -998,8 +998,10 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       if (needsType) {
         // cacheExtraction writes the tag in the same transaction as the result, and only when the
         // result is saved: a real tag with no stored result counts as the operator's
-        // (operatorOwnsTag), so no automatic tag may exist without one.
-        await cacheExtraction(fileId, workspaceId, suggested);
+        // (operatorOwnsTag), so no automatic tag may exist without one. Nothing saved: no person
+        // filing and no job done either; throw so this retries and the durable job stays pending
+        // for the sweeper (which writes nothing over another workspace's row and then finishes).
+        if (!(await cacheExtraction(fileId, workspaceId, suggested))) throw new Error('result not saved; retrying');
         // Do NOT upsert profile until operator confirms type (prevents override fights + token waste).
         // Still filed by time: it may sit next to a named document of one person.
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);
@@ -1008,8 +1010,8 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         return;
       }
       if (Object.keys(suggested).length > 0) {
-        // Result and tag together (see the needs-type branch above).
-        await cacheExtraction(fileId, workspaceId, suggested);
+        // Result and tag together, and nothing more when it is not saved (see the needs-type branch).
+        if (!(await cacheExtraction(fileId, workspaceId, suggested))) throw new Error('result not saved; retrying');
         // Named documents create/match their person; photos, signatures and unnamed pages are
         // pinned by time (person-filing.ts).
         await fileIntoPersonFolder(workspaceId, phone, fileId, suggested);

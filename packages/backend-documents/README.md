@@ -61,7 +61,9 @@
   also the operator's (the tag route had no row to mark). The normal extraction path tags only
   through `cacheExtraction`, which writes the tag in the same transaction as the result and only
   when the result is saved (it returns false otherwise: another workspace's row, or an error,
-  rolled back), so no automatic tag exists without a result. That transaction locks the file row
+  rolled back), so no automatic tag exists without a result. When nothing is saved, the upload
+  path also files nothing and leaves its job pending: it throws, retries twice, and the
+  recovery sweeper takes the job after that (from #562; test: `src/cache-write.test.ts`). That transaction locks the file row
   first; on the file's first result it marks a real tag already there as the operator's (tagged
   while the first extraction ran; `firstResultFor`). It keeps an existing mark, and no
   automatic tag (not even over "Needs type") is written over a marked file. Test:
