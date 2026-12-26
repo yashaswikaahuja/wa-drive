@@ -47,17 +47,18 @@
 - **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`):
   a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
   new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
-  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced. Test:
-  `src/stale-tag.test.ts`. The tag update checks the operator mark in SQL when it writes, and the
-  result is checked again after the AI call: an operator type set meanwhile wins, and a tag that
-  survived and is not the new automatic one is marked `tagByOperator` (`operatorTagKept`).
-  `cacheExtraction` keeps an existing `tagByOperator` mark when it rewrites a result, and no
-  automatic tag (not even over "Needs type") is written over a marked file. An old row whose
-  `document_type` is a plain string cannot carry the mark; when a re-run upgrades it, a real tag
-  it had before the re-run (not empty, not "Needs type", read before `tagFile`) is marked as the
-  operator's, even one equal to the new label. A tag the re-run itself wrote over empty or
-  "Needs type" is not marked. Keeping an old AI tag on such a row is the safe side.
-
+  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced.
+  After the AI call the cached result and the tag are read again, and `operatorOwnsTag` decides
+  from that state, before any write, whether the current tag is the operator's: marked
+  (`tagByOperator`, set by the tag route), or a real tag that is neither the old nor the new
+  automatic one. A failed read throws, so the job goes back to pending. The result and the tag
+  are then written in one statement (`saveRerunResult`), so a crash cannot leave one without the
+  other; it keeps an existing mark and checks it before replacing a tag. `cacheExtraction` also
+  keeps an existing mark, and no automatic tag (not even over "Needs type") is written over a
+  marked file. An old row whose `document_type` is a plain string and that the tag route has not
+  upgraded keeps a real tag (not empty, not "Needs type") as the operator's, even one equal to
+  the new label: it cannot be told from a pick made before the mark existed, so an old AI tag on
+  such a row also stays (the safe side). Test: `src/stale-tag.test.ts`.
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 

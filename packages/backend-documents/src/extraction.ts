@@ -710,27 +710,51 @@ async function tagFile(fileId: string, workspaceId: string, suggested: any, prev
 const isRealTag = (t: string | null | undefined) => { const s = String(t || '').trim(); return !!s && s !== 'Needs type'; };
 
 /**
- * After a re-run wrote its tag: is the file's tag the operator's? `tagBefore` is the tag read
- * before the re-run's `tagFile`, `tagAfter` the one read after it.
- * - Yes when the latest cached result carries the mark.
- * - An old plain-string row could not carry the mark, and its tag is never replaced
- *   (`staleAutoTag`): a real tag it had before the re-run is taken as the operator's, even one
- *   equal to the new automatic label, so a later re-run cannot replace a re-picked tag. A tag the
- *   re-run itself wrote over empty or "Needs type" is not (that needs `tagBefore`: after the
- *   write it looks like any other tag).
- * - Otherwise a real tag that survived and is not the new automatic one was set by hand (the
- *   re-run replaces only empty, "Needs type" and the old automatic tag).
+ * Before a re-run writes: is the file's current tag (`tagBefore`) the operator's?
+ * - Yes when the cached result carries the mark (the tag route sets it, upgrading an old
+ *   plain-string row to carry it).
+ * - Not for an empty or "Needs type" tag.
+ * - An old plain-string row with a real tag, never re-picked since the route could mark it: yes,
+ *   even one equal to the new label (it cannot be told from a pick made before the mark
+ *   existed, so it is kept; the safe side).
+ * - Otherwise not when the re-run will replace it as the old automatic tag (`staleAutoTag`) or
+ *   when it already equals the new automatic tag; any other real tag was set by hand.
  */
-export function operatorTagKept(
-  tags: { tagBefore: string | null | undefined; tagAfter: string | null | undefined },
-  suggested: any,
-  latest: any,
-): boolean {
+export function operatorOwnsTag(tagBefore: string | null | undefined, suggested: any, latest: any): boolean {
   const dt = latest?.document_type;
-  if (dt && typeof dt === 'object' && dt.tagByOperator) return true;
-  if (!isRealTag(tags.tagAfter)) return false;
-  if (typeof dt === 'string') return isRealTag(tags.tagBefore) || String(tags.tagAfter).trim() !== tagForSuggested(suggested);
-  return String(tags.tagAfter).trim() !== tagForSuggested(suggested);
+  if (dt && typeof dt === 'object' && (dt.tagByOperator || dt.source === 'operator')) return true;
+  if (!isRealTag(tagBefore)) return false;
+  const tag = String(tagBefore).trim();
+  if (typeof dt === 'string') return true;
+  const stale = staleAutoTag(latest);
+  if (stale != null && tag === stale) return false;
+  return tag !== tagForSuggested(suggested);
+}
+
+/**
+ * A re-run's result and tag in one statement, so a crash cannot leave one without the other.
+ * The cache upsert keeps an existing operator mark (as `cacheExtraction`). The tag goes over an
+ * empty tag, or over "Needs type" / the old automatic tag (`prevAutoTag`) when the stored result
+ * had no operator mark; the main query sees the cache as it was before this statement.
+ */
+async function saveRerunResult(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null): Promise<void> {
+  await pool.query(
+    `WITH up AS (
+       INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
+       VALUES ($2, $3, $5::jsonb, now())
+       ON CONFLICT (file_id) DO UPDATE SET created_at = now(), suggested =
+         CASE WHEN extraction_cache.suggested->'document_type'->>'tagByOperator' = 'true'
+                   AND jsonb_typeof(EXCLUDED.suggested->'document_type') = 'object'
+              THEN jsonb_set(EXCLUDED.suggested, '{document_type,tagByOperator}', 'true'::jsonb)
+              ELSE EXCLUDED.suggested END
+       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id
+       RETURNING file_id
+     )
+     UPDATE drive_files SET tag = $1
+     WHERE id = $2 AND workspace_id = $3 AND $1::text IS NOT NULL AND EXISTS (SELECT 1 FROM up)
+       AND (tag IS NULL OR ((tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text)) AND ${NOT_OPERATOR_TAGGED}))`,
+    [tagForSuggested(suggested), fileId, workspaceId, prevAutoTag, JSON.stringify(suggested)],
+  );
 }
 
 /**
@@ -993,7 +1017,7 @@ export async function applyConfirmedDocumentType(opts: {
   const label = DOC_TYPE_LABELS[type] || type;
   // The operator's result first, then the tag: a re-run checks the result before writing a tag.
   await cacheExtraction(opts.fileId, opts.workspaceId, suggested);
-  try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2', [label, opts.fileId]); } catch {}
+  try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [label, opts.fileId, opts.workspaceId]); } catch {}
   if (opts.phone) {
     await fileIntoPersonFolder(opts.workspaceId, opts.phone, opts.fileId, needsType ? null : suggested);
   }
@@ -1074,23 +1098,22 @@ export async function recoverStuckExtractions(): Promise<void> {
       const buffer = await downloadFileFromDrive(drive, job.file_id);
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
-        const readTag = async () => (await pool.query(
-          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
-        ).catch(() => ({ rows: [] as any[] }))).rows[0]?.tag ?? null;
-        // Read before the write: afterwards the re-run's own tag looks like any other tag.
-        const tagBefore = await readTag();
-        await tagFile(job.file_id, job.workspace_id, suggested, staleAutoTag(prev)).catch(() => {});
-        // Read again now: the operator may have set the type or the tag while the AI worked.
+        // Decide from the state before any write (after the slow AI call, so an operator action
+        // while the AI worked counts). A failed read throws: the job goes back to pending rather
+        // than taking a real tag for "no tag".
         const latest = await getCachedExtraction(job.file_id, job.workspace_id);
         if (latest?.document_type?.source === 'operator') {
           await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
           continue;
         }
-        const tagAfter = await readTag();
-        if (operatorTagKept({ tagBefore, tagAfter }, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
+        const tagBefore = (await pool.query(
+          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
+        )).rows[0]?.tag ?? null;
+        if (operatorOwnsTag(tagBefore, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
           suggested.document_type.tagByOperator = true;
         }
-        await cacheExtraction(job.file_id, job.workspace_id, suggested);
+        // Result and tag in one statement: a crash cannot leave one without the other.
+        await saveRerunResult(job.file_id, job.workspace_id, suggested, staleAutoTag(latest));
       }
       await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);
       await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);

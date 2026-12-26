@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { operatorTagKept, staleAutoTag, tagForSuggested } from './extraction.js';
+import { operatorOwnsTag, staleAutoTag, tagForSuggested } from './extraction.js';
 
 test('a re-run may replace the tag the earlier automatic result wrote', () => {
   assert.equal(staleAutoTag({ document_type: { value: 'other', source: 'ai', confidence: 0.9 }, needs_type: true }), 'Other');
@@ -18,8 +18,8 @@ test('never the tag of an operator-set type, nor without an earlier result', () 
   assert.equal(staleAutoTag({ document_type: 'form' }), null, 'an old plain-string type cannot carry the operator mark');
 });
 
-// A copy of the condition in tagFile's UPDATE (extraction.ts, with NOT_OPERATOR_TAGGED). Keep the
-// two in step: the tests below drive a whole re-run with it.
+// A copy of the tag condition in saveRerunResult (extraction.ts, with NOT_OPERATOR_TAGGED). Keep
+// the two in step: the tests below drive a whole re-run with it. The SQL itself is not tested here.
 function tagAfterRerun(tag: string | null, cache: any, result: any): string | null {
   const dt = cache?.document_type;
   const marked = !!(dt && typeof dt === 'object' && (dt.tagByOperator || dt.source === 'operator'));
@@ -28,31 +28,34 @@ function tagAfterRerun(tag: string | null, cache: any, result: any): string | nu
   return replace ? tagForSuggested(result) : tag;
 }
 
-/** One re-run as recoverStuckExtractions does it: tag before, tagFile, tag after, mark, new cache. */
+/** One re-run as recoverStuckExtractions does it: decide from the tag before, then one write. */
 function rerun(state: { tag: string | null; cache: any }, result: any): { tag: string | null; cache: any } {
-  const tagBefore = state.tag;
-  const tagAfter = tagAfterRerun(tagBefore, state.cache, result);
   const next = structuredClone(result);
-  if (operatorTagKept({ tagBefore, tagAfter }, result, state.cache)) next.document_type.tagByOperator = true;
-  return { tag: tagAfter, cache: next };
+  if (operatorOwnsTag(state.tag, result, state.cache)) next.document_type.tagByOperator = true;
+  return { tag: tagAfterRerun(state.tag, state.cache, result), cache: next };
 }
 
 const photo = { document_type: { value: 'photo', source: 'document' } };
 const form = { document_type: { value: 'form', source: 'document' } };
 
-test("object row: a tag that survived and is not the new automatic one is the operator's", () => {
-  assert.equal(operatorTagKept({ tagBefore: null, tagAfter: 'Photo' }, photo, null), false, 'the re-run wrote it');
-  assert.equal(operatorTagKept({ tagBefore: 'Other', tagAfter: 'Other' }, photo, null), true, 'kept a hand-set tag');
-  assert.equal(operatorTagKept({ tagBefore: null, tagAfter: null }, photo, null), false);
-  assert.equal(operatorTagKept({ tagBefore: 'Needs type', tagAfter: 'Needs type' }, photo, null), false);
-  assert.equal(
-    operatorTagKept({ tagBefore: 'Photo', tagAfter: 'Photo' }, photo, { document_type: { value: 'other', tagByOperator: true } }),
-    true, 'marked while the AI worked',
-  );
+test('object row: the old automatic tag is replaced, a hand-set tag is kept and marked', () => {
+  let s = { tag: 'Form' as string | null, cache: structuredClone(form) as any };
+  s = rerun(s, photo);
+  assert.equal(s.tag, 'Photo', 'old automatic tag replaced');
+  assert.equal(s.cache.document_type.tagByOperator, undefined);
+
+  s = { tag: 'Aadhaar', cache: structuredClone(form) };
+  s = rerun(s, photo);
+  assert.equal(s.tag, 'Aadhaar');
+  assert.equal(s.cache.document_type.tagByOperator, true, 'a tag that is neither empty nor automatic is the operator\'s');
+
+  assert.equal(operatorOwnsTag(null, photo, form), false);
+  assert.equal(operatorOwnsTag('Needs type', photo, form), false);
+  assert.equal(operatorOwnsTag('Photo', photo, { document_type: { value: 'other', tagByOperator: true } }), true, 'marked by the route');
 });
 
 test('old plain-string row: a re-picked tag survives a same-label re-run and then a different one', () => {
-  let s = { tag: 'Form' as string | null, cache: { document_type: 'form' } as any }; // the route cannot mark it
+  let s = { tag: 'Form' as string | null, cache: { document_type: 'form' } as any };
   s = rerun(s, form);
   assert.equal(s.tag, 'Form');
   assert.equal(s.cache.document_type.tagByOperator, true, 'marked when the old row is upgraded');
@@ -71,7 +74,9 @@ test("old plain-string row starting empty or Needs type: the re-run's own tag is
   }
 });
 
-test('old plain-string row re-tagged by hand while the re-run worked is the operator\'s', () => {
-  // tagBefore empty, but the tag read after is neither empty nor the one the re-run wrote.
-  assert.equal(operatorTagKept({ tagBefore: null, tagAfter: 'Aadhaar' }, photo, { document_type: 'other' }), true);
+test('old plain-string row with an old AI tag: kept (it cannot be told from a hand pick)', () => {
+  let s = { tag: 'Other' as string | null, cache: { document_type: 'other' } as any };
+  s = rerun(s, photo);
+  assert.equal(s.tag, 'Other');
+  assert.equal(s.cache.document_type.tagByOperator, true);
 });
