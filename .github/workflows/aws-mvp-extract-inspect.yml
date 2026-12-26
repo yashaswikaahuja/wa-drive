@@ -129,9 +129,10 @@ jobs:
           FILLED="(SELECT count(*) FROM jsonb_each(c.suggested) e WHERE e.key NOT IN ('document_type','document_label','needs_type','qr') AND jsonb_typeof(e.value)='object' AND coalesce(e.value->>'value','')<>'')"
           # The tag the extraction itself writes (tagForSuggested in backend-documents): seed label,
           # learned title, or Needs type / Other. Any other tag was set by the operator.
-          AUTO_TAG="f.tag IS NULL OR f.tag IN ('Needs type','Other') OR f.tag = s.label
+          # coalesce: s.label is NULL for learned types, and NOT (NULL) would hide a re-tag.
+          AUTO_TAG="coalesce(f.tag IS NULL OR f.tag IN ('Needs type','Other') OR f.tag = s.label
                     OR f.tag = left(regexp_replace(trim(coalesce(c.suggested->'document_label'->>'value','')),'\s+',' ','g'),64)
-                    OR f.tag = initcap(replace(${V},'_',' '))"
+                    OR f.tag = initcap(replace(${V},'_',' ')), false)"
 
           echo "=== operator re-tags: AI type -> tag the operator set ==="
           sql <<SQL
