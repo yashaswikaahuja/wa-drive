@@ -80,6 +80,8 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       WA_SECRET: ${WA_SECRET}
+      # Hub operator tools over MCP (ADR-0015); same value on extension-service. Unset = off.
+      OPERATOR_MCP_SECRET: ${OPERATOR_MCP_SECRET:-}
       WA_SERVICE: ${WA_SERVICE:-http://whatsapp-service:3100}
       WA_INSTANCES: ${WA_INSTANCES:-cybercontrol-wa}
       RESOLVER_URL: ${RESOLVER_URL:-http://whatsapp-resolver:3200}
@@ -129,6 +131,8 @@ services:
       DATABASE_URL: postgresql://cybercontrol_app:${POSTGRES_PASSWORD}@postgres:5432/cybercontrol
       # MUST match backend JWT_SECRET (same GitHub secret as GCP)
       JWT_SECRET: ${JWT_SECRET}
+      # Lists and forwards the Hub's hub_* tools (ADR-0015); MUST match backend. Unset = no hub_* tools.
+      OPERATOR_MCP_SECRET: ${OPERATOR_MCP_SECRET:-}
       DATA_DIR: /app/data
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       AI_API_KEY: ${AI_API_KEY:-}
