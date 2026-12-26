@@ -16,7 +16,7 @@ If a tool returns `no_extension_connected`, the extension is not on the workspac
 
 ## Hub tools
 
-The same server also lists the Hub's own tools, named `hub_*` (status, files and their document types, people, activity). They run in the Hub, not in Chrome, and their results are masked. See `docs/contracts/operator-mcp.md`.
+The same server also lists the Hub's own tools, named `hub_*` (status, files and their document types, people, activity). They run in the Hub, not in Chrome. Their results are masked unless the operator approved a review grant in the Hub (each result says `masked`). See `docs/contracts/operator-mcp.md`.
 
 ## Profiles and Fill
 
