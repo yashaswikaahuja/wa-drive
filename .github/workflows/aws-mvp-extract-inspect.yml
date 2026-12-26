@@ -3,14 +3,16 @@ name: AWS MVP extraction inspect
 # Read-only look at how well documents are being typed: counts only. Per source (WhatsApp or
 # uploaded in the Hub), the tag, the detected document type, the decision and confidence, files
 # never extracted, the extraction job ledger, which vision models and keys are configured (names
-# and set/unset only), and the hub's extraction log lines for 72 h grouped by message.
+# and set/unset only), accuracy signals, and the hub's extraction log lines for 72 h by message.
+# Job logs are kept by GitHub, so nothing the model wrote freely is printed: learned type keys,
+# titles and learned-title tags are shown only as a fixed category (news, receipt, ...).
 # No file names, field values, names or phones are printed; digit runs are masked.
 
 on:
   workflow_dispatch:
     inputs:
       workspace_prefix:
-        description: "Workspace id prefix (1-8 hex characters), empty for all workspaces"
+        description: "Workspace id prefix (8 hex characters), empty for all workspaces"
         required: false
         default: ""
       days:
@@ -33,8 +35,8 @@ jobs:
           DAYS: ${{ github.event.inputs.days }}
         run: |
           set -euo pipefail
-          # Both go into a remote shell and SQL; allow only a hex prefix and a small number.
-          [[ "$WS" =~ ^[0-9a-f]{0,8}$ ]] || { echo "::error::workspace_prefix must be 0-8 hex characters"; exit 1; }
+          # Both go into a remote shell and SQL; allow only a full 8-character prefix and a small number.
+          [[ -z "$WS" || "$WS" =~ ^[0-9a-f]{8}$ ]] || { echo "::error::workspace_prefix must be empty or 8 hex characters"; exit 1; }
           [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] && (( DAYS >= 1 && DAYS <= 90 )) || { echo "::error::days must be 1-90"; exit 1; }
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
@@ -44,7 +46,30 @@ jobs:
           cd /opt/cybercontrol-docker
           mask() { sed -E 's/[0-9]{5,}([0-9]{4})/***\1/g'; }
           sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' | mask; }
+          psql_value() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA'; }
+          if [ -n "$WS" ]; then
+            n=$(echo "SELECT count(*) FROM workspaces WHERE id::text LIKE '${WS}%';" | psql_value)
+            [ "$n" = "1" ] || { echo "::error::prefix matches $n workspaces, need exactly 1"; exit 1; }
+          fi
           F="f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'"
+          V="coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '<none>')"
+          SEEDS="(VALUES ('aadhaar','Aadhaar'),('pan','PAN'),('passport','Passport'),('voter_id','Voter ID'),('driving_license','Driving License'),('ration_card','Ration Card'),('ayushman','Ayushman'),('marksheet_10th','10th Marksheet'),('marksheet_12th','12th Marksheet'),('marksheet_graduation','Graduation'),('marksheet_postgrad','Post-Grad'),('admit_card','Admit Card'),('result','Result'),('certificate','Certificate'),('bank_passbook','Bank'),('photo','Photo'),('signature','Signature'),('form','Form'),('other','Other'),('<none>','<none>'))"
+          # Fixed category for free text the model wrote (a learned type key or title).
+          cat_of() { echo "CASE WHEN $1 ~* 'recharge|airtel|jio|prepaid|mnp|port|sim|bsnl|mitra|acquisition|welcome' THEN 'app/recharge screen'
+            WHEN $1 ~* 'receipt|payment|upi|phonepe|paytm|transaction|bill|invoice|ticket' THEN 'payment/receipt/ticket'
+            WHEN $1 ~* 'news|article|obituary|press|broadcast' THEN 'news'
+            WHEN $1 ~* 'job|recruit|vacanc|posting|hiring' THEN 'job notice'
+            WHEN $1 ~* 'advert|promo|offer|poster|brochure|banner' THEN 'advert'
+            WHEN $1 ~* 'greet|wish|invit|diwali|chhath|puja|pooja|festival|dooj|divas' THEN 'greeting/invitation'
+            WHEN $1 ~* 'temple|relig|idol|altar|ritual' THEN 'religious'
+            WHEN $1 ~* 'packag|box|product|firework|charger' THEN 'packaging'
+            WHEN $1 ~* 'aadha|ayushman|pan|licen|marksheet|certificate|ration|voter|passbook|admit|result|form' THEN 'mentions an ID/document'
+            WHEN $1 ~* 'photo|image|site|street|scene|gps|location' THEN 'photo of place/people'
+            ELSE 'other text' END"; }
+          # Seed keys as they are; a learned key only as its category.
+          KEY="CASE WHEN s.k IS NOT NULL THEN s.k ELSE 'learned: ' || ($(cat_of "$V")) END"
+          JOIN="FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id LEFT JOIN ${SEEDS} s(k,label) ON s.k = ${V}"
+          TAG="CASE WHEN f.tag IS NULL THEN '<none>' WHEN f.tag IN (SELECT label FROM ${SEEDS} t(k,label)) OR f.tag = 'Needs type' THEN f.tag ELSE '<learned title>' END"
 
           # The script itself arrives on stdin, so a docker exec without its own stdin would eat the rest.
           echo "=== vision config in the backend (names and set/unset only) ==="
@@ -54,31 +79,30 @@ jobs:
           sql <<SQL
           SELECT coalesce(f.source,'?') src,
                  CASE WHEN f.mime_type LIKE 'image/%' THEN 'image' WHEN f.mime_type='application/pdf' THEN 'pdf' ELSE coalesce(f.mime_type,'?') END kind,
-                 coalesce(f.tag,'<none>') tag, count(*) n
+                 ${TAG} tag, count(*) n
           FROM drive_files f WHERE ${F}
           GROUP BY 1,2,3 ORDER BY 1,2,4 DESC;
           SQL
 
           echo "=== detected type, decision and confidence (from the extraction cache) ==="
           sql <<SQL
-          SELECT coalesce(f.source,'?') src,
-                 coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '<none>') doc_type,
+          SELECT coalesce(f.source,'?') src, ${KEY} doc_type,
                  coalesce(c.suggested->'document_type'->>'decision','-') decision,
                  CASE WHEN (c.suggested->>'needs_type')::boolean THEN 'needs_type' ELSE '' END nt,
                  CASE WHEN c.suggested->'document_type'->>'confidence' IS NULL THEN '-'
                       ELSE to_char(floor((c.suggested->'document_type'->>'confidence')::numeric*10)/10,'0.0') END conf,
                  count(*) n
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          ${JOIN}
           WHERE ${F}
           GROUP BY 1,2,3,4,5 ORDER BY 1,6 DESC LIMIT 120;
           SQL
 
-          echo "=== labels the model gave to files it could not type (top 40, cut) ==="
+          echo "=== what the model said the files it could not type are (category of its title) ==="
           sql <<SQL
-          SELECT left(lower(c.suggested->'document_label'->>'value'),40) label, count(*) n
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          SELECT $(cat_of "coalesce(c.suggested->'document_label'->>'value','')") category, count(*) n
+          ${JOIN}
           WHERE ${F} AND (c.suggested->>'needs_type')::boolean
-          GROUP BY 1 ORDER BY 2 DESC LIMIT 40;
+          GROUP BY 1 ORDER BY 2 DESC;
           SQL
 
           echo "=== files with no extraction at all, per day and source ==="
@@ -101,51 +125,59 @@ jobs:
           GROUP BY 1 ORDER BY 2 DESC LIMIT 20;
           SQL
 
-          # Accuracy signals. Only schema keys, type keys, tags and counts; labels only when 2+ files share them.
-          V="coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '<none>')"
+          # Accuracy signals: type keys (learned ones as a category), schema keys, tags and counts.
           FILLED="(SELECT count(*) FROM jsonb_each(c.suggested) e WHERE e.key NOT IN ('document_type','document_label','needs_type','qr') AND jsonb_typeof(e.value)='object' AND coalesce(e.value->>'value','')<>'')"
+          # The tag the extraction itself writes (tagForSuggested in backend-documents): seed label,
+          # learned title, or Needs type / Other. Any other tag was set by the operator.
+          AUTO_TAG="f.tag IS NULL OR f.tag IN ('Needs type','Other') OR f.tag = s.label
+                    OR f.tag = left(regexp_replace(trim(coalesce(c.suggested->'document_label'->>'value','')),'\s+',' ','g'),64)
+                    OR f.tag = initcap(replace(${V},'_',' '))"
 
-          echo "=== AI type vs current tag (a different tag = the operator re-tagged it) ==="
+          echo "=== operator re-tags: AI type -> tag the operator set ==="
           sql <<SQL
-          SELECT ${V} ai_type, coalesce(c.suggested->'document_type'->>'source','-') type_src, coalesce(f.tag,'<none>') tag_now, count(*) n
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
-          WHERE ${F}
-          GROUP BY 1,2,3 ORDER BY 1,4 DESC;
+          SELECT ${KEY} ai_type, ${TAG} operator_tag, count(*) n
+          ${JOIN}
+          WHERE ${F} AND NOT (${AUTO_TAG})
+          GROUP BY 1,2 ORDER BY 3 DESC LIMIT 60;
+          SELECT count(*) FILTER (WHERE NOT (${AUTO_TAG})) retagged, count(*) all_typed
+          ${JOIN}
+          WHERE ${F};
           SQL
 
           echo "=== per type: fields read, empty reads, ID number check ==="
           sql <<SQL
-          SELECT ${V} doc_type, count(*) n,
+          SELECT ${KEY} doc_type, count(*) n,
                  count(*) FILTER (WHERE ${FILLED}=0) no_fields,
                  round(avg(${FILLED}),1) avg_fields,
                  count(*) FILTER (WHERE regexp_replace(coalesce(c.suggested->'aadhaar_number'->>'value',''),'[^0-9]','','g') ~ '^[0-9]{12}$') aadhaar_no,
                  count(*) FILTER (WHERE upper(coalesce(c.suggested->'pan_number'->>'value','')) ~ '^[A-Z]{5}[0-9]{4}[A-Z]$') pan_no,
                  count(*) FILTER (WHERE coalesce(c.suggested->'name'->>'value','')<>'') has_name
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
+          ${JOIN}
           WHERE ${F} AND NOT coalesce((c.suggested->>'needs_type')::boolean,false)
           GROUP BY 1 ORDER BY 2 DESC LIMIT 60;
           SQL
 
           echo "=== per seed type: which fields were found (key, files) ==="
           sql <<SQL
-          SELECT ${V} doc_type, e.key, count(*) n
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id, jsonb_each(c.suggested) e
+          SELECT s.k doc_type, e.key, count(*) n
+          ${JOIN}, jsonb_each(c.suggested) e
           WHERE ${F} AND e.key NOT IN ('document_type','document_label','needs_type','qr')
             AND jsonb_typeof(e.value)='object' AND coalesce(e.value->>'value','')<>''
-            AND ${V} IN ('aadhaar','pan','voter_id','driving_license','ration_card','ayushman','marksheet_10th','marksheet_12th','marksheet_graduation','certificate','admit_card','result','form','bank_passbook')
+            AND s.k NOT IN ('photo','signature','other','<none>')
           GROUP BY 1,2 ORDER BY 1,3 DESC;
           SQL
 
-          echo "=== per type: the model's own title (2+ files only, digits masked) ==="
+          echo "=== per type: category of the model's own title ==="
           sql <<SQL
-          SELECT ${V} doc_type, left(lower(regexp_replace(c.suggested->'document_label'->>'value','[0-9]','#','g')),40) label, count(*) n
-          FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id
-          WHERE ${F} AND c.suggested->'document_label'->>'value' IS NOT NULL
-          GROUP BY 1,2 HAVING count(*) >= 2 ORDER BY 1,3 DESC;
+          SELECT ${KEY} doc_type, $(cat_of "coalesce(c.suggested->'document_label'->>'value','')") title_category, count(*) n
+          ${JOIN}
+          WHERE ${F} AND NOT coalesce((c.suggested->>'needs_type')::boolean,false)
+          GROUP BY 1,2 ORDER BY 1,3 DESC LIMIT 120;
           SQL
 
           echo "=== hub extraction log lines, 72h, grouped (file ids removed) ==="
           docker compose logs --since 72h backend 2>&1 | grep -E '\[(Extract|AutoExtract|ExtractRecover|extract)\]' \
             | sed -E 's/^[^|]*\| //; s/[A-Za-z0-9_-]{25,}/<id>/g; s/[0-9]+ms/Nms/g; s/, [0-9]+ fields/, N fields/' \
+            | sed -E 's/ [a-z0-9_]+, N fields/ <type>, N fields/' \
             | mask | cut -c1-200 | sort | uniq -c | sort -rn | head -n 60 || true
           REMOTE
