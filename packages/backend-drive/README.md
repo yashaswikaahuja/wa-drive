@@ -21,6 +21,9 @@ Tags: `PATCH /api/drive/files/:id/tag` also sets `document_type.tagByOperator` o
 extraction, so a re-run of the document typing never replaces the operator's tag, even one equal
 to the tag the AI had written (backend-documents `staleAutoTag`). An old cached result whose
 `document_type` is a plain string is upgraded to `{ value, tagByOperator: true }` to carry it.
+The mark and the tag are saved in one transaction that locks the file's row first (the re-run in
+backend-documents `saveRerunResult` takes the same lock), so they succeed or fail together; a
+failure returns 500, never `ok: true` with an unprotected tag.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

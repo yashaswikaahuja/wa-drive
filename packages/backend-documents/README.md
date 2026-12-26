@@ -48,17 +48,18 @@
   a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
   new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
   tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced.
-  After the AI call the cached result and the tag are read again, and `operatorOwnsTag` decides
-  from that state, before any write, whether the current tag is the operator's: marked
-  (`tagByOperator`, set by the tag route), or a real tag that is neither the old nor the new
-  automatic one. A failed read throws, so the job goes back to pending. The result and the tag
-  are then written in one statement (`saveRerunResult`), so a crash cannot leave one without the
-  other; it keeps an existing mark and checks it before replacing a tag. `cacheExtraction` also
-  keeps an existing mark, and no automatic tag (not even over "Needs type") is written over a
-  marked file. An old row whose `document_type` is a plain string and that the tag route has not
-  upgraded keeps a real tag (not empty, not "Needs type") as the operator's, even one equal to
-  the new label: it cannot be told from a pick made before the mark existed, so an old AI tag on
-  such a row also stays (the safe side). Test: `src/stale-tag.test.ts`.
+  After the AI call, `saveRerunResult` runs one transaction that first locks the file's
+  `drive_files` row (as the Drive tag route does, so the two cannot interleave), reads the tag
+  and the cached result as they are now, and writes both or neither. An operator type set
+  meanwhile wins (nothing written). `operatorOwnsTag` decides whether the current tag is the
+  operator's (marked `tagByOperator` by the tag route, or a real tag that is neither the old nor
+  the new automatic one) and `rerunTag` which tag stays. A failed read or write throws, so the
+  job goes back to pending. An old row whose `document_type` is a plain string, not upgraded by
+  the tag route, keeps a real tag (not empty, not "Needs type") as the operator's, even one equal
+  to the new label: it cannot be told from a pick made before the mark existed, so an old AI tag
+  on such a row also stays (the safe side). `cacheExtraction` keeps an existing mark, and no
+  automatic tag (not even over "Needs type") is written over a marked file. Test:
+  `src/stale-tag.test.ts`.
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:
 

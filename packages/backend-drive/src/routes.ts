@@ -218,20 +218,36 @@ router.patch('/files/:id/tag', authMiddleware, async (req: any, res) => {
   const { tag } = req.body;
   if (!tag) return res.status(400).json({ error: 'tag required' });
   try {
-    // Mark the tag as the operator's, so a re-run of the typing never replaces it, even when it
-    // equals the tag the AI had written (backend-documents staleAutoTag). The mark is written
-    // first: a re-run's tag update checks it, so it can never land between the two writes. An old
-    // row whose document_type is a plain string is upgraded to the object form to carry it.
-    await pool.query(
-      `UPDATE extraction_cache SET suggested = CASE
-         WHEN jsonb_typeof(suggested->'document_type') = 'object'
-           THEN jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb)
-         ELSE jsonb_set(suggested, '{document_type}', jsonb_build_object('value', suggested->'document_type', 'tagByOperator', true))
-       END
-       WHERE file_id = $1 AND workspace_id = $2 AND jsonb_typeof(suggested->'document_type') IN ('object', 'string')`,
-      [req.params.id, req.user.workspaceId],
-    ).catch(() => {});
-    await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, req.params.id, req.user.workspaceId]);
+    // One transaction, the file's row locked first (as the re-run's saveRerunResult does): the
+    // operator mark and the tag are saved together or not at all, and a re-run cannot interleave.
+    // The mark keeps a re-run from replacing the tag, even one equal to the tag the AI had
+    // written (backend-documents staleAutoTag). An old row whose document_type is a plain string
+    // is upgraded to the object form to carry it. A failure is an error, never a silent success.
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const found = await client.query(
+        'SELECT 1 FROM drive_files WHERE id = $1 AND workspace_id = $2 FOR UPDATE', [req.params.id, req.user.workspaceId],
+      );
+      if (found.rowCount) {
+        await client.query(
+          `UPDATE extraction_cache SET suggested = CASE
+             WHEN jsonb_typeof(suggested->'document_type') = 'object'
+               THEN jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb)
+             ELSE jsonb_set(suggested, '{document_type}', jsonb_build_object('value', suggested->'document_type', 'tagByOperator', true))
+           END
+           WHERE file_id = $1 AND workspace_id = $2 AND jsonb_typeof(suggested->'document_type') IN ('object', 'string')`,
+          [req.params.id, req.user.workspaceId],
+        );
+        await client.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, req.params.id, req.user.workspaceId]);
+      }
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
+    }
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });

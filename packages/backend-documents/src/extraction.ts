@@ -732,29 +732,63 @@ export function operatorOwnsTag(tagBefore: string | null | undefined, suggested:
 }
 
 /**
- * A re-run's result and tag in one statement, so a crash cannot leave one without the other.
- * The cache upsert keeps an existing operator mark (as `cacheExtraction`). The tag goes over an
- * empty tag, or over "Needs type" / the old automatic tag (`prevAutoTag`) when the stored result
- * had no operator mark; the main query sees the cache as it was before this statement.
+ * The tag a re-run leaves on the file: the new automatic tag over an empty tag, or over
+ * "Needs type" / the old automatic tag (`staleAutoTag`) when the stored result has no operator
+ * mark; otherwise the current tag stays.
  */
-async function saveRerunResult(fileId: string, workspaceId: string, suggested: any, prevAutoTag: string | null): Promise<void> {
-  await pool.query(
-    `WITH up AS (
-       INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
-       VALUES ($2, $3, $5::jsonb, now())
-       ON CONFLICT (file_id) DO UPDATE SET created_at = now(), suggested =
-         CASE WHEN extraction_cache.suggested->'document_type'->>'tagByOperator' = 'true'
-                   AND jsonb_typeof(EXCLUDED.suggested->'document_type') = 'object'
-              THEN jsonb_set(EXCLUDED.suggested, '{document_type,tagByOperator}', 'true'::jsonb)
-              ELSE EXCLUDED.suggested END
-       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id
-       RETURNING file_id
-     )
-     UPDATE drive_files SET tag = $1
-     WHERE id = $2 AND workspace_id = $3 AND $1::text IS NOT NULL AND EXISTS (SELECT 1 FROM up)
-       AND (tag IS NULL OR ((tag = 'Needs type' OR ($4::text IS NOT NULL AND tag = $4::text)) AND ${NOT_OPERATOR_TAGGED}))`,
-    [tagForSuggested(suggested), fileId, workspaceId, prevAutoTag, JSON.stringify(suggested)],
-  );
+export function rerunTag(tagBefore: string | null | undefined, suggested: any, latest: any): string | null {
+  const next = tagForSuggested(suggested);
+  const current = tagBefore == null ? null : String(tagBefore);
+  if (!next) return current;
+  if (current == null || current.trim() === '') return next;
+  const dt = latest?.document_type;
+  const marked = !!(dt && typeof dt === 'object' && (dt.tagByOperator || dt.source === 'operator'));
+  if (marked) return current;
+  const stale = staleAutoTag(latest);
+  return current === 'Needs type' || (stale != null && current === stale) ? next : current;
+}
+
+/**
+ * Save a re-run's result and tag. One transaction that first locks the file's row, as the tag
+ * route does, then reads the tag and the cached result as they are now: a manual tag or type is
+ * either already there (and decides the outcome) or waits until this commits. Returns false
+ * when the operator set the type meanwhile (nothing written) or the file is gone.
+ */
+async function saveRerunResult(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const file = (await client.query(
+      'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2 FOR UPDATE', [fileId, workspaceId],
+    )).rows[0];
+    if (!file) { await client.query('ROLLBACK'); return false; }
+    const latest = (await client.query(
+      'SELECT suggested FROM extraction_cache WHERE file_id = $1 AND workspace_id = $2 FOR UPDATE', [fileId, workspaceId],
+    )).rows[0]?.suggested ?? null;
+    if (latest?.document_type?.source === 'operator') { await client.query('ROLLBACK'); return false; }
+    const tagBefore = file.tag ?? null;
+    if (operatorOwnsTag(tagBefore, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
+      suggested.document_type.tagByOperator = true;
+    }
+    await client.query(
+      `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
+       VALUES ($1, $2, $3::jsonb, now())
+       ON CONFLICT (file_id) DO UPDATE SET suggested = EXCLUDED.suggested, created_at = now()
+       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
+      [fileId, workspaceId, JSON.stringify(suggested)],
+    );
+    const tag = rerunTag(tagBefore, suggested, latest);
+    if (tag !== tagBefore) {
+      await client.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, fileId, workspaceId]);
+    }
+    await client.query('COMMIT');
+    return true;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 /**
@@ -1098,22 +1132,13 @@ export async function recoverStuckExtractions(): Promise<void> {
       const buffer = await downloadFileFromDrive(drive, job.file_id);
       const { suggested } = await extractFromBuffer(buffer, job.file_id, { workspaceId: job.workspace_id });
       if (Object.keys(suggested).length > 0) {
-        // Decide from the state before any write (after the slow AI call, so an operator action
-        // while the AI worked counts). A failed read throws: the job goes back to pending rather
-        // than taking a real tag for "no tag".
-        const latest = await getCachedExtraction(job.file_id, job.workspace_id);
-        if (latest?.document_type?.source === 'operator') {
+        // Decided and written under the file's row lock (saveRerunResult), after the slow AI
+        // call, so an operator action while the AI worked counts. A failed read or write throws:
+        // the job goes back to pending.
+        if (!(await saveRerunResult(job.file_id, job.workspace_id, suggested))) {
           await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
           continue;
         }
-        const tagBefore = (await pool.query(
-          'SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [job.file_id, job.workspace_id],
-        )).rows[0]?.tag ?? null;
-        if (operatorOwnsTag(tagBefore, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
-          suggested.document_type.tagByOperator = true;
-        }
-        // Result and tag in one statement: a crash cannot leave one without the other.
-        await saveRerunResult(job.file_id, job.workspace_id, suggested, staleAutoTag(latest));
       }
       await fileIntoPersonFolder(job.workspace_id, job.phone, job.file_id, suggested);
       await pool.query(`UPDATE extraction_jobs SET status='done', updated_at=now() WHERE file_id=$1`, [job.file_id]);
