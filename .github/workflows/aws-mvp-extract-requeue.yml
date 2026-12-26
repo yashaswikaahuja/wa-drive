@@ -6,8 +6,8 @@ name: AWS MVP extraction re-queue
 # (recoverStuckExtractions in backend-documents), so the AI providers are not flooded.
 #
 # Picked: files with an automatic result (never an operator-set type) that are Needs type,
-# "other", a learned type, "form", or a 10th/12th marksheet. Files with a pending or processing
-# job are left alone. The sweeper replaces the old tag only when it is the tag the old automatic
+# "other", a learned type, "form", or a 10th/12th marksheet. Files with a pending job, or one
+# processing for under 30 minutes, are left alone (an older processing job is a crashed worker's). The sweeper replaces the old tag only when it is the tag the old automatic
 # result wrote, so an operator's tag stays. Run aws-mvp-db-backup.yml before apply=true.
 # No file names, ids, names or phones are printed.
 
@@ -76,7 +76,7 @@ jobs:
                 WHERE f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'
                   AND coalesce(c.suggested->'document_type'->>'source','') <> 'operator'
                   AND (${REASON}) IS NOT NULL
-                  AND coalesce(j.status,'') NOT IN ('pending','processing')"
+                  AND NOT (coalesce(j.status,'') = 'pending' OR (j.status = 'processing' AND j.updated_at > now() - interval '30 minutes'))"
 
           echo "=== files to re-run, by workspace and reason ==="
           sql <<SQL
@@ -99,7 +99,7 @@ jobs:
           ${PICK} AND coalesce(nullif(f.drive_file_id,''), f.id::text) = f.id::text
           ON CONFLICT (file_id) DO UPDATE
             SET status='pending', attempts=0, last_error=NULL, created_at=now() - interval '10 minutes', updated_at=now()
-            WHERE extraction_jobs.status NOT IN ('pending','processing');
+            WHERE NOT (extraction_jobs.status = 'pending' OR (extraction_jobs.status = 'processing' AND extraction_jobs.updated_at > now() - interval '30 minutes'));
           SELECT status, count(*) FROM extraction_jobs WHERE workspace_id::text LIKE '${WS}%' GROUP BY 1 ORDER BY 2 DESC;
           SQL
           REMOTE
