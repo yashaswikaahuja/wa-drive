@@ -18,6 +18,9 @@ const photo = () => ({ document_type: { value: 'photo', source: 'document', conf
 let core: any;
 let saveRerunResult: (f: string, w: string, s: any) => Promise<boolean>;
 let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
+let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
+let OPERATOR_MARK_SQL: string;
+let OPERATOR_TAG_SQL: string;
 
 before(async () => {
   if (skip) return;
@@ -27,14 +30,20 @@ before(async () => {
   process.env.DATABASE_URL = url;
   core = await import('@cybercontrol/backend-core');
   core.setPool(core.createPool());
-  ({ saveRerunResult } = await import('./extraction.js'));
-  ({ setOperatorTag } = await import('@cybercontrol/backend-drive'));
-  await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache');
+  ({ saveRerunResult, upsertProfileFromExtraction } = await import('./extraction.js'));
+  ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
+  await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles');
   // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
   await core.pool.query(`CREATE TABLE drive_files (
-    id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now())`);
+    id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now(),
+    person_id UUID, person_source TEXT)`);
   await core.pool.query(`CREATE TABLE extraction_cache (
-    file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, suggested JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now())`);
+    file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, suggested JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now(),
+    person_key TEXT, phone TEXT)`);
+  // What upsertProfileFromExtraction reads and writes.
+  await core.pool.query(`CREATE TABLE profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, primary_contact_phone TEXT,
+    name TEXT, display_label TEXT, relationship TEXT, data JSONB, deleted_at TIMESTAMPTZ, merged_into UUID)`);
 });
 
 after(async () => {
@@ -128,9 +137,16 @@ test('a failing tag write rolls back the mark too', { skip }, async () => {
   assert.equal(s.cache.document_type.tagByOperator, undefined, 'no mark without the tag');
 });
 
-/** Resolves to 'pending' when `p` has not settled within `ms` (it is waiting on a lock). */
+/** Resolves to 'pending' when `p` has not settled within `ms`. */
 async function pendingAfter(p: Promise<unknown>, ms = 400): Promise<'pending' | 'settled'> {
   return Promise.race([p.then(() => 'settled' as const, () => 'settled' as const), new Promise<'pending'>((r) => setTimeout(() => r('pending'), ms))]);
+}
+
+/** Some session in this database is waiting on a lock (pending, and pending because of a lock). */
+async function lockWaits(): Promise<number> {
+  return Number((await core.pool.query(
+    `SELECT count(*) n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+  )).rows[0].n);
 }
 
 test('the re-run takes the row lock: it waits for an operator tag in progress, then keeps it', { skip }, async () => {
@@ -142,8 +158,9 @@ test('the re-run takes the row lock: it waits for an operator tag in progress, t
     await op.query('SELECT 1 FROM drive_files WHERE id = $1 FOR UPDATE', ['race1']);
     const rerun = saveRerunResult('race1', WS, photo());
     assert.equal(await pendingAfter(rerun), 'pending', 'saveRerunResult must wait for the file row lock');
-    await op.query(`UPDATE extraction_cache SET suggested = jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb) WHERE file_id = $1`, ['race1']);
-    await op.query('UPDATE drive_files SET tag = $1 WHERE id = $2', ['Form', 'race1']);
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
+    await op.query(OPERATOR_MARK_SQL, ['race1', WS]);
+    await op.query(OPERATOR_TAG_SQL, ['Form', 'race1', WS]);
     await op.query('COMMIT');
     assert.equal(await rerun, true);
   } finally {
@@ -163,6 +180,7 @@ test('setOperatorTag takes the row lock: it waits for a re-run in progress, then
     await rr.query('SELECT tag FROM drive_files WHERE id = $1 FOR UPDATE', ['race2']);
     const manual = setOperatorTag('race2', WS, 'Aadhaar');
     assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
     await rr.query(`UPDATE extraction_cache SET suggested = $1 WHERE file_id = $2`, [JSON.stringify(photo()), 'race2']);
     await rr.query('UPDATE drive_files SET tag = $1 WHERE id = $2', ['Photo', 'race2']);
     await rr.query('COMMIT');
@@ -186,6 +204,7 @@ test('no cache row at the re-run read: an operator type saved meanwhile is not o
     await x.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', ['optype-late', WS, JSON.stringify(op)]);
     const rerun = saveRerunResult('optype-late', WS, photo());
     assert.equal(await pendingAfter(rerun), 'pending', 'the insert waits on the uncommitted key');
+    assert.ok(await lockWaits() >= 1, 'and it waits on a lock');
     await x.query('COMMIT');
     assert.equal(await rerun, false, 'nothing saved over the operator type');
   } finally {
@@ -194,4 +213,29 @@ test('no cache row at the re-run read: an operator type saved meanwhile is not o
   const s = await state('optype-late');
   assert.deepEqual(s.cache, op);
   assert.equal(s.tag, null, 'no tag written either');
+});
+test('profile filing locks the file row before the cache row (same order as the tag route)', { skip }, async () => {
+  await file('filing', null, { document_type: { value: 'aadhaar', source: 'document' } });
+  const holder = await core.pool.connect();
+  const probe = await core.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM drive_files WHERE id = $1 FOR UPDATE', ['filing']);
+    // A made-up test phone and name, not customer data.
+    const filed = upsertProfileFromExtraction(WS, '9000000001', { name: { value: 'Test Person' } }, 'filing');
+    assert.equal(await pendingAfter(filed), 'pending', 'filing waits for the file row');
+    assert.ok(await lockWaits() >= 1, 'on a lock');
+    // While it waits it must not hold the cache row: with the cache first this would fail.
+    await probe.query('BEGIN');
+    await probe.query('SELECT 1 FROM extraction_cache WHERE file_id = $1 FOR UPDATE NOWAIT', ['filing']);
+    await probe.query('ROLLBACK');
+    await holder.query('COMMIT');
+    assert.ok(await filed, 'the person was created');
+  } finally {
+    holder.release();
+    probe.release();
+  }
+  const row = (await core.pool.query('SELECT f.person_id, c.person_key FROM drive_files f JOIN extraction_cache c ON c.file_id = f.id WHERE f.id = $1', ['filing'])).rows[0];
+  assert.ok(row.person_id, 'filed under the person');
+  assert.equal(row.person_key, 'testperson');
 });

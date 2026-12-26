@@ -26,8 +26,11 @@ backend-documents `saveRerunResult` takes the same lock), so they succeed or fai
 failure returns 500, never `ok: true` with an unprotected tag. The transaction is
 `setOperatorTag(fileId, workspaceId, tag)` (`src/operator-tag.ts`, exported), tested against
 Postgres in backend-documents `src/rerun.integration.test.ts`. A file not in the workspace is a
-404, a tag over `TAG_MAX_LENGTH` (64, the column size) a 400. Lock order everywhere: the
-`drive_files` row, then its `extraction_cache` row.
+404, a tag over `TAG_MAX_LENGTH` (64 characters, the column size, counted as Postgres counts them)
+a 400; the tag is saved trimmed. Lock order: every transaction that locks both a file's
+`drive_files` row and its `extraction_cache` row takes the file row first (this route,
+backend-documents `saveRerunResult` and `upsertProfileFromExtraction`, backend-customers person
+merge), so they cannot deadlock; the order is per file, not across files.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

@@ -2,7 +2,9 @@ name: Documents DB tests
 
 # backend-documents tests against a real Postgres: the re-run's saveRerunResult and the Drive tag
 # route's setOperatorTag (row locks, transactions, plain-string upgrade). Without the database
-# these tests are skipped (src/rerun.integration.test.ts).
+# these tests are skipped (src/rerun.integration.test.ts); here a skipped test fails the job, so the
+# package must not skip tests on purpose. Paths: the packages whose transactions take the file and
+# cache row locks (documents, drive, customers person folders, process) and backend-core.
 
 on:
   pull_request:
@@ -11,6 +13,8 @@ on:
       - 'packages/backend-documents/**'
       - 'packages/backend-drive/**'
       - 'packages/backend-core/**'
+      - 'packages/backend-customers/**'
+      - 'packages/backend-process/**'
       - '.github/workflows/documents-db-ci.yml'
   push:
     branches: [master]
@@ -18,6 +22,8 @@ on:
       - 'packages/backend-documents/**'
       - 'packages/backend-drive/**'
       - 'packages/backend-core/**'
+      - 'packages/backend-customers/**'
+      - 'packages/backend-process/**'
       - '.github/workflows/documents-db-ci.yml'
   workflow_dispatch:
 
@@ -60,7 +66,8 @@ jobs:
           set -o pipefail
           pnpm --filter @cybercontrol/backend-documents test 2>&1 | tee test-output.txt
           # A skipped test here means the database tests did not run: fail instead of passing green.
-          if grep -Eq '^# skipped [1-9]' test-output.txt || ! grep -Eq '^# skipped 0$' test-output.txt; then
+          # Both summary forms: TAP (`# skipped 0`, Node 22 to a pipe) and the spec reporter (`ℹ skipped 0`).
+          if grep -Eq '^(# |ℹ )skipped [1-9]' test-output.txt || ! grep -Eq '^(# |ℹ )skipped 0$' test-output.txt; then
             echo "::error::tests were skipped (or no test summary found): the DB tests must run here"
             exit 1
           fi
