@@ -681,7 +681,9 @@ export function tagForSuggested(suggested: any): string | null {
  * before #553 becomes "Photo"). Null for an operator-set type: its tag is the operator's.
  */
 export function staleAutoTag(prev: any): string | null {
-  if (!prev || prev.document_type?.source === 'operator' || prev.document_type?.tagByOperator) return null;
+  const dt = prev?.document_type;
+  // An old row with a plain-string type cannot carry the operator mark: keep its tag.
+  if (!dt || typeof dt !== 'object' || dt.source === 'operator' || dt.tagByOperator) return null;
   return tagForSuggested(prev);
 }
 
