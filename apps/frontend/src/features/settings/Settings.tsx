@@ -1,7 +1,8 @@
 /**
  * Settings (/app/settings). What an operator checks first comes first:
  * Connections (WhatsApp, the Chrome extension, Google Drive), then the account, contact
- * verification, how the Hub looks, the AI privacy gate (admins), and About. Styles: settings.css.
+ * verification, how the Hub looks, the AI privacy gate (admins), AI apps in the Hub (AiAppsCard), and About.
+ * Styles: settings.css.
  */
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -22,6 +23,7 @@ import {
   setThemePreference,
   type ThemePreference,
 } from '../../shared/theme';
+import AiAppsCard from './AiAppsCard';
 import './settings.css';
 
 const THEME_OPTIONS: { id: ThemePreference; label: string; Icon: typeof Sun }[] = [
@@ -424,6 +426,9 @@ export default function Settings() {
             Passwords, OTPs, CAPTCHA answers and payment details are never given to AI agents. Sharing a screenshot is a separate permission.
           </p>
         </section>
+
+        {/* Hub tools for AI apps (ADR-0015) */}
+        <AiAppsCard isAdmin={isAdmin} userId={user?.id || ''} style={reveal(7)} />
       </div>
 
       {verifyChannel && vstatus && (
