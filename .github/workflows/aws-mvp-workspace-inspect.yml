@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       workspace_prefix:
-        description: "Workspace id prefix (1-8 hex characters)"
+        description: "Workspace id prefix (8 hex characters)"
         required: true
 
 permissions:
@@ -26,8 +26,9 @@ jobs:
           WS: ${{ github.event.inputs.workspace_prefix }}
         run: |
           set -euo pipefail
-          # WS goes into a remote shell and SQL; allow only a hex prefix.
-          [[ "$WS" =~ ^[0-9a-f]{1,8}$ ]] || { echo "::error::workspace_prefix must be 1-8 hex characters"; exit 1; }
+          # WS goes into a remote shell and SQL; allow only a full 8-character hex prefix (a short one
+          # would match, and print, other workspaces too).
+          [[ "$WS" =~ ^[0-9a-f]{8}$ ]] || { echo "::error::workspace_prefix must be 8 hex characters"; exit 1; }
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
           chmod 600 ~/.ssh/aws.pem
@@ -38,6 +39,8 @@ jobs:
           sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' | mask; }
           # Repeated reconnect lines differ only by time and attempt=N; collapse runs of them
           # (first time kept, [xN] = how many in a row).
+          n=$(echo "SELECT count(*) FROM workspaces WHERE id::text LIKE '${WS}%';" | docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA')
+          [ "$n" = "1" ] || { echo "::error::prefix matches $n workspaces, need exactly 1"; exit 1; }
           squash() { sed -E 's/attempt=[0-9]+/attempt=N/' | awk '{ts=$1; $1=""; if ($0==prev) {n++} else { if (n) print pts " [x" n "]" prev; prev=$0; pts=ts; n=1 } } END { if (n) print pts " [x" n "]" prev }'; }
 
           echo "=== workspace ==="
