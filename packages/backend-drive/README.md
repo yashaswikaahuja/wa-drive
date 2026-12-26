@@ -17,6 +17,10 @@ Per-cafe Google Drive: OAuth linking, the file list, download and thumbnail prox
 deletes. Documents live in the cafe's own Drive (`drive.file` scope); tokens are in
 `workspace_secrets`, one set per workspace, with no shared fallback.
 
+Tags: `PATCH /api/drive/files/:id/tag` also sets `document_type.tagByOperator` on the file's cached
+extraction, so a re-run of the document typing never replaces the operator's tag, even one equal
+to the tag the AI had written (backend-documents `staleAutoTag`).
+
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google
    consent URL whose `state` is a 10-minute purpose token naming the admin's own workspace.

@@ -44,6 +44,15 @@
   operator's result stores `document_type.aiGuess` = `{ value, confidence, needsType }` from the
   cached AI result before it (a second correction keeps the first guess). The extraction inspect
   workflow counts AI type against operator type from it. Test: `src/ai-guess.test.ts`.
+- **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`):
+  a job whose file has an operator-set type is marked done without a new AI call. Otherwise the
+  new tag may replace the tag the earlier automatic result wrote (`staleAutoTag`), so a selfie
+  tagged "Other" before the photo fix becomes "Photo"; an operator's tag is never replaced. Test:
+  `src/stale-tag.test.ts`. The tag update checks the operator mark in SQL when it writes, and the
+  result is checked again after the AI call: an operator type set meanwhile wins, and a tag that
+  survived and is not the new automatic one is marked `tagByOperator` (`operatorTagKept`).
+  `cacheExtraction` keeps an existing `tagByOperator` mark when it rewrites a result, and no
+  automatic tag (not even over "Needs type") is written over a marked file.
 
 Document extraction (classify, typed field read, cache, profile upsert) lives in
 `src/extraction.ts`. Only the Aadhaar QR order is described here so far:

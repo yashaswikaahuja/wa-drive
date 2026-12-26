@@ -218,6 +218,14 @@ router.patch('/files/:id/tag', authMiddleware, async (req: any, res) => {
   const { tag } = req.body;
   if (!tag) return res.status(400).json({ error: 'tag required' });
   try {
+    // Mark the tag as the operator's, so a re-run of the typing never replaces it, even when it
+    // equals the tag the AI had written (backend-documents staleAutoTag). The mark is written
+    // first: a re-run's tag update checks it, so it can never land between the two writes.
+    await pool.query(
+      `UPDATE extraction_cache SET suggested = jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb)
+       WHERE file_id = $1 AND workspace_id = $2 AND jsonb_typeof(suggested->'document_type') = 'object'`,
+      [req.params.id, req.user.workspaceId],
+    ).catch(() => {});
     await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, req.params.id, req.user.workspaceId]);
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
