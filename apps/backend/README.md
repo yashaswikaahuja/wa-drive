@@ -14,7 +14,7 @@ CyberControl API hub (no WhatsApp/Puppeteer)
 
 ## Purpose and rules
 
-- `/api/operator-mcp` mounts `@cybercontrol/backend-operator-mcp` (Hub tools for the cyb-ext MCP server, ADR-0015). It needs `OPERATOR_MCP_SECRET`, shared only with extension-service; unset, every call is refused. Migration `029_operator_mcp.sql` adds its settings and audit tables.
+- `/api/operator-mcp` mounts `@cybercontrol/backend-operator-mcp` (Hub tools for the cyb-ext MCP server, ADR-0015). It needs `OPERATOR_MCP_SECRET`, shared only with extension-service; unset, every call is refused. Migrations `029_operator_mcp.sql` and `030_operator_mcp_review_grants.sql` add its settings, audit and review-grant tables. `/api/ai-apps` (same package) is the Settings -> AI apps API for the web app.
 
 The Hub API process. `src/index.ts` builds the pool, CORS, mounts the `backend-*` routers under
 `/api`, starts Socket.IO and the background schedulers, and runs the separate tailnet-only

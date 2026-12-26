@@ -33,7 +33,7 @@ import whatsappRoutes from '@cybercontrol/backend-whatsapp';
 import customersRoutes from '@cybercontrol/backend-customers';
 import jobsRoutes from '@cybercontrol/backend-jobs';
 import dashboardRoutes from '@cybercontrol/backend-dashboard';
-import operatorMcpRoutes from '@cybercontrol/backend-operator-mcp';
+import operatorMcpRoutes, { aiAppsRoutes } from '@cybercontrol/backend-operator-mcp';
 import formsRoutes from '@cybercontrol/backend-forms';
 import usersRoutes from '@cybercontrol/backend-users';
 import ownerRoutes from '@cybercontrol/backend-owner';
@@ -106,6 +106,8 @@ app.use('/api/jobs', jobsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 // Hub tools for the cyb-ext MCP server; called only by extension-service (ADR-0015).
 app.use('/api/operator-mcp', operatorMcpRoutes());
+// Settings -> AI apps (switches, review grants, AI activity) for the Hub web app.
+app.use('/api/ai-apps', aiAppsRoutes());
 app.use('/api/forms', formsRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/address', addressRoutes);

@@ -20,7 +20,8 @@
     "@cybercontrol/backend-documents": "workspace:*",
     "@cybercontrol/backend-drive": "workspace:*",
     "express": "^4.18.2",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

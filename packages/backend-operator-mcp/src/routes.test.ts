@@ -21,6 +21,9 @@ const mcpToken = (extra: Record<string, unknown> = {}) => jwt.sign({
 let settingsRow: any = null;
 let userActive = true;
 let loggedIn = true;
+let grantRows: any[] = [];
+const grantInserts: any[][] = [];
+const viewed: any[] = [];
 const calls: { sql: string; params: any[] }[] = [];
 const audits: any[][] = [];
 async function q(sql: string, params: any[] = []) {
@@ -29,6 +32,10 @@ async function q(sql: string, params: any[] = []) {
     return { rows: userActive && params[0] === USER && params[1] === WS ? [{ role: 'operator', plan: 'free' }] : [] };
   }
   if (/FROM auth_sessions/.test(sql)) return { rows: loggedIn && params[0] === USER ? [{ '?column?': 1 }] : [] };
+  if (/FROM operator_mcp_review_grants/.test(sql)) return { rows: params[0] === WS && params[1] === 'sess-1' && params[2] === 'client-1' ? grantRows : [] };
+  if (/UPDATE operator_mcp_review_grants SET status = 'denied'/.test(sql)) return { rows: [] };
+  if (/INSERT INTO operator_mcp_review_grants/.test(sql)) { grantInserts.push(params); return { rows: [{ id: '55555555-5555-5555-5555-555555555555' }] }; }
+  if (/SELECT mime_type FROM drive_files/.test(sql)) return { rows: params[0] === WS && params[1] === FILE ? [{ mime_type: 'image/jpeg' }] : [] };
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: settingsRow ? [settingsRow] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
   if (/FROM whatsapp_numbers/.test(sql)) return { rows: [{ phone: '919876543210', last_connected_at: new Date('2026-12-25T07:40:00Z'), disconnected_at: null }] };
@@ -69,6 +76,7 @@ before(async () => {
   app.use('/api/operator-mcp', createOperatorMcpRouter({
     q: q as any,
     driveStatus: async () => ({ connected: true }),
+    viewFile: async (ws: string, fileId: string, _m: any, page: number) => { viewed.push([ws, fileId, page]); return { data: Buffer.from('jpegbytes'), page, pages: 1 }; },
     conflicts: async () => [{ field: 'name', kind: 'differs', values: [{ value: 'Ram', sources: [{ documentId: FILE }] }, { value: 'Raam', sources: [{ documentId: 'other_file_123' }] }] }],
     secret: () => SECRET,
     jwtSecret: JWT,
@@ -118,13 +126,13 @@ test('a deleted or moved user is refused, and the owner switch turns the tools o
   settingsRow = null;
 });
 
-test('tools/list has only hub_ read tools, no destructive ones', async () => {
+test('tools/list has hub_ tools only, none destructive', async () => {
   const res = await fetch(`${base}/tools`, { headers: { authorization: `Bearer ${mcpToken()}`, 'x-operator-mcp-secret': SECRET } });
   const { tools } = await res.json() as any;
   const names = tools.map((t: any) => t.name);
-  assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity']);
+  assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity', 'hub_request_review', 'hub_view_file']);
   for (const t of tools) {
-    assert.equal(t.annotations.readOnlyHint, true);
+    assert.equal(t.annotations.readOnlyHint, t.name !== 'hub_request_review');
     assert.equal(t.annotations.destructiveHint, false);
     assert.equal('run' in t, false);
   }
@@ -197,4 +205,58 @@ test('every call is audited with metadata only', async () => {
   assert.deepEqual([ws, user, client, session, tool, target, outcome], [WS, USER, 'client-1', 'sess-1', 'hub_get_file', FILE, 'ok']);
   assert.equal(audits[1]![6], 'invalid_arguments');
   for (const row of audits) assert.equal(row.length, 8, 'no argument values are stored');
+});
+
+test('review grants: request needs the switch; an approved grant unmasks only its categories', async () => {
+  settingsRow = null; // default: grants off
+  let r = await (await call('hub_request_review', { categories: ['government_id'], hours: 2 })).json() as any;
+  assert.match(r.content[0].text, /review_grants_disabled/);
+  settingsRow = { tools_enabled: true, writes_enabled: true, review_grants_enabled: true };
+  for (const bad of [{ categories: ['everything'], hours: 2 }, { categories: ['address'], hours: 9 }, { categories: [], hours: 1 }]) {
+    r = await (await call('hub_request_review', bad)).json() as any;
+    assert.match(r.content[0].text, /invalid_arguments/, JSON.stringify(bad));
+  }
+  grantInserts.length = 0;
+  r = await (await call('hub_request_review', { categories: ['government_id', 'customer_identity'], hours: 2 })).json() as any;
+  assert.equal(r.structuredContent.status, 'pending');
+  assert.deepEqual(grantInserts[0]!.slice(0, 7), [WS, USER, 'client-1', 'Test AI', 'sess-1', ['government_id', 'customer_identity'], 2]);
+
+  // Still pending: masked.
+  let f = (await data(await call('hub_get_file', { fileId: FILE })));
+  assert.equal(f.fields.find((x: any) => x.key === 'aadhaar_number').value, 'XXXX XXXX 1234');
+
+  grantRows = [{ categories: ['government_id', 'customer_identity'] }];
+  f = await data(await call('hub_get_file', { fileId: FILE }));
+  const byKey = Object.fromEntries(f.fields.map((x: any) => [x.key, x]));
+  assert.equal(byKey.aadhaar_number.value, '234567891234');
+  assert.equal(byKey.name.value, 'Ram Kumar');
+  assert.equal(byKey.dob.shape, 'date', 'date_of_birth was not granted');
+  assert.equal(byKey.address.shape, 'text, 3 words');
+  assert.equal(f.phone, '******3210', 'contact_details was not granted');
+  assert.equal(f.untrusted.tag, 'Salary Slip', 'model text only inside untrusted');
+  assert.equal(f.masked, true, 'not every category granted');
+
+  // The owner switch off: the grant stops counting at once.
+  settingsRow = { tools_enabled: true, writes_enabled: true, review_grants_enabled: false };
+  f = await data(await call('hub_get_file', { fileId: FILE }));
+  assert.equal(f.fields.find((x: any) => x.key === 'aadhaar_number').value, 'XXXX XXXX 1234');
+  grantRows = []; settingsRow = null;
+});
+
+test('hub_view_file needs document_images and only shows this workspace\'s files', async () => {
+  settingsRow = { tools_enabled: true, writes_enabled: true, review_grants_enabled: true };
+  grantRows = [{ categories: ['government_id'] }];
+  let r = await (await call('hub_view_file', { fileId: FILE })).json() as any;
+  assert.match(r.content[0].text, /review_grant_required/);
+  assert.equal(viewed.length, 0);
+  grantRows = [{ categories: ['document_images'] }];
+  r = await (await call('hub_view_file', { fileId: FILE, page: 1 })).json() as any;
+  assert.equal(r.content[1].type, 'image');
+  assert.equal(Buffer.from(r.content[1].data, 'base64').toString(), 'jpegbytes');
+  assert.deepEqual(viewed[0], [WS, FILE, 1]);
+  r = await (await call('hub_view_file', { fileId: 'someone_elses_file' })).json() as any;
+  assert.match(r.content[0].text, /not_found/);
+  r = await (await call('hub_view_file', { fileId: FILE, page: 4 })).json() as any;
+  assert.match(r.content[0].text, /invalid_arguments/);
+  grantRows = []; settingsRow = null;
 });

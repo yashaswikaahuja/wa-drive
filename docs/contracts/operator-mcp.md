@@ -126,6 +126,16 @@ Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`,
 target id, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 
+## Settings -> AI apps API (Hub web app, `/api/ai-apps`, normal Hub login)
+
+| Route | Who | Does |
+|---|---|---|
+| `GET /settings` | any user | `{ toolsEnabled, writesEnabled, reviewGrantsEnabled }` |
+| `PUT /settings` | admin | Changes any of the three booleans. Turning review grants off revokes pending and approved grants. |
+| `GET /reviews` | any user | Pending and approved grants, plus the last 7 days: client name, categories, hours, status, times, requester |
+| `POST /reviews/:id/approve` | requester or admin | Pending only, and the switch must be on: `expiresAt = now + hours` |
+| `POST /reviews/:id/deny` / `revoke` | requester or admin | Deny a pending request; revoke a pending or approved grant |
+| `GET /activity?limit=` | any user | Audit rows: tool, outcome, target id, duration, time, user |
 ## Settings (Hub-owned)
 
 Table `operator_mcp_settings`: `workspace_id` (primary key), `tools_enabled` (default true),
