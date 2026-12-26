@@ -813,8 +813,11 @@ export async function saveRerunResult(fileId: string, workspaceId: string, sugge
  *   operator's, because no automatic path writes a tag before its result. It is marked
  *   `tagByOperator`, so a later re-run cannot take it for the old automatic tag.
  * - Rewrite: an existing mark survives, even one written after the new result was computed.
+ * Returns false when the write failed and was rolled back (the error is logged, not thrown).
+ * A caller must then write no tag of its own: a real tag with no stored result is taken as the
+ * operator's by the next first write.
  */
-export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<void> {
+export async function cacheExtraction(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
   let client: any = null;
   let broken = false;
   try {
@@ -850,9 +853,11 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
       );
     }
     await client.query('COMMIT');
+    return true;
   } catch (e: any) {
     if (client) broken = await client.query('ROLLBACK').then(() => false, () => true);
     console.warn('[extract] cache write failed:', e.message);
+    return false;
   } finally {
     client?.release(broken);
   }
@@ -999,7 +1004,8 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
       if (needsType) {
         // The result before the tag: a real tag with no stored result counts as the operator's
         // (operatorOwnsTag), so a crash between the two must not leave an automatic one like that.
-        await cacheExtraction(fileId, workspaceId, suggested);
+        // A failed write must not either: retry instead (the durable job stays pending).
+        if (!(await cacheExtraction(fileId, workspaceId, suggested))) throw new Error('cache write failed, not tagging');
         try {
           await tagFile(fileId, workspaceId, suggested);
         } catch {}
@@ -1011,8 +1017,8 @@ export function autoExtractInBackground(buffer: Buffer, fileId: string, workspac
         return;
       }
       if (Object.keys(suggested).length > 0) {
-        // The result before the tag (see the needs-type branch above).
-        await cacheExtraction(fileId, workspaceId, suggested);
+        // The result before the tag, and no tag without it (see the needs-type branch above).
+        if (!(await cacheExtraction(fileId, workspaceId, suggested))) throw new Error('cache write failed, not tagging');
         if (docType) {
           try { await tagFile(fileId, workspaceId, suggested); } catch {}
         }

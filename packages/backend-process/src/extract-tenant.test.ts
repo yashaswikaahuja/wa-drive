@@ -9,6 +9,10 @@ import router from './routes.js';
 const calls: Array<{ sql: string; params: any[] }> = [];
 const owners: Record<string, string> = { 'file-a': 'ws-a', 'file-b': 'ws-b' };
 const fakePool: any = {
+  // cacheExtraction runs in a transaction on its own client; record its statements in `calls` too.
+  async connect() {
+    return { query: (sql: string, params: any[] = []) => fakePool.query(sql, params), release() {} };
+  },
   async query(sql: string, params: any[] = []) {
     calls.push({ sql, params });
     if (/FROM drive_files WHERE \(id::text = \$1 OR drive_file_id = \$1\) AND workspace_id = \$2/.test(sql)) {
@@ -68,7 +72,8 @@ test('no workspace on the request is refused', async () => {
 test('cache writes never take over another workspace row', async () => {
   const { cacheExtraction } = await import('@cybercontrol/backend-documents');
   calls.length = 0;
-  await cacheExtraction('file-b', 'ws-a', { document_type: { value: 'aadhaar' } });
+  const saved = await cacheExtraction('file-b', 'ws-a', { document_type: { value: 'aadhaar' } });
+  assert.equal(saved, true);
   const insert = calls.find((c) => /INSERT INTO extraction_cache/.test(c.sql));
   assert.match(insert!.sql, /WHERE extraction_cache\.workspace_id = EXCLUDED\.workspace_id/);
   const tag = calls.find((c) => /UPDATE drive_files SET tag/.test(c.sql));

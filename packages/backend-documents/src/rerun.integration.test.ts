@@ -18,7 +18,7 @@ const photo = () => ({ document_type: { value: 'photo', source: 'document', conf
 
 let core: any;
 let saveRerunResult: (f: string, w: string, s: any) => Promise<boolean>;
-let cacheExtraction: (f: string, w: string, s: any) => Promise<void>;
+let cacheExtraction: (f: string, w: string, s: any) => Promise<boolean>;
 let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
 let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
 let OPERATOR_MARK_SQL: string;
