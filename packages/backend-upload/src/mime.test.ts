@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sniffMime } from './mime.js';
+
+const pad = (head: number[] | string) => Buffer.concat([typeof head === 'string' ? Buffer.from(head, 'latin1') : Buffer.from(head), Buffer.alloc(16)]);
+
+test('generic types are read from the first bytes', () => {
+  assert.equal(sniffMime(pad([0xff, 0xd8, 0xff, 0xe0]), 'application/octet-stream'), 'image/jpeg');
+  assert.equal(sniffMime(pad([0x89, 0x50, 0x4e, 0x47]), ''), 'image/png');
+  assert.equal(sniffMime(pad('%PDF-1.7'), undefined), 'application/pdf');
+  assert.equal(sniffMime(pad('RIFF\0\0\0\0WEBP'), 'application/octet-stream'), 'image/webp');
+  assert.equal(sniffMime(pad('\0\0\0\x18ftypheic'), 'application/octet-stream'), 'image/heic');
+  assert.equal(sniffMime(pad('OggS'), 'application/octet-stream'), 'audio/ogg');
+  assert.equal(sniffMime(pad('hello world'), 'application/octet-stream'), 'application/octet-stream');
+});
+
+test('a specific declared type is kept', () => {
+  assert.equal(sniffMime(pad([0xff, 0xd8, 0xff]), 'application/vnd.ms-excel'), 'application/vnd.ms-excel');
+  assert.equal(sniffMime(pad('%PDF'), 'IMAGE/JPEG'), 'image/jpeg');
+});
