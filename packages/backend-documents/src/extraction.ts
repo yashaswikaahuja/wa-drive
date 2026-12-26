@@ -40,14 +40,15 @@ calls itself something longer. Distinguishing cues:
 - form: a paper or printed application form for ONE applicant, with fields to fill (name, father's name,
   address...), blank or filled. A residence/caste/income certificate is "certificate", not form.
 - photo: a person's photo/selfie/passport photo (no document). signature: a signature image.
-- other: everything that is not one person's document. Always "other", whatever words or numbers it shows:
+- other: everything that is not a personal or family document. Always "other", whatever words or numbers it shows:
   phone/app screenshots (recharge, Airtel/Jio, SIM port/MNP, UPI/PhonePe/Paytm, payment or bill receipts,
   SMS, WhatsApp chats, error logs), newspapers and news, job or recruitment notices and posters,
   advertisements and offers, greetings and invitations, religious images, product boxes, lottery tickets,
   guess papers and study notes, street/site/group photos.
   A notice or advert that only MENTIONS Aadhaar, Ayushman, a driving licence or a certificate is "other".
 
-Pick an ID type only when the image IS that document of one person (its number and holder's name are on it).
+Pick an ID type only when the image IS that document of its holder (its number and the holder's name are on it).
+A ration card listing a whole family is still ration_card.
 confidence is 0..1 (how sure).
 Return ONLY the JSON.`;
 }
@@ -698,7 +699,8 @@ export async function cacheExtraction(fileId: string, workspaceId: string, sugge
     );
     // Tag the file from its detected document_type (works for PDFs and images alike)
     const label = tagForSuggested(suggested);
-    if (label) await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND tag IS NULL', [label, fileId, workspaceId]);
+    // Replaces the "Needs type" placeholder too (re-extract from /process/extract), never an operator's tag.
+    if (label) await pool.query(`UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3 AND (tag IS NULL OR tag = 'Needs type')`, [label, fileId, workspaceId]);
   } catch (e: any) { console.warn('[extract] cache write failed:', e.message); }
 }
 
