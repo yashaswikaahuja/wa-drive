@@ -11,6 +11,7 @@ import { pool } from '@cybercontrol/backend-core';
  */
 export async function setOperatorTag(fileId: string, workspaceId: string, tag: string): Promise<boolean> {
   const client = await pool.connect();
+  let broken = false;
   try {
     await client.query('BEGIN');
     const found = await client.query(
@@ -30,9 +31,13 @@ export async function setOperatorTag(fileId: string, workspaceId: string, tag: s
     await client.query('COMMIT');
     return true;
   } catch (e) {
-    await client.query('ROLLBACK').catch(() => {});
+    // A connection whose ROLLBACK failed is dropped, not handed back to the pool.
+    broken = await client.query('ROLLBACK').then(() => false, () => true);
     throw e;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
+
+/** drive_files.tag is VARCHAR(64). */
+export const TAG_MAX_LENGTH = 64;

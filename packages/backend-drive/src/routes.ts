@@ -2,7 +2,7 @@ import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, requireRole, signPurposeToken, verifyPurposeToken, APP_ORIGIN } from '@cybercontrol/backend-core';
 import { oauth2Client, getDriveForWorkspace, fetchDriveThumbnail, clearDriveRevoked, checkDriveGrant } from './service.js';
 import { parseFitQuery, fitFile, FIT_MAX_BYTES, type FitResult } from './fit.js';
-import { setOperatorTag } from './operator-tag.js';
+import { setOperatorTag, TAG_MAX_LENGTH } from './operator-tag.js';
 
 const router: ExpressRouter = Router();
 
@@ -216,12 +216,15 @@ export default router;
 
 // Tag a file with document category (Hub badge). Prefer POST /process/set-document-type for typed extract.
 router.patch('/files/:id/tag', authMiddleware, async (req: any, res) => {
-  const { tag } = req.body;
+  const tag = typeof req.body?.tag === 'string' ? req.body.tag.trim() : '';
   if (!tag) return res.status(400).json({ error: 'tag required' });
+  if (tag.length > TAG_MAX_LENGTH) return res.status(400).json({ error: `tag is at most ${TAG_MAX_LENGTH} characters` });
   try {
     // Mark and tag together, under the file's row lock (operator-tag.ts). A failure is a 500,
     // never a silent success with an unprotected tag.
-    await setOperatorTag(req.params.id, req.user.workspaceId, tag);
+    if (!(await setOperatorTag(req.params.id, req.user.workspaceId, tag))) {
+      return res.status(404).json({ error: 'Document not found' });
+    }
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });

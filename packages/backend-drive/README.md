@@ -25,7 +25,9 @@ The mark and the tag are saved in one transaction that locks the file's row firs
 backend-documents `saveRerunResult` takes the same lock), so they succeed or fail together; a
 failure returns 500, never `ok: true` with an unprotected tag. The transaction is
 `setOperatorTag(fileId, workspaceId, tag)` (`src/operator-tag.ts`, exported), tested against
-Postgres in backend-documents `src/rerun.integration.test.ts`.
+Postgres in backend-documents `src/rerun.integration.test.ts`. A file not in the workspace is a
+404, a tag over `TAG_MAX_LENGTH` (64, the column size) a 400. Lock order everywhere: the
+`drive_files` row, then its `extraction_cache` row.
 
 Linking Drive:
 1. A cafe admin calls `POST /api/drive/auth-url` (login + admin role). The response holds a Google

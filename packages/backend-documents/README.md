@@ -61,7 +61,11 @@
   automatic tag (not even over "Needs type") is written over a marked file. Test:
   `src/stale-tag.test.ts`; against a real Postgres (row locks, both orders of a race with the
   tag route, plain-string upgrade, rollback) `src/rerun.integration.test.ts`, run by the
-  "Documents DB tests" workflow and skipped without `DOCUMENTS_TEST_DATABASE_URL`. The first
+  "Documents DB tests" workflow and skipped without `DOCUMENTS_TEST_DATABASE_URL` (the workflow
+  fails if any test is skipped; the test refuses a database whose name does not end in `_test`).
+  The re-run's cache write never goes over a `source = 'operator'` row, even one saved after its
+  read (nothing is written then). Lock order, also in `upsertProfileFromExtraction`: the
+  `drive_files` row, then its `extraction_cache` row, so these transactions cannot deadlock. The first
   read of the stored result throws on error (no `getCachedExtraction`), so a failed read sends
   the job back to pending instead of spending an AI call on an operator's file.
 Document extraction (classify, typed field read, cache, profile upsert) lives in

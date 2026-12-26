@@ -21,15 +21,18 @@ let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
 
 before(async () => {
   if (skip) return;
+  // The tables below are dropped: only a database named *_test is accepted.
+  const dbName = decodeURIComponent(new URL(String(url)).pathname.replace(/^\//, ''));
+  if (!/_test$/.test(dbName)) throw new Error(`refusing to drop tables in "${dbName}": the database name must end in _test`);
   process.env.DATABASE_URL = url;
   core = await import('@cybercontrol/backend-core');
   core.setPool(core.createPool());
   ({ saveRerunResult } = await import('./extraction.js'));
   ({ setOperatorTag } = await import('@cybercontrol/backend-drive'));
   await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache');
-  // The columns these two paths use, with the production types (migrations 016, extraction_cache).
+  // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
   await core.pool.query(`CREATE TABLE drive_files (
-    id TEXT PRIMARY KEY, workspace_id UUID, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now())`);
+    id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, tag VARCHAR(64), uploaded_at TIMESTAMPTZ DEFAULT now())`);
   await core.pool.query(`CREATE TABLE extraction_cache (
     file_id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, suggested JSONB NOT NULL, created_at TIMESTAMPTZ DEFAULT now())`);
 });
@@ -125,15 +128,20 @@ test('a failing tag write rolls back the mark too', { skip }, async () => {
   assert.equal(s.cache.document_type.tagByOperator, undefined, 'no mark without the tag');
 });
 
-test('an operator tag holding the row lock wins over a re-run that waits for it', { skip }, async () => {
+/** Resolves to 'pending' when `p` has not settled within `ms` (it is waiting on a lock). */
+async function pendingAfter(p: Promise<unknown>, ms = 400): Promise<'pending' | 'settled'> {
+  return Promise.race([p.then(() => 'settled' as const, () => 'settled' as const), new Promise<'pending'>((r) => setTimeout(() => r('pending'), ms))]);
+}
+
+test('the re-run takes the row lock: it waits for an operator tag in progress, then keeps it', { skip }, async () => {
   await file('race1', 'Form', { document_type: { value: 'form', source: 'document' } });
   const op = await core.pool.connect();
   try {
-    // The tag route's transaction, held open: row locked, then mark and tag.
+    // The tag route's transaction (setOperatorTag's statements), held open with the row locked.
     await op.query('BEGIN');
     await op.query('SELECT 1 FROM drive_files WHERE id = $1 FOR UPDATE', ['race1']);
     const rerun = saveRerunResult('race1', WS, photo());
-    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await pendingAfter(rerun), 'pending', 'saveRerunResult must wait for the file row lock');
     await op.query(`UPDATE extraction_cache SET suggested = jsonb_set(suggested, '{document_type,tagByOperator}', 'true'::jsonb) WHERE file_id = $1`, ['race1']);
     await op.query('UPDATE drive_files SET tag = $1 WHERE id = $2', ['Form', 'race1']);
     await op.query('COMMIT');
@@ -142,19 +150,19 @@ test('an operator tag holding the row lock wins over a re-run that waits for it'
     op.release();
   }
   const s = await state('race1');
-  assert.equal(s.tag, 'Form', 'the re-run saw the committed mark under the lock');
+  assert.equal(s.tag, 'Form', 'the re-run read the committed mark after the lock');
   assert.equal(s.cache.document_type.tagByOperator, true);
 });
 
-test('a re-run holding the row lock makes the operator tag wait, and the operator tag lands last', { skip }, async () => {
+test('setOperatorTag takes the row lock: it waits for a re-run in progress, then lands last', { skip }, async () => {
   await file('race2', 'Form', { document_type: { value: 'form', source: 'document' } });
   const rr = await core.pool.connect();
   try {
+    // saveRerunResult's transaction for an unmarked row with the old automatic tag, held open.
     await rr.query('BEGIN');
     await rr.query('SELECT tag FROM drive_files WHERE id = $1 FOR UPDATE', ['race2']);
     const manual = setOperatorTag('race2', WS, 'Aadhaar');
-    await new Promise((r) => setTimeout(r, 300));
-    // What saveRerunResult writes for an unmarked row with the old automatic tag.
+    assert.equal(await pendingAfter(manual), 'pending', 'setOperatorTag must wait for the file row lock');
     await rr.query(`UPDATE extraction_cache SET suggested = $1 WHERE file_id = $2`, [JSON.stringify(photo()), 'race2']);
     await rr.query('UPDATE drive_files SET tag = $1 WHERE id = $2', ['Photo', 'race2']);
     await rr.query('COMMIT');
@@ -165,4 +173,25 @@ test('a re-run holding the row lock makes the operator tag wait, and the operato
   const s = await state('race2');
   assert.equal(s.tag, 'Aadhaar');
   assert.equal(s.cache.document_type.tagByOperator, true);
+});
+
+test('no cache row at the re-run read: an operator type saved meanwhile is not overwritten', { skip }, async () => {
+  await file('optype-late', null, undefined);
+  const op = { document_type: { value: 'aadhaar', source: 'operator' } };
+  const x = await core.pool.connect();
+  try {
+    // An operator type being saved (uncommitted): the re-run's read sees no row, and its insert
+    // waits on the same key until this commits.
+    await x.query('BEGIN');
+    await x.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', ['optype-late', WS, JSON.stringify(op)]);
+    const rerun = saveRerunResult('optype-late', WS, photo());
+    assert.equal(await pendingAfter(rerun), 'pending', 'the insert waits on the uncommitted key');
+    await x.query('COMMIT');
+    assert.equal(await rerun, false, 'nothing saved over the operator type');
+  } finally {
+    x.release();
+  }
+  const s = await state('optype-late');
+  assert.deepEqual(s.cache, op);
+  assert.equal(s.tag, null, 'no tag written either');
 });

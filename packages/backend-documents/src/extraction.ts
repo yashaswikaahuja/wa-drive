@@ -756,6 +756,7 @@ export function rerunTag(tagBefore: string | null | undefined, suggested: any, l
  */
 export async function saveRerunResult(fileId: string, workspaceId: string, suggested: any): Promise<boolean> {
   const client = await pool.connect();
+  let broken = false;
   try {
     await client.query('BEGIN');
     const file = (await client.query(
@@ -770,13 +771,17 @@ export async function saveRerunResult(fileId: string, workspaceId: string, sugge
     if (operatorOwnsTag(tagBefore, suggested, latest) && suggested.document_type && typeof suggested.document_type === 'object') {
       suggested.document_type.tagByOperator = true;
     }
-    await client.query(
+    // No cache row at the read above locked nothing, so an operator type may have been saved since:
+    // never over source = 'operator' (nor another workspace's row). Nothing saved → nothing written.
+    const saved = await client.query(
       `INSERT INTO extraction_cache (file_id, workspace_id, suggested, created_at)
        VALUES ($1, $2, $3::jsonb, now())
        ON CONFLICT (file_id) DO UPDATE SET suggested = EXCLUDED.suggested, created_at = now()
-       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id`,
+       WHERE extraction_cache.workspace_id = EXCLUDED.workspace_id
+         AND extraction_cache.suggested->'document_type'->>'source' IS DISTINCT FROM 'operator'`,
       [fileId, workspaceId, JSON.stringify(suggested)],
     );
+    if (!saved.rowCount) { await client.query('ROLLBACK'); return false; }
     const tag = rerunTag(tagBefore, suggested, latest);
     if (tag !== tagBefore) {
       await client.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [tag, fileId, workspaceId]);
@@ -784,10 +789,11 @@ export async function saveRerunResult(fileId: string, workspaceId: string, sugge
     await client.query('COMMIT');
     return true;
   } catch (e) {
-    await client.query('ROLLBACK').catch(() => {});
+    // A connection whose ROLLBACK failed is dropped, not handed back to the pool.
+    broken = await client.query('ROLLBACK').then(() => false, () => true);
     throw e;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }
 
@@ -899,16 +905,18 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
     }
     // Assign this extraction to the person (document-centric: derive reads use person_key)
     if (fileId) {
-      await client.query(
-        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
-        [personKey, phone, fileId, workspaceId]
-      );
       // File it under the person inside the same lock, so a merge or rename of this phone
-      // cannot slip in between the match and the link (not over an operator move).
+      // cannot slip in between the match and the link (not over an operator move). The file row
+      // first, then its cache row: the same order as the tag route (setOperatorTag) and the
+      // re-run (saveRerunResult), so these transactions cannot deadlock each other.
       await client.query(
         `UPDATE drive_files SET person_id = $1, person_source = 'name'
          WHERE id = $2 AND workspace_id = $3 AND person_source IS DISTINCT FROM 'operator'`,
         [personId, fileId, workspaceId]
+      );
+      await client.query(
+        `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
+        [personKey, phone, fileId, workspaceId]
       );
     }
     await client.query('COMMIT');
