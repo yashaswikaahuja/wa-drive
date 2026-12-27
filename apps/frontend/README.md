@@ -13,7 +13,7 @@
 
 ## Purpose and rules
 
-- **Settings -> AI apps in the Hub** (`src/features/settings/AiAppsCard.tsx`, ADR-0015): the three workspace switches for the Hub tools AI apps use through the CyberControl MCP server (admins change them), review requests to approve, deny or end (the requester or an admin), and recent AI activity. API `/api/ai-apps` (`docs/contracts/operator-mcp.md`). Refreshes every 15 s while open; shows "Not available yet" when the server has no such API.
+- **Settings -> AI apps in the Hub** (`src/features/settings/AiAppsCard.tsx`, ADR-0015): the three workspace switches for the Hub tools AI apps use through the CyberControl MCP server (admins change them), review requests to approve, deny or end (the requester or an admin), and recent AI activity. A request with `file_changes` reads "asks to make changes: move files between people, delete an empty person" (`requestText`): it is approval to write, not data. API `/api/ai-apps` (`docs/contracts/operator-mcp.md`). Refreshes every 15 s while open; shows "Not available yet" when the server has no such API.
 
 Only parts documented so far:
 

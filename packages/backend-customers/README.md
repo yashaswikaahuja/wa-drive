@@ -19,11 +19,15 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   customer names, raw phones or document field values.
 - **Move and delete as functions** (`src/personFolders.ts`, exported): `moveFilesToPerson(ws,
   fileIds, personId)` is the body of `PATCH /files/person` (same checks, the per-phone lock,
-  `person_source = 'operator'`, pins re-run) and answers `{ ok, moved }` or a code
+  `person_source = 'operator'`, pins re-run) and answers `{ ok, moved, previous }` (each file's
+  former `personId` / `personSource`, read under the lock, for the tool's audit) or a code
   (`file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone`); the route maps
-  the codes to its usual 404/400/409. `deleteEmptyPerson(ws, personId)` soft-deletes a person only
+  the codes to its usual 404/400/409 (`MOVE_HTTP`, test `src/moveHttp.test.ts`). `deleteEmptyPerson(ws, personId)` soft-deletes a person only
   when they have no files, counted under the same lock (`person_has_files` otherwise). Both back
-  the Hub tools `hub_move_files` / `hub_delete_person` (backend-operator-mcp).
+  the Hub tools `hub_move_files` / `hub_delete_person` (backend-operator-mcp). Against a real
+  Postgres (`src/personFolders.integration.test.ts`, the "Documents DB tests" workflow, skipped
+  without `CUSTOMERS_TEST_DATABASE_URL`): the SQL, workspace scoping, refusals, the previous
+  filing, and a delete waiting for automatic filing that holds the phone lock.
 - **Document conflicts:** `GET /api/customers/persons/:id/conflicts` returns `{ conflicts, pending }` from
   backend-documents `loadDocumentConflicts` and `countPendingExtractions`: fields where the person's documents
   disagree, and how many of their uploads are still being extracted. `POST /upload` records an

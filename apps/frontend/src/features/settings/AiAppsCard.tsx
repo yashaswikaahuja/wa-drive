@@ -27,6 +27,21 @@ const CATEGORY_LABELS: Record<string, string> = {
   document_images: 'document images',
 };
 
+/**
+ * What a request lets the AI app do, in words: the data it may see, and/or (file_changes) changes.
+ * file_changes is not data: it lets that AI session move files between people and delete an
+ * empty person (ADR-0015 item 10), so it is said plainly before anyone approves it.
+ */
+function requestText(categories: string[], pending: boolean): string {
+  const see = categories.filter((c) => c !== 'file_changes');
+  const parts: string[] = [];
+  if (see.length) parts.push(`${pending ? 'asks to see' : 'can see'} ${see.map((c) => CATEGORY_LABELS[c] || c).join(', ')}`);
+  if (categories.includes('file_changes')) {
+    parts.push(`${pending ? 'asks to make changes' : 'can make changes'}: move files between people, delete an empty person`);
+  }
+  return parts.join(', and ');
+}
+
 const SWITCHES: { key: keyof AiSettings; label: string; on: string; off: string }[] = [
   { key: 'toolsEnabled', label: 'Let AI apps use the Hub', on: 'AI apps can see files, types and status (masked)', off: 'Off: AI apps can only use the browser' },
   { key: 'writesEnabled', label: 'Let AI apps make changes', on: 'Allowed once change tools arrive: set document types, re-read, move and tag files', off: 'Off: read only' },
@@ -136,7 +151,7 @@ export default function AiAppsCard({ isAdmin, userId, style }: { isAdmin: boolea
                       <li key={r.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2" style={{ background: 'hsl(var(--pt-secondary) / 0.6)' }}>
                         <div className="min-w-0 flex-1">
                           <p className="text-[13px] font-semibold" style={{ color: 'hsl(var(--ink))' }}>
-                            {r.clientName} {r.status === 'pending' ? 'asks to see' : 'can see'} {r.categories.map((c) => CATEGORY_LABELS[c] || c).join(', ')}
+                            {r.clientName} {requestText(r.categories, r.status === 'pending')}
                           </p>
                           <p className="st-sub">
                             {r.status === 'pending'

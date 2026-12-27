@@ -126,7 +126,7 @@ test('a deleted or moved user is refused, and the owner switch turns the tools o
   settingsRow = null;
 });
 
-test('tools/list has hub_ tools only; only hub_delete_person is destructive', async () => {
+test('tools/list has hub_ tools only; only the write tools are destructive', async () => {
   const res = await fetch(`${base}/tools`, { headers: { authorization: `Bearer ${mcpToken()}`, 'x-operator-mcp-secret': SECRET } });
   const { tools } = await res.json() as any;
   const names = tools.map((t: any) => t.name);
@@ -135,7 +135,8 @@ test('tools/list has hub_ tools only; only hub_delete_person is destructive', as
     // The two write tools and the review request change state; only the delete removes something.
     const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person'];
     assert.equal(t.annotations.readOnlyHint, !writes.includes(t.name), t.name);
-    assert.equal(t.annotations.destructiveHint, t.name === 'hub_delete_person', t.name);
+    // Both write tools are destructive (a move replaces the filing), so MCP clients confirm first.
+    assert.equal(t.annotations.destructiveHint, t.name === 'hub_move_files' || t.name === 'hub_delete_person', t.name);
     assert.equal('run' in t, false);
   }
 });
@@ -206,7 +207,8 @@ test('every call is audited with metadata only', async () => {
   const [ws, user, client, session, tool, target, outcome] = audits[0]!;
   assert.deepEqual([ws, user, client, session, tool, target, outcome], [WS, USER, 'client-1', 'sess-1', 'hub_get_file', FILE, 'ok']);
   assert.equal(audits[1]![6], 'invalid_arguments');
-  for (const row of audits) assert.equal(row.length, 8, 'no argument values are stored');
+  // The 9th parameter is details: ids and counts from the write tools only; nothing for reads.
+  for (const row of audits) { assert.equal(row.length, 9); assert.equal(row[8], null, 'no argument values are stored'); }
 });
 
 test('review grants: request needs the switch; an approved grant unmasks only its categories', async () => {

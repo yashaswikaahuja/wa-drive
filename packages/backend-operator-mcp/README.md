@@ -25,8 +25,14 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   (`invalid_arguments`, `not_found`, `unknown_tool`, `hub_error`).
 - **Write tools** `hub_move_files` (1-50 files of one phone to a person of it, or `personId: null`
   for Unsorted; `personId` is required, never defaulted) and `hub_delete_person` (only a person
-  with no files). Blocked while the workspace's writes switch is off (`writes_disabled`); audited
-  like every call. The work is backend-customers' `moveFilesToPerson` / `deleteEmptyPerson`,
+  with no files). Each write needs the workspace's writes switch (`writes_disabled`) **and** this
+  AI session's approved `file_changes` grant (`changes_grant_required`): requested with
+  `hub_request_review`, approved by a person in Settings -> AI apps like a review grant, never a
+  data category (`sessionGrant` in `src/grants.ts` keeps it out of `reveal`). Both are
+  `destructiveHint`, limited to 10 calls a minute per session (`SESSION_WRITE_PER_MIN`), and
+  audited with ids and counts in `details` (move: file ids, count, target, each file's previous
+  filing; a refusal records what was asked; migration 031, and rows are still written before it).
+  The work is backend-customers' `moveFilesToPerson` / `deleteEmptyPerson`,
   passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
   package does not depend on backend-customers; without them the tools answer `not_available`.
   Test: `src/write-tools.test.ts`.

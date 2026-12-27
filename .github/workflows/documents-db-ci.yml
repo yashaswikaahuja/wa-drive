@@ -1,6 +1,7 @@
 name: Documents DB tests
 
-# backend-documents tests against a real Postgres: the re-run's saveRerunResult and the Drive tag
+# backend-documents and backend-customers tests against a real Postgres: the re-run's saveRerunResult,
+# the person-folder moves and deletes behind the Hub write tools, and the Drive tag
 # route's setOperatorTag (row locks, transactions, plain-string upgrade). Without the database
 # these tests are skipped (src/rerun.integration.test.ts); here a skipped test fails the job, so the
 # package must not skip tests on purpose. Paths: the packages whose transactions take the file and
@@ -57,8 +58,8 @@ jobs:
           cache: pnpm
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Build backend-documents and its dependencies
-        run: pnpm --filter "@cybercontrol/backend-documents..." run build
+      - name: Build backend-documents, backend-customers and their dependencies
+        run: pnpm --filter "@cybercontrol/backend-documents..." --filter "@cybercontrol/backend-customers..." run build
       - name: Tests with Postgres
         env:
           DOCUMENTS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cc_documents_test
@@ -69,5 +70,15 @@ jobs:
           # Both summary forms: TAP (`# skipped 0`, Node 22 to a pipe) and the spec reporter (`ℹ skipped 0`).
           if grep -Eq '^(# |ℹ )skipped [1-9]' test-output.txt || ! grep -Eq '^(# |ℹ )skipped 0$' test-output.txt; then
             echo "::error::tests were skipped (or no test summary found): the DB tests must run here"
+            exit 1
+          fi
+      - name: backend-customers tests with Postgres (person folders, the Hub write tools' work)
+        env:
+          CUSTOMERS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cc_documents_test
+        run: |
+          set -o pipefail
+          pnpm --filter @cybercontrol/backend-customers test 2>&1 | tee customers-output.txt
+          if grep -Eq '^(# |ℹ )skipped [1-9]' customers-output.txt || ! grep -Eq '^(# |ℹ )skipped 0$' customers-output.txt; then
+            echo "::error::backend-customers tests were skipped (or no test summary found): the DB tests must run here"
             exit 1
           fi

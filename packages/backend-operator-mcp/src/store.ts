@@ -41,18 +41,32 @@ export interface AuditRow {
   targetId: string | null;
   outcome: string;
   durationMs: number;
+  /** Ids and counts only (write tools: file ids, count, previous person per file). Never values. */
+  details?: Record<string, unknown> | null;
 }
 
 /** Metadata only (ADR-0015 item 11). Never throws: a failed audit write must not fail the call. */
 export async function writeAudit(q: Query, row: AuditRow): Promise<void> {
+  const base = [row.workspaceId, row.userId, row.mcpClientId, row.mcpSessionId, row.tool.slice(0, 64),
+    row.targetId ? row.targetId.slice(0, 128) : null, row.outcome.slice(0, 64), Math.round(row.durationMs)];
   try {
     await q(
-      `INSERT INTO operator_mcp_audit (workspace_id, user_id, mcp_client_id, mcp_session_id, tool, target_id, outcome, duration_ms)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [row.workspaceId, row.userId, row.mcpClientId, row.mcpSessionId, row.tool.slice(0, 64),
-        row.targetId ? row.targetId.slice(0, 128) : null, row.outcome.slice(0, 64), Math.round(row.durationMs)],
+      `INSERT INTO operator_mcp_audit (workspace_id, user_id, mcp_client_id, mcp_session_id, tool, target_id, outcome, duration_ms, details)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [...base, row.details ? JSON.stringify(row.details) : null],
     );
   } catch (e: any) {
+    // Before migration 031 there is no details column: keep the row without them.
+    if (e?.code === '42703') {
+      try {
+        await q(
+          `INSERT INTO operator_mcp_audit (workspace_id, user_id, mcp_client_id, mcp_session_id, tool, target_id, outcome, duration_ms)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          base,
+        );
+        return;
+      } catch (e2: any) { e = e2; }
+    }
     console.warn('[OperatorMcp] audit write failed:', e?.code || e?.message);
   }
 }

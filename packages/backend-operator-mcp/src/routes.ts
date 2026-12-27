@@ -8,7 +8,7 @@ import { JWT_SECRET } from '@cybercontrol/backend-core';
 import { loadOperator, verifyCaller, type Operator, type Query } from './auth.js';
 import { createLimits } from './limits.js';
 import { getSettings, writeAudit } from './store.js';
-import { activeGrant } from './grants.js';
+import { sessionGrant } from './grants.js';
 import { findTool, targetOf, toolDefinitions, ToolError, type ToolContext, type ToolResult } from './tools.js';
 
 export interface OperatorMcpDeps {
@@ -65,9 +65,12 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     const args = req.body?.arguments ?? {};
     const tool = findTool(name);
     const started = Date.now();
+    // Ids and counts a tool adds for its audit row (the write tools: which files, from whom).
+    const auditDetails: Record<string, unknown> = {};
     const audit = (outcome: string) => writeAudit(deps.q, {
       workspaceId: op.workspaceId, userId: op.userId, mcpClientId: op.mcpClientId, mcpSessionId: op.mcpSessionId,
       tool: tool ? tool.name : 'unknown', targetId: targetOf(args), outcome, durationMs: Date.now() - started,
+      details: Object.keys(auditDetails).length ? auditDetails : null,
     });
     if (!tool) { await audit('unknown_tool'); return res.json(toolError('unknown_tool')); }
     if (typeof args !== 'object' || Array.isArray(args)) { await audit('invalid_arguments'); return res.json(toolError('invalid_arguments')); }
@@ -78,9 +81,15 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     }
     const settings = req.operatorSettings;
     let reveal = new Set<any>();
+    let changesApproved = false;
     try {
       // Grants count only while the workspace allows them (owner switch, checked on every call).
-      if (settings.reviewGrantsEnabled) reveal = await activeGrant(deps.q, op);
+      // The changes approval (file_changes) also needs the writes switch.
+      if (settings.reviewGrantsEnabled) {
+        const g = await sessionGrant(deps.q, op);
+        reveal = g.reveal;
+        changesApproved = g.changes && settings.writesEnabled;
+      }
     } catch (e: any) {
       console.warn('[OperatorMcp] grant check failed:', e?.code || e?.message);
       await audit('hub_error');
@@ -88,7 +97,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     }
     const ctx: ToolContext = {
       q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile,
-      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, reveal, settings,
+      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, reveal, settings, changesApproved, auditDetails,
     };
     try {
       const result = await tool.run(ctx, args);

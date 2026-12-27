@@ -65,8 +65,11 @@ async function activePerson(workspaceId: string, id: string) {
   return rows[0] || null;
 }
 
+/** Where a file was filed before a move, so the move can be traced and undone. */
+export interface PreviousFiling { fileId: string; personId: string | null; personSource: string | null }
+
 export type MoveOutcome =
-  | { ok: true; moved: number }
+  | { ok: true; moved: number; previous: PreviousFiling[] }
   | { ok: false; code: 'file_not_found' | 'mixed_phones' | 'no_phone' | 'wrong_person' | 'person_gone' };
 
 /**
@@ -89,7 +92,13 @@ export async function moveFilesToPerson(ws: string, fileIds: string[], personId:
     const person = await activePerson(ws, personId);
     if (!person || String(person.phone) !== phone) return { ok: false, code: 'wrong_person' };
   }
+  let previous: PreviousFiling[] = [];
   const moved = await withPhoneLock(ws, phone, async (q) => {
+    // Each file's filing as it is now, under the lock: what the move replaces.
+    previous = (await q(
+      'SELECT id, person_id, person_source FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
+      [ws, fileIds],
+    )).rows.map((r: any) => ({ fileId: String(r.id), personId: r.person_id ?? null, personSource: r.person_source ?? null }));
     // The target must still be an active person of this phone (a merge may have run since).
     const r = await q(
       `UPDATE drive_files SET person_id = $1, person_source = 'operator', person_checked_at = COALESCE(person_checked_at, now())
@@ -103,8 +112,17 @@ export async function moveFilesToPerson(ws: string, fileIds: string[], personId:
   });
   if (personId && moved === 0) return { ok: false, code: 'person_gone' };
   void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
-  return { ok: true, moved };
+  return { ok: true, moved, previous };
 }
+
+/** PATCH /files/person's answer for each refusal (unchanged by the refactor into moveFilesToPerson). */
+export const MOVE_HTTP: Record<Exclude<MoveOutcome, { ok: true }>['code'], [number, string]> = {
+  file_not_found: [404, 'File not found'],
+  mixed_phones: [400, 'Files must belong to one customer phone'],
+  no_phone: [400, 'These files have no customer phone'],
+  wrong_person: [400, 'That person is not on this customer phone'],
+  person_gone: [409, 'That person was merged or removed. Reload and try again.'],
+};
 
 export type DeleteOutcome = { ok: true } | { ok: false; code: 'person_not_found' | 'person_has_files'; files?: number };
 
@@ -143,14 +161,8 @@ export function registerPersonFolderRoutes(router: Router): void {
     try {
       const out = await moveFilesToPerson(ws, parsed.fileIds, parsed.personId);
       if (!out.ok) {
-        const answer = {
-          file_not_found: [404, 'File not found'],
-          mixed_phones: [400, 'Files must belong to one customer phone'],
-          no_phone: [400, 'These files have no customer phone'],
-          wrong_person: [400, 'That person is not on this customer phone'],
-          person_gone: [409, 'That person was merged or removed. Reload and try again.'],
-        }[out.code] as [number, string];
-        return res.status(answer[0]).json({ error: answer[1] });
+        const [status, error] = MOVE_HTTP[out.code];
+        return res.status(status).json({ error });
       }
       res.json({ ok: true, moved: out.moved });
     } catch (e: any) {

@@ -10,7 +10,7 @@
 import { DOC_TYPES, DOC_TYPE_LABELS } from '@cybercontrol/backend-documents';
 import type { Operator, Query } from './auth.js';
 import { maskField, maskPhone, initials } from './mask.js';
-import { CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
+import { CATEGORIES, CHANGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
 import type { OperatorMcpSettings } from './store.js';
 
 export interface ToolContext {
@@ -26,9 +26,15 @@ export interface ToolContext {
   /** One page of a workspace file (by its Google Drive id) as a JPEG (long side <= 1600 px, <= 1.5 MB). */
   viewFile: (workspaceId: string, fileId: string, mimeType: string | null, page: number) => Promise<{ data: Buffer; page: number; pages: number }>;
   /** Move files of one phone to a person of it, or to Unsorted (null): backend-customers moveFilesToPerson. */
-  moveFiles?: (workspaceId: string, fileIds: string[], personId: string | null) => Promise<{ ok: true; moved: number } | { ok: false; code: string }>;
+  moveFiles?: (workspaceId: string, fileIds: string[], personId: string | null) => Promise<
+    | { ok: true; moved: number; previous?: Array<{ fileId: string; personId: string | null; personSource: string | null }> }
+    | { ok: false; code: string }>;
   /** Soft-delete a person with no files: backend-customers deleteEmptyPerson. */
   deletePerson?: (workspaceId: string, personId: string) => Promise<{ ok: true } | { ok: false; code: string; files?: number }>;
+  /** This session holds an approved file_changes grant and the writes switch is on. */
+  changesApproved?: boolean;
+  /** Ids and counts for this call's audit row (no values). Tools add to it. */
+  auditDetails?: Record<string, unknown>;
 }
 
 export interface ToolResult {
@@ -197,6 +203,7 @@ async function hubStatus(ctx: ToolContext): Promise<ToolResult> {
     drive,
     extractionQueue7d: queue,
     reviewGrant: { enabledByWorkspace: ctx.settings.reviewGrantsEnabled, categories: [...ctx.reveal] },
+    changes: { enabledByWorkspace: ctx.settings.writesEnabled, approvedForThisSession: ctx.changesApproved === true },
     masked: true,
   });
 }
@@ -387,6 +394,8 @@ async function requestReview(ctx: ToolContext, a: any): Promise<ToolResult> {
   const categories = parseCategories(a?.categories);
   const hours = Number(a?.hours);
   if (!categories || !Number.isInteger(hours) || hours < 1 || hours > MAX_GRANT_HOURS) throw new ToolError('invalid_arguments');
+  // The changes approval is pointless while the workspace does not allow AI changes.
+  if (categories.includes(CHANGES) && !ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
   const requestId = await requestGrant(ctx.q, ctx.op, categories, hours);
   return ok({
     requestId,
@@ -429,13 +438,18 @@ const MASK_NOTE = 'Results are masked unless this session holds an approved revi
 /** At most this many files per hub_move_files call. */
 export const MAX_MOVE_FILES = 50;
 
+/**
+ * A write needs the workspace's writes switch AND, for this AI session, an approved
+ * file_changes grant: a person in the Hub decides before an AI changes anything, even when the
+ * AI was steered by text in a document (ADR-0015 items 9-10, as amended).
+ */
 function writesAllowed(ctx: ToolContext) {
   if (!ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
+  if (!ctx.changesApproved) throw new ToolError('changes_grant_required');
 }
 
 async function moveFiles(ctx: ToolContext, a: any): Promise<ToolResult> {
-  writesAllowed(ctx);
-  if (!ctx.moveFiles) throw new ToolError('not_available');
+  // Arguments first (cheap, no data), then the gates, so a refusal is audited with what was asked.
   const raw = a?.fileIds;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_MOVE_FILES) throw new ToolError('invalid_arguments');
   const fileIds = [...new Set(raw.map((x: unknown) => String(x)))];
@@ -443,17 +457,26 @@ async function moveFiles(ctx: ToolContext, a: any): Promise<ToolResult> {
   // personId must be given: a person id, or null for Unsorted (never a default).
   if (!a || !('personId' in a)) throw new ToolError('invalid_arguments');
   const personId = a.personId === null ? null : argUuid(a, 'personId', true);
+  if (ctx.auditDetails) Object.assign(ctx.auditDetails, { fileIds, count: fileIds.length, toPersonId: personId });
+  writesAllowed(ctx);
+  if (!ctx.moveFiles) throw new ToolError('not_available');
   const out = await ctx.moveFiles(ctx.op.workspaceId, fileIds, personId);
   if (!out.ok) throw new ToolError(out.code);
+  // Each file's previous filing: what an undo would put back.
+  if (ctx.auditDetails && out.previous) ctx.auditDetails.previous = out.previous;
   return ok({ moved: out.moved, personId });
 }
 
 async function deletePerson(ctx: ToolContext, a: any): Promise<ToolResult> {
+  const personId = argUuid(a, 'personId', true)!;
+  if (ctx.auditDetails) ctx.auditDetails.personId = personId;
   writesAllowed(ctx);
   if (!ctx.deletePerson) throw new ToolError('not_available');
-  const personId = argUuid(a, 'personId', true)!;
   const out = await ctx.deletePerson(ctx.op.workspaceId, personId);
-  if (!out.ok) throw new ToolError(out.code);
+  if (!out.ok) {
+    if (ctx.auditDetails && typeof (out as any).files === 'number') ctx.auditDetails.files = (out as any).files;
+    throw new ToolError(out.code);
+  }
   return ok({ deleted: true, personId });
 }
 
@@ -524,11 +547,11 @@ export const TOOLS = [
   },
   {
     name: 'hub_request_review',
-    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours. The operator approves it in the Hub (Settings -> AI apps). Categories: ${CATEGORIES.join(', ')}. Ask only for what the task needs.`,
+    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
     inputSchema: {
       type: 'object',
       properties: {
-        categories: { type: 'array', items: { type: 'string', enum: [...CATEGORIES] }, minItems: 1 },
+        categories: { type: 'array', items: { type: 'string', enum: [...GRANT_CATEGORIES] }, minItems: 1 },
         hours: { type: 'integer', minimum: 1, maximum: MAX_GRANT_HOURS },
       },
       required: ['categories', 'hours'],
@@ -551,7 +574,7 @@ export const TOOLS = [
   },
   {
     name: 'hub_move_files',
-    description: `Move 1-${MAX_MOVE_FILES} files of ONE customer phone to a person of that phone, or to Unsorted (personId null), as the operator would in the File Manager. Recorded as the operator's choice, so automatic filing never moves them back. Errors: writes_disabled, file_not_found, mixed_phones, no_phone, wrong_person (not on that phone), person_gone. Check the files first (hub_get_file, hub_view_file): never move a file you have not identified.`,
+    description: `Move 1-${MAX_MOVE_FILES} files of ONE customer phone to a person of that phone, or to Unsorted (personId null), as the operator would in the File Manager. Recorded as the operator's choice, so automatic filing never moves them back. Needs this session's approved file_changes grant (hub_request_review): ask a person to approve before moving. Errors: writes_disabled, changes_grant_required, file_not_found, mixed_phones, no_phone, wrong_person (not on that phone), person_gone. Check the files first (hub_get_file, hub_view_file): never move a file you have not identified.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -561,12 +584,14 @@ export const TOOLS = [
       required: ['fileIds', 'personId'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    // Destructive: it replaces the file's filing and pins it against automatic filing, so MCP
+    // clients ask a person before calling it.
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
     run: (ctx: ToolContext, a: any) => moveFiles(ctx, a),
   },
   {
     name: 'hub_delete_person',
-    description: 'Delete a person who has no files (soft delete, as in the Hub). A person with files answers person_has_files: move the files first (hub_move_files). Errors: writes_disabled, person_not_found, person_has_files.',
+    description: 'Delete a person who has no files (soft delete, as in the Hub). A person with files answers person_has_files: move the files first (hub_move_files). Needs an approved file_changes grant for this session (hub_request_review). Errors: writes_disabled, changes_grant_required, person_not_found, person_has_files.',
     inputSchema: { type: 'object', properties: { personId: { type: 'string' } }, required: ['personId'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     run: (ctx: ToolContext, a: any) => deletePerson(ctx, a),

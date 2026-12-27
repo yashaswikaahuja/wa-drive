@@ -54,17 +54,25 @@ Constraints:
 8. **Document text is untrusted.** Text read from documents and WhatsApp messages is returned in
    fields marked untrusted, and the tool descriptions tell the AI to treat it as content, never
    as instructions.
-9. **No destructive tools.** No delete, no sending WhatsApp messages, no linking or unlinking
-   WhatsApp or Drive, no users, billing or Settings. Write tools are limited to everyday,
-   reversible operator work: set a document type, re-run extraction, move a file to a person,
-   tag a file.
+9. **No destructive tools,** with one narrow exception (amended 2026-12-27, below): no sending
+   WhatsApp messages, no linking or unlinking WhatsApp or Drive, no users, billing or Settings,
+   and no delete except `hub_delete_person` for a person **with no files** (soft delete, as the
+   Hub's own delete). Write tools are limited to everyday operator work: set a document type,
+   re-run extraction, move files to a person, tag a file, and remove the empty person left
+   behind by a move.
 10. **Owner switches (Hub Settings, "AI apps").** "Allow AI apps to use Hub tools" (default on),
     "Allow AI apps to make changes" (default on), "Allow review grants" (default off). Every
     plan and every operator role gets the tools for now; restricting by plan or role is one
-    setting later.
+    setting later. **A write also needs a person's approval for that AI session** (amended
+    2026-12-27): an approved `file_changes` grant, requested with `hub_request_review` and
+    approved in Settings -> AI apps like a review grant (so it also needs "Allow review
+    grants"), at most 8 hours, revocable. Write tools are `destructiveHint` and have their own
+    rate limit (10 calls a minute per session).
 11. **Metadata-only audit.** Each call records workspace, user, MCP client and session, tool,
     target id (file or person), outcome code, duration and time. No values, images or tokens.
-    Kept 90 days. Shown in Settings as "AI activity".
+    Kept 90 days. Shown in Settings as "AI activity". Write tools also record ids and counts in
+    `details` (amended 2026-12-27): for a move the file ids, the count, the target person and
+    each file's previous `person_id` / `person_source`, so a move can be traced and undone.
 
 ## Review grant and ADR-0014 (decided 2026-12-26: session-level)
 
@@ -75,6 +83,21 @@ most 8 hours, approved by an operator of that workspace, revocable and recorded.
 ADR-0014 item 3 for the `document_review` purpose only; every other ADR-0014 rule applies
 unchanged (server-checked, fail closed, metadata-only audit). Rejected: per-customer approval
 for clear values and images (strict, but too slow for checking files in bulk).
+## Write tools: delete and approval (amended 2026-12-27)
+
+The first write tools are `hub_move_files` and `hub_delete_person`. The owner asked for a way to
+fix a person wrongly created from a misread name (two applicants' files under one person named
+"[object Object]"): move each file to its person, then remove the empty person. Moving alone
+leaves an empty person in the Hub's person list, so item 9 now allows deleting a person **only
+when they have no files**. The file count is read under the per-phone filing lock, the soft
+delete is the Hub's own, and no data is lost: a person with files is refused.
+
+These are the first writes an AI can make on customer data, and an AI reads untrusted text
+(item 8), so a write needs a person's approval for that AI session (`file_changes`, item 10),
+not only the owner switch. This is the explicit opt-in: with the switch on (its default) and no
+approval, nothing changes. Rejected: changing the switch's default to off for every workspace
+(the approval already gives a per-session opt-in, and the switch stays a way to turn writes off
+for good); a per-call approval (too slow for moving a customer's files in one go).
 ## Consequences
 
 - Hub logic stays in the backend department; `extension-service` gains a small forwarding layer
