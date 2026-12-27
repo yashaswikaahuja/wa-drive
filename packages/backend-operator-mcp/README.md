@@ -41,16 +41,30 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   audit as the move. They accept only a seed type or a learned type already on the workspace's
   files, and a seed tag or a tag already in use: an AI never invents a type or tag. The work is
   backend-documents' `applyConfirmedDocumentType` / `extractFromBuffer` + `cacheExtraction` and
-  backend-drive's `setOperatorTag` (`documentServices` in `src/index.ts`, passed as `services`);
-  a re-read keeps an operator-set type. Shared pieces of all tools (context, errors, argument
-  checks, `writesAllowed`) are in `src/kit.ts`; the injected work's types in `src/services.ts`.
-  Test: `src/doc-tools.test.ts`.
+  backend-drive's `setOperatorTag` (passed as `services`:
+  `createDocumentServices` in `src/doc-services.ts`, wired as `documentServices` in `src/index.ts`).
+  - A re-read keeps an operator-set type and puts back a tag a person set by hand.
+  - A type or tag a person chose is replaced only with `replaceOperatorChoice: true`
+    (`operator_choice`); the audit records `replace`.
+  - A type set by an AI is stored with `via: 'ai'` (still `source: 'operator'`), so accuracy data
+    can tell it apart.
+  - Learned types and custom tags are free text: listed and returned in clear only with the
+    `customer_identity` grant, always as `{ untrusted }`; masked, `"learned"` / `"other"` and counts.
+  - The AI reader tools (`hub_set_document_type`, `hub_reread_file`) have an hourly cap: 30 per
+    session, 120 per workspace (`READER_TOOLS` in `src/limits.ts`).
+  Shared pieces of all tools (context, errors, argument checks, `writesAllowed`) are in
+  `src/kit.ts`; the injected work's types in `src/services.ts`. Tests: `src/doc-tools.test.ts`,
+  `src/doc-services.test.ts`.
 - **People tools** (`src/people-tools.ts`): `hub_create_person`, `hub_update_person` (values as the
   operator's, `null` removes), `hub_rename_person`, `hub_merge_people`; same gate, limit and audit
   (ids and field names only). The work is backend-customers' `createPerson`, `setPersonFields`,
   `renamePerson`, `mergePeople`, passed by apps/backend as `services`. A refusal that points at
-  another person (`name_taken`) returns that `personId` (`ToolError.extra`). Deleting a person with
-  files or a whole phone is not offered. Test: `src/people-tools.test.ts`.
+  another person (`name_taken`) returns that `personId` (`ToolError.extra`). The key, value,
+  relationship and phone rules are backend-customers' (the tools pass `invalid_fields`,
+  `invalid_relationship`, `not_a_customer` on); a person is created only on a phone the cafe
+  already has. A merge's audit row has what an undo needs (moved file ids with their previous
+  filing source, `rekeyed`, `addedFields`). Deleting a person with files or a whole phone is not
+  offered. Test: `src/people-tools.test.ts`.
 - **Forms tools** (`src/forms-tools.ts`, read-only): `hub_search_forms` (the catalogue, as
   `GET /api/forms/search`) and `hub_form_readiness` (per person: missing profile fields from
   `deriveProfile`, via `services.profileFieldKeys`, and missing required documents from the types

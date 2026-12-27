@@ -29,9 +29,9 @@ export interface HubServices {
   /** "Add person" (POST /persons), refusing a second person with the same name on the phone. */
   createPerson?: (workspaceId: string, phone: string, name: string, relationship: string | null, userId: string) => Promise<Outcome<{ id: string }>>;
   /** Save values on the profile as the operator's (PATCH /persons/:id with fields); null removes one. */
-  setPersonFields?: (workspaceId: string, personId: string, fields: Record<string, string | null>, userId: string) => Promise<Outcome<{ id: string; saved: string[]; previous: Record<string, boolean> }>>;
+  setPersonFields?: (workspaceId: string, personId: string, fields: unknown, userId: string) => Promise<Outcome<{ id: string; saved: string[]; previous: Record<string, boolean> }>>;
   /** POST /persons/:id/rename. */
   renamePerson?: (workspaceId: string, personId: string, name: string, userId: string) => Promise<Outcome<{ id: string; name: string }>>;
   /** POST /persons/:id/merge: fromId's files, extractions and values go to intoId. */
-  mergePeople?: (workspaceId: string, fromId: string, intoId: string, userId: string) => Promise<Outcome<{ id: string; movedFiles: number }>>;
+  mergePeople?: (workspaceId: string, fromId: string, intoId: string, userId: string) => Promise<Outcome<{ id: string; movedFiles: number; previous: Array<{ fileId: string; personSource: string | null }>; rekeyed: boolean; addedFields: string[] }>>;
 }

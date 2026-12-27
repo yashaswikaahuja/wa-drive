@@ -40,9 +40,12 @@ before(async () => {
     conflicts: async () => [],
     services: {
       createPerson: async (...a) => { calls.push(['create', ...a]); return answer ?? { ok: true, id: P1 }; },
-      setPersonFields: async (...a) => { calls.push(['fields', ...a]); return answer ?? { ok: true, id: a[1], saved: Object.keys(a[2]), previous: { dob: true } }; },
+      setPersonFields: async (...a) => { calls.push(['fields', ...a]); return answer ?? { ok: true, id: a[1], saved: Object.keys(a[2] as object), previous: { dob: true } }; },
       renamePerson: async (...a) => { calls.push(['rename', ...a]); return answer ?? { ok: true, id: a[1], name: a[2] }; },
-      mergePeople: async (...a) => { calls.push(['merge', ...a]); return answer ?? { ok: true, id: a[2], movedFiles: 3 }; },
+      mergePeople: async (...a) => {
+        calls.push(['merge', ...a]);
+        return answer ?? { ok: true, id: a[2], movedFiles: 2, previous: [{ fileId: 'f1', personSource: 'operator' }, { fileId: 'f2', personSource: null }], rekeyed: true, addedFields: ['dob'] };
+      },
     },
     secret: () => SECRET,
     jwtSecret: JWT,
@@ -85,8 +88,12 @@ test('hub_create_person: name_taken comes back with the existing person id', asy
   assert.deepEqual(await call('hub_create_person', { phone: '9000000001', name: 'Test Person' }), { error: 'name_taken', personId: P2 });
   assert.equal(lastDetails('hub_create_person').existingPersonId, P2);
   reset();
+  answer = { ok: false, code: 'invalid_relationship' };
   assert.deepEqual(await call('hub_create_person', { phone: '9000000001', name: 'Test Person', relationship: 'boss' }), { error: 'invalid_relationship' });
-  assert.equal(calls.length, 0);
+  assert.equal(lastDetails('hub_create_person').relationship, 'invalid', 'free text is not copied into the audit');
+  answer = { ok: false, code: 'not_a_customer' };
+  assert.deepEqual(await call('hub_create_person', { phone: '9000000099', name: 'Test Person' }), { error: 'not_a_customer' });
+  auditHasNo('9000000099');
 });
 
 test('hub_update_person: values saved, null removes; audit keeps field names, not values', async () => {
@@ -98,21 +105,28 @@ test('hub_update_person: values saved, null removes; audit keeps field names, no
   auditHasNo('Test Father');
 });
 
-test('hub_update_person: bad keys, non-text values, too many fields are refused before any work', async () => {
+test('hub_update_person: a non-object or a bad person id is refused before any work; the value rules are backend-customers\' (invalid_fields)', async () => {
   reset();
-  for (const fields of [{}, { 'Bad Key': 'x' }, { dob: 7 }, { dob: '' }, { dob: 'x'.repeat(501) }, Object.fromEntries(Array.from({ length: 41 }, (_, i) => [`f_${i}`, 'x'])), []]) {
-    assert.deepEqual(await call('hub_update_person', { personId: P1, fields }), { error: 'invalid_arguments' }, JSON.stringify(fields).slice(0, 40));
+  for (const fields of [[], 'x', null]) {
+    assert.deepEqual(await call('hub_update_person', { personId: P1, fields }), { error: 'invalid_arguments' });
   }
   assert.deepEqual(await call('hub_update_person', { personId: 'nope', fields: { dob: 'x' } }), { error: 'invalid_arguments' });
   assert.equal(calls.length, 0);
+  answer = { ok: false, code: 'invalid_fields' };
+  assert.deepEqual(await call('hub_update_person', { personId: P1, fields: { 'Ramesh Kumar': 'x' } }), { error: 'invalid_fields' });
+  assert.deepEqual(lastDetails('hub_update_person').fields, ['invalid'], 'a bad key (maybe a name) is not copied into the audit');
+  auditHasNo('Ramesh Kumar');
 });
 
 test('hub_rename_person and hub_merge_people: done in the caller workspace; refusals passed through', async () => {
   reset();
   assert.deepEqual(await call('hub_rename_person', { personId: P1, name: 'Test New' }), { personId: P1, renamed: true });
-  assert.deepEqual(await call('hub_merge_people', { personId: P1, intoPersonId: P2 }), { personId: P2, mergedPersonId: P1, movedFiles: 3 });
+  assert.deepEqual(await call('hub_merge_people', { personId: P1, intoPersonId: P2 }), { personId: P2, mergedPersonId: P1, movedFiles: 2 });
   assert.deepEqual(calls, [['rename', WS, P1, 'Test New', USER], ['merge', WS, P1, P2, USER]]);
-  assert.deepEqual(lastDetails('hub_merge_people'), { personId: P1, intoPersonId: P2, movedFiles: 3 });
+  assert.deepEqual(lastDetails('hub_merge_people'), {
+    personId: P1, intoPersonId: P2, movedFiles: 2,
+    previous: [{ fileId: 'f1', personSource: 'operator' }, { fileId: 'f2', personSource: null }], rekeyed: true, addedFields: ['dob'],
+  }, 'what an undo needs');
   auditHasNo('Test New');
   reset();
   answer = { ok: false, code: 'different_phones' };

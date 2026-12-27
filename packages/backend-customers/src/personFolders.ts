@@ -11,6 +11,7 @@
 import type { Router } from 'express';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { householdChanged, refreshPins } from '@cybercontrol/backend-documents';
+import { learnFromProfile } from '@cybercontrol/backend-address';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_MOVE_FILES = 500;
@@ -200,8 +201,18 @@ export const RENAME_HTTP: Record<Exclude<RenameOutcome, { ok: true }>['code'], [
   name_taken: [409, 'Another person on this phone already has that name. Merge them instead.'],
 };
 
+/** What a merge changed, so it can be traced and undone: ids, filing sources and field names only. */
+export interface MergeRecord {
+  /** Each moved file and its person_source before the merge (all were filed under the merged person). */
+  previous: Array<{ fileId: string; personSource: string | null }>;
+  /** Whether the merged person's readings were re-keyed to the kept person (their names differed). */
+  rekeyed: boolean;
+  /** Saved values only the merged person had, added to the kept person (field names). */
+  addedFields: string[];
+}
+
 export type MergeOutcome =
-  | { ok: true; id: string; movedFiles: number }
+  | ({ ok: true; id: string; movedFiles: number } & MergeRecord)
   | { ok: false; code: 'same_person' | 'person_not_found' | 'different_phones' };
 
 /**
@@ -231,11 +242,16 @@ export async function mergePeople(ws: string, fromId: string, intoId: string, us
     // Moved files are an operator decision now, so the pin refresh below keeps them here.
     // Name links stay 'name' (re-pinning never touches those either).
     const r = await q(
-      `UPDATE drive_files SET person_id = $1,
-              person_source = CASE WHEN person_source = 'name' THEN 'name' ELSE 'operator' END
-       WHERE workspace_id = $2 AND person_id = $3`,
+      `WITH old AS (SELECT id, person_source FROM drive_files WHERE workspace_id = $2 AND person_id = $3 FOR UPDATE)
+       UPDATE drive_files d SET person_id = $1,
+              person_source = CASE WHEN d.person_source = 'name' THEN 'name' ELSE 'operator' END
+         FROM old WHERE d.id = old.id AND d.workspace_id = $2
+       RETURNING d.id, old.person_source`,
       [into.id, ws, from.id],
     );
+    const fromData = f.data || {};
+    const intoData = t.data || {};
+    const addedFields = Object.keys(fromData).filter((k) => intoData[k] == null && fromData[k] != null);
     if (fromKey !== intoKey) {
       await q(
         'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
@@ -250,12 +266,17 @@ export async function mergePeople(ws: string, fromId: string, intoId: string, us
       [JSON.stringify(f.data || {}), userId, into.id, ws],
     );
     await q('UPDATE profiles SET deleted_at = now(), merged_into = $3 WHERE id = $1 AND workspace_id = $2', [from.id, ws, into.id]);
-    return r.rowCount as number;
+    const record: MergeRecord = {
+      previous: r.rows.map((x: any) => ({ fileId: String(x.id), personSource: x.person_source ?? null })),
+      rekeyed: fromKey !== intoKey,
+      addedFields,
+    };
+    return record;
   });
   if (moved === null) return { ok: false, code: 'person_not_found' };
-  console.log(`[PersonFolders] merged a person into ${into.id} (${maskPhone(phone)}), ${moved} file(s)`);
+  console.log(`[PersonFolders] merged a person into ${into.id} (${maskPhone(phone)}), ${moved.previous.length} file(s)`);
   void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
-  return { ok: true, id: into.id as string, movedFiles: moved };
+  return { ok: true, id: into.id as string, movedFiles: moved.previous.length, ...moved };
 }
 
 /** POST /persons/:id/merge's answers (unchanged by the refactor into mergePeople). */
@@ -274,23 +295,56 @@ export function cleanPhone(raw: unknown): string | null {
   return d.length >= 10 && d.length <= 13 ? d : null;
 }
 
+/** A phone's spellings as the Hub may store it: the digits, and with or without India's 91. */
+export function phoneForms(raw: unknown): string[] {
+  const d = cleanPhone(raw);
+  if (!d) return [];
+  if (d.length === 10) return [d, '91' + d];
+  if (d.length === 12 && d.startsWith('91')) return [d, d.slice(2)];
+  return [d];
+}
+
+/**
+ * The phone as this workspace already stores it (a WhatsApp file's customer_id first, then a
+ * person's phone), in whichever spelling matches. Null when no file or person has it: the phone
+ * is not one of the cafe's customers.
+ */
+export async function storedCustomerPhone(ws: string, raw: unknown): Promise<string | null> {
+  const forms = phoneForms(raw);
+  if (!forms.length) return null;
+  const { rows } = await pool.query(
+    `SELECT p FROM (
+       SELECT customer_id AS p, 0 AS rank FROM drive_files WHERE workspace_id = $1 AND customer_id = ANY($2::text[])
+       UNION ALL
+       SELECT primary_contact_phone, 1 FROM profiles WHERE workspace_id = $1 AND deleted_at IS NULL AND primary_contact_phone = ANY($2::text[])
+     ) x ORDER BY rank LIMIT 1`,
+    [ws, forms],
+  );
+  return rows[0]?.p ?? null;
+}
+
 export type CreateOutcome =
   | { ok: true; id: string }
-  | { ok: false; code: 'invalid_phone' | 'invalid_name' | 'invalid_relationship' }
+  | { ok: false; code: 'invalid_phone' | 'invalid_name' | 'invalid_relationship' | 'not_a_customer' }
   | { ok: false; code: 'name_taken'; personId: string };
 
 /**
  * Create a person on a phone, as "Add person" in the Hub (POST /persons), for the Hub tool
  * hub_create_person. Checked under the phone lock: a person with the same name key on the phone
  * is refused (name_taken, with their id), so an AI never makes a duplicate.
+ * The phone must already be the workspace's (a file or a person has it, in either spelling with
+ * or without 91), and the person is stored under that same spelling, so they join the same
+ * household and lock. A new number is not_a_customer: an AI can't add a phone (and so can't make
+ * a number it may message).
  */
 export async function createPerson(ws: string, rawPhone: unknown, rawName: unknown, rawRelationship: unknown, userId: string): Promise<CreateOutcome> {
-  const phone = cleanPhone(rawPhone);
-  if (!phone) return { ok: false, code: 'invalid_phone' };
+  if (!cleanPhone(rawPhone)) return { ok: false, code: 'invalid_phone' };
   const name = cleanPersonName(rawName);
   if (!name) return { ok: false, code: 'invalid_name' };
-  const relationship = rawRelationship == null || rawRelationship === '' ? 'self' : String(rawRelationship);
+  const relationship = rawRelationship == null ? 'self' : String(rawRelationship);
   if (!(RELATIONSHIPS as readonly string[]).includes(relationship)) return { ok: false, code: 'invalid_relationship' };
+  const phone = await storedCustomerPhone(ws, rawPhone);
+  if (!phone) return { ok: false, code: 'not_a_customer' };
   const key = personKeyOf(name);
   const out = await withPhoneLock(ws, phone, async (q): Promise<CreateOutcome> => {
     const { rows: people } = await q(
@@ -324,7 +378,10 @@ export type FieldsOutcome =
  * with fields): each value is stored as the operator's (source 'manual', confirmedBy), which wins
  * over values read from documents. Unlike that route it never creates or redirects to another
  * person. A null value removes a saved value. previous says which keys had a saved value before.
- * byAi marks the values as saved through an AI tool (viaAi), still as the operator's.
+ * byAi marks the values as saved through an AI tool (viaAi), still as the operator's, and keeps the
+ * value it replaced on the new entry (`replaced`: value, source, time), so the change can be undone
+ * from the person's own row (the audit holds no values). Address learning runs as after
+ * PATCH /persons/:id.
  */
 export async function setPersonFields(ws: string, personId: string, fields: unknown, userId: string, byAi = false): Promise<FieldsOutcome> {
   if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return { ok: false, code: 'invalid_fields' };
@@ -337,24 +394,35 @@ export async function setPersonFields(ws: string, personId: string, fields: unkn
   const person = await activePerson(ws, personId);
   if (!person) return { ok: false, code: 'person_not_found' };
   const phone = String(person.phone || '');
-  return withPhoneLock(ws, phone, async (q): Promise<FieldsOutcome> => {
+  return withPhoneLock(ws, phone, async (q) => {
     const { rows } = await q(
       'SELECT data FROM profiles WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR UPDATE', [personId, ws],
     );
-    if (!rows.length) return { ok: false, code: 'person_not_found' };
-    const data: Record<string, any> = { ...(rows[0].data || {}) };
+    if (!rows.length) return { ok: false as const, code: 'person_not_found' as const };
+    const before: Record<string, any> = rows[0].data || {};
+    const data: Record<string, any> = { ...before };
     const previous: Record<string, boolean> = {};
     const now = new Date().toISOString();
     for (const [k, v] of entries) {
-      previous[k] = data[k] != null;
-      if (v === null) delete data[k];
-      else data[k] = { value: (v as string).trim(), source: 'manual', documentId: null, confidence: 1, confirmedBy: userId, confirmedAt: now, ...(byAi ? { viaAi: true } : {}) };
+      const old = data[k];
+      previous[k] = old != null;
+      if (v === null) { delete data[k]; continue; }
+      const replaced = byAi && old != null
+        ? { replaced: { value: old && typeof old === 'object' ? old.value ?? null : old, source: old?.source ?? null, at: now } }
+        : {};
+      data[k] = { value: (v as string).trim(), source: 'manual', documentId: null, confidence: 1, confirmedBy: userId, confirmedAt: now, ...(byAi ? { viaAi: true } : {}), ...replaced };
     }
     await q(
       'UPDATE profiles SET data = $1::jsonb, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
       [JSON.stringify(data), userId, personId, ws],
     );
-    return { ok: true, id: personId, saved: entries.map(([k]) => k), previous };
+    return { ok: true as const, id: personId, saved: entries.map(([k]) => k), previous, before, after: data };
+  }).then((out): FieldsOutcome => {
+    if (!out.ok) return out;
+    // Address engine layer 3, as PATCH /persons/:id: never blocks the save.
+    void learnFromProfile(pool, { workspaceId: ws, profileId: personId, before: out.before, after: out.after })
+      .catch((e: any) => console.warn('[PersonFolders] address learning skipped:', e?.code || e?.message));
+    return { ok: true, id: out.id, saved: out.saved, previous: out.previous };
   });
 }
 
