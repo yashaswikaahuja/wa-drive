@@ -23,6 +23,13 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `hub_get_person`, `hub_recent_activity` (read-only), `hub_request_review` and `hub_view_file`. Every query filters by the caller's
   workspace. Tool failures are `200` with `isError: true` and `{"error":"<code>"}`
   (`invalid_arguments`, `not_found`, `unknown_tool`, `hub_error`).
+- **Write tools** `hub_move_files` (1-50 files of one phone to a person of it, or `personId: null`
+  for Unsorted; `personId` is required, never defaulted) and `hub_delete_person` (only a person
+  with no files). Blocked while the workspace's writes switch is off (`writes_disabled`); audited
+  like every call. The work is backend-customers' `moveFilesToPerson` / `deleteEmptyPerson`,
+  passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
+  package does not depend on backend-customers; without them the tools answer `not_available`.
+  Test: `src/write-tools.test.ts`.
 - **Masked results** (`src/mask.ts`): Aadhaar `XXXX XXXX 1234`, PAN `XXXXXX234F`, phones
   `******1234`, names as initials, every other value as its shape (`date`, `6 digits`,
   `text, 3 words`). Model-written text (learned type keys, titles, learned-title tags) is not

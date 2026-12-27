@@ -49,7 +49,7 @@ Body: `{ name: string, arguments: object }`.
 - Transport and authorization failures use HTTP status codes: `401`, `403`, `429`.
 
 Error codes: `invalid_arguments`, `not_found`, `tools_disabled`, `writes_disabled`,
-`review_grant_required`, `rate_limited`, `unknown_tool`, `hub_error`.
+`review_grant_required`, `rate_limited`, `unknown_tool`, `hub_error`, `not_available`, and the write tools' own codes (below).
 
 ## Masking
 
@@ -95,13 +95,14 @@ Read-only:
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
 
-Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`):
+Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). Built so far: `hub_move_files` and `hub_delete_person`; the others are planned:
 
 | Tool | Arguments | Same as |
 |---|---|---|
 | `hub_set_document_type` | `fileId`, `documentType` (seed key or a type learned in this workspace) | `POST /api/process/set-document-type`: the operator's type, re-extracts fields, tag |
 | `hub_reextract_file` | `fileId` | `POST /api/process/extract` with `force` |
-| `hub_move_file` | `fileIds[]` (1-50), `personId` or `null` (Unsorted) | `PATCH /api/customers/files/person` (`person_source = 'operator'`) |
+| `hub_move_files` (built) | `fileIds[]` (1-50, one customer phone), `personId` or `null` (Unsorted), both required | `PATCH /api/customers/files/person`: backend-customers `moveFilesToPerson` (`person_source = 'operator'`). Answers `{ moved, personId }`; errors `file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone` |
+| `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `person_not_found`, `person_has_files` (move the files first) |
 | `hub_tag_file` | `fileId`, `tag` (a seed label, or "Other") | `PATCH /api/drive/files/:id/tag` |
 
 The Hub runs the same service functions those routes use, with the same workspace checks. A

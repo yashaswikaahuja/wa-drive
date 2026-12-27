@@ -16,6 +16,9 @@ export interface OperatorMcpDeps {
   driveStatus: ToolContext['driveStatus'];
   conflicts: ToolContext['conflicts'];
   viewFile: ToolContext['viewFile'];
+  /** Write tools' work (backend-customers), injected by the app; without them the tools answer not_available. */
+  moveFiles?: ToolContext['moveFiles'];
+  deletePerson?: ToolContext['deletePerson'];
   /** Read on every request so a rotated secret applies without a restart. */
   secret?: () => string;
   jwtSecret?: string;
@@ -83,7 +86,10 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
       await audit('hub_error');
       return res.json(toolError('hub_error'));
     }
-    const ctx: ToolContext = { q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile, reveal, settings };
+    const ctx: ToolContext = {
+      q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile,
+      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, reveal, settings,
+    };
     try {
       const result = await tool.run(ctx, args);
       await audit('ok');
