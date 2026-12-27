@@ -114,6 +114,10 @@ A message cannot be taken back, so they need their own approval, `customer_messa
 phone that is already the cafe's customer, and a stored file only to the phone it belongs to, so an
 AI steered by a document cannot send one customer's papers to another number.
 
+Jobs (Dec 2026): `hub_create_job` and `hub_update_job` use the `file_changes` gate; listing is
+read-only. Dispatch stays out: its answer carries the person's saved values in clear for the
+extension, and an AI fills forms through `fill_pipeline` instead.
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

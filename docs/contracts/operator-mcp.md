@@ -101,6 +101,8 @@ Read-only:
 | `hub_search_forms` | `query?` (name, short name, portal or keyword), `limit?` (1-50) | `{ forms: [{ formId, name, shortName, portal, url, requiredDocuments, requiredFields, fee, photoSpecs, signatureSpecs, photoCapture }] }`, most filled first (the match of `GET /api/forms/search`) |
 | `hub_form_readiness` | `personId`, `formId?`, `limit?` | For one person (not the whole phone, as `GET /api/forms/readiness/:phone`): `{ personId, documentTypes[], forms: [{ formId, shortName, portal, url, percent, missingFields[], missingDocuments[], photoSpecs, signatureSpecs, photoCapture }] }`. Fields from the derived profile; documents from the types of the person's files (a tag counts only when it is a seed label). Names and type keys only; errors `not_found`, `form_not_found` |
 | `hub_list_chats` | `since?`, `limit?` (1-100) | `{ chats: [{ phone (masked unless contact_details), files, unsorted, lastFileAt, people, personIds[] }], masked }`: each phone that sent WhatsApp files, newest first. The Hub stores files, not message text |
+| `hub_list_services` | none | `{ services: [{ id, label, executionType, requiresDocuments, requiresReview }] }` (`GET /api/services`) |
+| `hub_list_jobs` | `status?`, `personId?`, `limit?` (1-100) | `{ jobs: [{ jobId, status, serviceType, serviceLabel, personId, createdAt, updatedAt, startedAt, completedAt, hasNotes }] }`: ids and statuses, no names or notes text (backend-jobs `listJobs`) |
 | `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
 
 Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
@@ -120,6 +122,11 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 
 | `hub_send_whatsapp` | `personId` or `phone` (exactly one; a phone must already be this workspace's customer), `message` (1-2000 characters) | `POST /api/whatsapp/send`: backend-whatsapp `whatsappSender.sendText` from the cafe's linked number. Answers `{ sent, to (masked) }`; errors `messages_grant_required`, `person_not_found`, `not_a_customer`, `not_connected`, `send_failed` |
 | `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `too_large`, `not_connected`, `send_failed` |
+| `hub_create_job` | `personId`, `serviceType` (from `hub_list_services`), `notes?` (at most 2000 characters) | `POST /api/jobs`: backend-jobs `createJob` (the person must be this workspace's). Answers `{ jobId, status: queued }`; errors `person_not_found`, `unknown_service` |
+| `hub_update_job` | `jobId`, `status` (queued, in_progress, needs_review, completed, cancelled), `notes?` | `PATCH /api/jobs/:id`: backend-jobs `updateJobStatus`. Answers `{ jobId, status, previousStatus }`; errors `invalid_status`, `job_not_found` |
+
+Not offered for jobs: dispatch (`POST /api/jobs/:id/dispatch` returns the person's saved values in
+clear for the extension; an AI fills forms with the browser tool `fill_pipeline`).
 
 The two send tools need the writes switch **and** this session's approved `customer_messages` grant,
 not `file_changes`: a message reaches the customer and cannot be taken back.
@@ -142,7 +149,7 @@ grant (see Review grant).
 ## Limits
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
-  can be write tools (`hub_move_files`, `hub_delete_person`, the document, people and send tools),
+  can be write tools (`hub_move_files`, `hub_delete_person`, the document, people, send and job tools),
   and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
   `hub_send_file`).
 - Per workspace: 300 calls a minute.
@@ -162,7 +169,8 @@ undone; for `hub_delete_person`: `personId` (and `files` when refused); for the 
 is a seed label, else `otherTag: true`, since other tags can be model text); for the people tools:
 person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
 `movedFiles`, never names, phones or values; for the send tools: `personId` or `fileId`, the
-phone's last 4 digits and the text or caption length, never the text. A refusal still records what
+phone's last 4 digits and the text or caption length, never the text; for the job tools: job and
+person ids, the service, the status and the previous one, the notes length. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

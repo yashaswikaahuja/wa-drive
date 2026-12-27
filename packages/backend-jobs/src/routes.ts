@@ -1,28 +1,36 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, auditLog, authMiddleware } from '@cybercontrol/backend-core';
 import { getIO } from '@cybercontrol/backend-realtime';
+import { createJob, updateJobStatus } from './jobs.js';
 
 const router: ExpressRouter = Router();
 
-// POST /api/jobs
+// POST /api/jobs (createJob: the person must be this cafe's)
 router.post('/', authMiddleware, async (req: any, res) => {
   const { profileId, serviceType, metadata, notes } = req.body;
   if (!profileId || !serviceType) return res.status(400).json({ error: 'profileId and serviceType required' });
   try {
-    const { rows } = await pool.query(
-      "INSERT INTO jobs (workspace_id, user_id, profile_id, service_type, metadata, notes) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, status, created_at",
-      [req.user.workspaceId, req.user.userId, profileId, serviceType, metadata ? JSON.stringify(metadata) : null, notes || null]
-    );
-    await auditLog(req.user.workspaceId, req.user.userId, 'job_create', 'job', rows[0].id, { serviceType, profileId });
-    res.json({ ok: true, job: rows[0] });
+    const out = await createJob(req.user.workspaceId, req.user.userId, profileId, serviceType, { metadata, notes });
+    if (!out.ok) {
+      const [status, error] = CREATE_JOB_HTTP[out.code];
+      return res.status(status).json({ error });
+    }
+    res.json({ ok: true, job: out.job });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
+
+/** POST /api/jobs refusals. person_not_found and unknown_service are new: both used to be accepted or a 500. */
+export const CREATE_JOB_HTTP: Record<'person_not_found' | 'unknown_service' | 'invalid_arguments', [number, string]> = {
+  invalid_arguments: [400, 'profileId and serviceType required'],
+  person_not_found: [404, 'Person not found'],
+  unknown_service: [400, 'Unknown service'],
+};
 
 // GET /api/jobs
 router.get('/', authMiddleware, async (req: any, res) => {
   const status = req.query.status as string | undefined;
   try {
-    let q = "SELECT j.id, j.status, j.service_type, j.metadata, j.notes, j.started_at, j.completed_at, j.created_at, j.updated_at, p.name as customer_name, p.primary_contact_phone as customer_phone, st.label as service_label, st.icon as service_icon FROM jobs j JOIN profiles p ON j.profile_id = p.id JOIN service_types st ON j.service_type = st.id WHERE j.workspace_id = $1";
+    let q = "SELECT j.id, j.status, j.service_type, j.metadata, j.notes, j.started_at, j.completed_at, j.created_at, j.updated_at, p.name as customer_name, p.primary_contact_phone as customer_phone, st.label as service_label, st.icon as service_icon FROM jobs j JOIN profiles p ON j.profile_id = p.id AND p.workspace_id = j.workspace_id JOIN service_types st ON j.service_type = st.id WHERE j.workspace_id = $1";
     const params: any[] = [req.user.workspaceId];
     if (status) { q += " AND j.status = $2"; params.push(status); }
     q += " ORDER BY j.created_at DESC LIMIT 100";
@@ -31,24 +39,17 @@ router.get('/', authMiddleware, async (req: any, res) => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
-// PATCH /api/jobs/:id
+// PATCH /api/jobs/:id (updateJobStatus)
 router.patch('/:id', authMiddleware, async (req: any, res) => {
   const { status, notes, sessionId } = req.body;
   if (!status) return res.status(400).json({ error: 'status required' });
-  const VALID = ['queued', 'in_progress', 'needs_review', 'completed', 'cancelled'];
-  if (!VALID.includes(status)) return res.status(400).json({ error: 'Invalid status' });
   try {
-    const updates = ["status = $1", "updated_at = now()"];
-    const params: any[] = [status];
-    let pi = 2;
-    if (status === 'in_progress') updates.push('started_at = now()');
-    if (status === 'completed' || status === 'cancelled') updates.push('completed_at = now()');
-    if (notes) { updates.push(`notes = $${pi}`); params.push(notes); pi++; }
-    if (sessionId) { updates.push(`session_id = $${pi}`); params.push(sessionId); pi++; }
-    params.push(req.params.id, req.user.workspaceId);
-    const { rowCount } = await pool.query(`UPDATE jobs SET ${updates.join(', ')} WHERE id = $${pi} AND workspace_id = $${pi + 1}`, params);
-    if (!rowCount) return res.status(404).json({ error: 'Job not found' });
-    await auditLog(req.user.workspaceId, req.user.userId, 'job_update', 'job', req.params.id, { status });
+    const out = await updateJobStatus(req.user.workspaceId, req.user.userId, req.params.id, status, { notes, sessionId });
+    if (!out.ok) {
+      if (out.code === 'invalid_status') return res.status(400).json({ error: 'Invalid status' });
+      if (out.code === 'invalid_arguments') return res.status(400).json({ error: 'Notes are too long' });
+      return res.status(404).json({ error: 'Job not found' });
+    }
     res.json({ ok: true });
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
@@ -62,7 +63,8 @@ router.post('/:id/dispatch', authMiddleware, async (req: any, res) => {
       SELECT j.id, j.status, j.metadata, j.service_type,
              p.id as profile_id, p.name as profile_name, p.data as profile_data, p.primary_contact_phone,
              st.label as service_label, st.execution_type, st.requires_extension, st.config as service_config
-      FROM jobs j JOIN profiles p ON j.profile_id = p.id JOIN service_types st ON j.service_type = st.id
+      FROM jobs j JOIN profiles p ON j.profile_id = p.id AND p.workspace_id = j.workspace_id
+      JOIN service_types st ON j.service_type = st.id
       WHERE j.id = $1 AND j.workspace_id = $2
     `, [req.params.id, req.user.workspaceId]);
     if (!rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Job not found' }); }
