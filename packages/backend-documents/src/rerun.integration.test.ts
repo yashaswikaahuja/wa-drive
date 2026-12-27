@@ -355,11 +355,21 @@ test('a hand tag during the first cache write waits for it, lands last and marks
   assert.equal(await saveRerunResult('first-race', WS, { document_type: { value: 'form', source: 'document' } }), true);
   assert.equal((await state('first-race')).tag, 'Photo', 'a later re-run keeps it');
 });
-// The re-queue's file selection, the exact text the workflow runs through psql. Only the two psql
-// variables become query parameters here.
-const PICK_SQL = readFileSync(new URL('../sql/extract-requeue-pick.sql', import.meta.url), 'utf8')
+// The re-queue's SQL files, run the way the workflow runs them: with_pick() in
+// aws-mvp-extract-requeue.yml builds "WITH pick AS (\n<pick>\n)\n<body>;\n". Only the two psql
+// variables become query parameters here ($1 workspace prefix, $2 days).
+const sqlFile = (name: string) => readFileSync(new URL(`../sql/${name}`, import.meta.url), 'utf8');
+const PICK_FILE = sqlFile('extract-requeue-pick.sql');
+const APPLY_FILE = sqlFile('extract-requeue-apply.sql');
+const withPick = (body: string) => `WITH pick AS (\n${PICK_FILE.replace(/\n+$/, '')}\n)\n${body.replace(/\n+$/, '')};\n`
   .replace(/:'ws_prefix'/g, '$1::text')
   .replace(/:'days'/g, '$2');
+const PICK_SQL = withPick('SELECT * FROM pick');
+
+test('the re-queue SQL files have no semicolons (the workflow refuses them)', () => {
+  assert.equal(PICK_FILE.includes(';'), false);
+  assert.equal(APPLY_FILE.includes(';'), false);
+});
 
 test('the re-queue picks automatic results and skips operator choices, live jobs and old files', { skip }, async () => {
   const PW = '00000000-0000-4000-8000-0000000000e1'; // its own workspace prefix: '00000000' is shared, so filter on the full id below
@@ -388,19 +398,28 @@ test('the re-queue picks automatic results and skips operator choices, live jobs
   await add('pick-done-job', auto('form'), { job: ['done', 5] });
   await add('pick-legacy', { document_type: 'form' }, { tag: 'Form' });
   await add('pick-drive-id', auto('form'), { driveId: 'another-google-id' });
+  await add('pick-failed-job', auto('form'), { job: ['failed', 5] });
+  await add('pick-marks-10', auto('marksheet_10th'), { tag: '10th Marksheet' });
+  await add('pick-mark-false', auto('form', { tagByOperator: false }), { tag: 'Form' }); // only true protects
+  await add('pick-processing-30', auto('form'), { job: ['processing', 30] }); // 30 minutes: a crashed worker
   // Skipped.
   await add('skip-operator-type', { document_type: { value: 'aadhaar', source: 'operator' } });
   await add('skip-operator-tag', auto('form', { tagByOperator: true }), { tag: 'Form' });
   await add('skip-seed', auto('aadhaar'), { tag: 'Aadhaar' });
   await add('skip-pending', auto('form'), { job: ['pending', 60] });
   await add('skip-processing', auto('form'), { job: ['processing', 5] });
+  await add('skip-processing-29', auto('form'), { job: ['processing', 29] }); // still a live worker
   await add('skip-old', auto('form'), { days: 40 });
 
   const rows = (await core.pool.query(PICK_SQL, ['', '30'])).rows.filter((r: any) => r.workspace_id === PW);
   const picked = new Map<string, any>(rows.map((r: any) => [r.file_id, r]));
   assert.deepEqual([...picked.keys()].sort(), [
-    'pick-done-job', 'pick-drive-id', 'pick-form', 'pick-learned', 'pick-legacy', 'pick-marks', 'pick-needs', 'pick-other', 'pick-stale-job',
+    'pick-done-job', 'pick-drive-id', 'pick-failed-job', 'pick-form', 'pick-learned', 'pick-legacy', 'pick-mark-false',
+    'pick-marks', 'pick-marks-10', 'pick-needs', 'pick-other', 'pick-processing-30', 'pick-stale-job',
   ]);
+  assert.equal(picked.get('pick-marks-10').reason, 'marksheet 10th/12th');
+  assert.equal(picked.get('pick-form').no_job_row, true, 'no job row: picked since the coalesce fix');
+  assert.equal(picked.get('pick-done-job').no_job_row, false);
   assert.equal(picked.get('pick-needs').reason, 'needs type');
   assert.equal(picked.get('pick-other').reason, 'other');
   assert.equal(picked.get('pick-learned').reason, 'learned type');
@@ -416,4 +435,42 @@ test('the re-queue picks automatic results and skips operator choices, live jobs
   assert.equal((await core.pool.query(PICK_SQL, ['ffffffff', '30'])).rows.length, 0, 'another workspace prefix');
   const wide = (await core.pool.query(PICK_SQL, [PW.slice(0, 8), '90'])).rows.filter((r: any) => r.workspace_id === PW);
   assert.ok(wide.some((r: any) => r.file_id === 'skip-old'), 'a 40-day-old file is picked with days = 90');
+});
+test('the re-queue write: new jobs inserted, finished ones reset, live ones and other Drive ids untouched', { skip }, async () => {
+  const AW = '00000000-0000-4000-8000-0000000000e2';
+  const add = async (id: string, job?: [string, number, number?], driveId?: string) => {
+    await core.pool.query(
+      `INSERT INTO drive_files (id, workspace_id, tag, uploaded_at, customer_id, drive_file_id) VALUES ($1, $2, 'Form', now() - interval '1 day', '9000000002', $3)`,
+      [id, AW, driveId ?? null],
+    );
+    await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested) VALUES ($1, $2, $3)', [id, AW, JSON.stringify({ document_type: { value: 'form', source: 'document' } })]);
+    if (job) {
+      await core.pool.query(
+        `INSERT INTO extraction_jobs (file_id, workspace_id, status, attempts, last_error, updated_at) VALUES ($1, $2, $3, $4, 'old error', now() - make_interval(mins => $5))`,
+        [id, AW, job[0], job[2] ?? 3, job[1]],
+      );
+    }
+  };
+  await add('ap-new');                              // no job row: inserted
+  await add('ap-done', ['done', 60]);               // finished: reset
+  await add('ap-failed', ['failed', 60, 5]);        // failed: reset
+  await add('ap-stale', ['processing', 45]);        // crashed worker: reset
+  await add('ap-pending', ['pending', 60]);         // waiting already: left alone
+  await add('ap-live', ['processing', 5]);          // a live worker: left alone
+  await add('ap-drive-id', undefined, 'another-google-id'); // Google id only in drive_file_id: not inserted
+
+  await core.pool.query(withPick(APPLY_FILE), [AW.slice(0, 8), '30']);
+  const jobs = new Map<string, any>((await core.pool.query(
+    `SELECT file_id, status, attempts, last_error, created_at < now() - interval '9 minutes' AS aged FROM extraction_jobs WHERE workspace_id = $1`, [AW],
+  )).rows.map((r: any) => [r.file_id, r]));
+
+  for (const id of ['ap-new', 'ap-done', 'ap-failed', 'ap-stale']) {
+    assert.equal(jobs.get(id)?.status, 'pending', `${id} re-queued`);
+    assert.equal(jobs.get(id)?.attempts, 0, `${id} attempts reset`);
+    assert.equal(jobs.get(id)?.last_error, null, `${id} error cleared`);
+    assert.equal(jobs.get(id)?.aged, true, `${id} is 10 minutes old, so the sweeper takes it`);
+  }
+  assert.deepEqual([jobs.get('ap-pending').status, jobs.get('ap-pending').attempts, jobs.get('ap-pending').last_error], ['pending', 3, 'old error'], 'pending: untouched');
+  assert.deepEqual([jobs.get('ap-live').status, jobs.get('ap-live').attempts], ['processing', 3], 'live worker: untouched');
+  assert.equal(jobs.has('ap-drive-id'), false, 'other Google id: not inserted');
 });
