@@ -1913,11 +1913,55 @@
     return { ok: true, tabId: id };
   }
 
+  // The Hub's Settings page holds the AI-app approvals (Approve on a review or file_changes
+  // request). Browser tasks never open, read or act on it, so an AI driving this Chrome can't
+  // approve its own access (#566 review). Checked just before each task runs.
+  var HUB_HOSTS = ['app.cybercontrol.fun', 'localhost', '127.0.0.1'];
+  var SETTINGS_FREE_TASKS = { list_tabs: true, close_tab: true, focus_tab: true, list_files: true };
+
+  function isHubSettingsUrl(url) {
+    var parsed;
+    try { parsed = new URL(String(url || '')); } catch (e) { return false; }
+    var host = parsed.hostname.toLowerCase();
+    var hub = HUB_HOSTS.indexOf(host) >= 0 || /^frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(host);
+    if (!hub) return false;
+    var path = parsed.pathname;
+    try { path = decodeURIComponent(path); } catch (e2) { /* keep the raw path */ }
+    return /^\/+app\/+settings(\/|$)/i.test(path);
+  }
+
+  function tabOnHubSettings(tab) {
+    return !!tab && (isHubSettingsUrl(tab.url) || isHubSettingsUrl(tab.pendingUrl));
+  }
+
+  async function hubSettingsBlocked(msg) {
+    if (msg.task === 'open_url') return isHubSettingsUrl(msg.url);
+    if (SETTINGS_FREE_TASKS[msg.task]) return false;
+    if (msg.tabId) {
+      try { return tabOnHubSettings(await chrome.tabs.get(Number(msg.tabId))); } catch (e) { return false; /* no tab: the task answers no_tab */ }
+    }
+    // No tabId: the task picks a tab itself (pickTaskTab or pickWebTab); refuse if either would be Settings.
+    return tabOnHubSettings(await pickTaskTab(null)) || tabOnHubSettings(await pickWebTab(null));
+  }
+
   function runBrowserTask(msg) {
     if (!msg || !msg.task) {
       replyBrowserTask(msg && msg.taskId, { ok: false, error: 'unknown task' });
       return;
     }
+    hubSettingsBlocked(msg).then(function (blocked) {
+      if (!blocked) return dispatchBrowserTask(msg);
+      replyBrowserTask(msg.taskId, {
+        ok: false,
+        error: 'hub_settings_blocked',
+        message: 'The Hub Settings page is for the operator only. Ask the operator to approve requests there.',
+      });
+    }, function () {
+      replyBrowserTask(msg.taskId, { ok: false, error: 'tab_check_failed' });
+    });
+  }
+
+  function dispatchBrowserTask(msg) {
     if (msg.task === 'click') {
       runClickTask(msg.taskId, msg.tabId, { text: msg.text || '', control: msg.control || null });
       return;
