@@ -101,7 +101,12 @@ for good); a per-call approval (too slow for moving a customer's files in one go
 
 Document tools (Dec 2026): `hub_set_document_type`, `hub_set_tag` and `hub_reread_file` use the same
 gate. They accept only a seed type or tag, or one already on the cafe's files, so an AI never adds a
-new type or tag; new ones stay the operator's (and later the owner's) decision.
+new type or tag; new ones stay the operator's (and later the owner's) decision. A type or tag a person
+already chose is replaced only when the call says so (`replaceOperatorChoice`, audited), and a type
+an AI sets is stored with `via: 'ai'` so accuracy data keeps AI choices apart from a person's.
+Learned types and custom tags are free text that can hold names, so they are masked like other
+values without the `customer_identity` grant. Old `file_changes` grants (at most 8 hours) also cover
+these tools once deployed; accepted, since a grant already allows moving and deleting.
 
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
