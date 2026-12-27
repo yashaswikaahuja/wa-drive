@@ -35,7 +35,7 @@ On every call the Hub also checks:
 `200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
 `inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`). Every read tool is `readOnlyHint: true, destructiveHint: false`; the write tools
-`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`, `hub_update_person`, `hub_rename_person` and `hub_merge_people` are `readOnlyHint: false, destructiveHint: true` (`hub_create_person` adds only) (`hub_reread_file` is `destructiveHint: false`: it keeps an operator's type), so MCP
+`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`, `hub_reread_file`, `hub_update_person`, `hub_rename_person` and `hub_merge_people` are `readOnlyHint: false, destructiveHint: true` (a re-read replaces the fields read before; `hub_create_person` adds only), so MCP
 clients ask a person before calling them. Names start with `hub_`, so they cannot clash with browser tools.
 extension-service may cache the list for 5 minutes.
 
@@ -98,25 +98,25 @@ Read-only:
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
-| `hub_search_forms` | `query?` (name, short name, portal or keyword), `limit?` (1-50) | `{ forms: [{ formId, name, shortName, portal, url, requiredDocuments, requiredFields, fee, photoSpecs, signatureSpecs, photoCapture }] }`, most filled first (the match of `GET /api/forms/search`) |
-| `hub_form_readiness` | `personId`, `formId?`, `limit?` | For one person (not the whole phone, as `GET /api/forms/readiness/:phone`): `{ personId, documentTypes[], forms: [{ formId, shortName, portal, url, percent, missingFields[], missingDocuments[], photoSpecs, signatureSpecs, photoCapture }] }`. Fields from the derived profile; documents from the types of the person's files (a tag counts only when it is a seed label). Names and type keys only; errors `not_found`, `form_not_found` |
+| `hub_search_forms` | `query?` (name, short name, portal or keyword), `limit?` (1-50) | `{ forms: [{ formId, name, shortName, portal, url, requiredDocuments, requiredFields, fee, photoSpecs, signatureSpecs, photoCapture }] }`. The same text match as `GET /api/forms/search`, but ordered by the catalogue's `forms.fill_count` (the Hub orders by its per-site fill stats), so the order can differ |
+| `hub_form_readiness` | `personId`, `formId?`, `limit?` | For one person (not the whole phone, as `GET /api/forms/readiness/:phone`): `{ personId, documentTypes[], learnedDocumentTypes, learnedDocumentTypeCount, forms: [{ formId, shortName, portal, url, percent, documentsReady, missingFields[], missingDocuments[], photoSpecs, signatureSpecs, photoCapture }] }`. `percent` counts the required fields only, with the Hub's "has a value" rule, and is 0 for a form with none, as the Hub. Documents come from the types of the person's files: a seed-label tag a person set wins over the extracted type; otherwise the extracted type, else a seed-label tag. `documentTypes` are seed keys; learned keys are listed only with the `customer_identity` grant, as `{ untrusted }` (else `null` and a count). Names and type keys only; errors `not_found`, `form_not_found`, `not_available` |
 | `hub_list_chats` | `since?`, `limit?` (1-100) | `{ chats: [{ phone (masked unless contact_details), files, unsorted, lastFileAt, people, personIds[] }], masked }`: each phone that sent WhatsApp files, newest first. The Hub stores files, not message text |
-| `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
+| `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], seedTags[], masked, learnedTypes, learnedTypeCount, tagsInUse, tagsInUseCount }`: the only types and tags the write tools accept. Learned types and other tags are free text (they can hold names), so they are listed only with an approved `customer_identity` grant, as `[{ type: { untrusted }, files }]` / `[{ tag: { untrusted }, files }]`; masked, both are `null` and only the counts are given |
 
 Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
 
 | Tool | Arguments | Same as |
 |---|---|---|
-| `hub_set_document_type` | `fileId`, `documentType` (a seed key or label, or a learned type already on this workspace's files) | `POST /api/process/set-document-type`: backend-documents `applyConfirmedDocumentType` (the operator's type, a typed re-read, the tag, refiling). Answers `{ fileId, documentType, tag, needsType, fieldCount }`; errors `unknown_document_type`, `not_found` |
-| `hub_reread_file` | `fileId` | `POST /api/process/extract` with `force`: `extractFromBuffer` + `cacheExtraction`. A type the operator set is kept (read again as that type with `applyConfirmedDocumentType`). Answers `{ fileId, keptOperatorType, documentType, tag, needsType, fieldCount }`; error `not_found` |
+| `hub_set_document_type` | `fileId`, `documentType` (a seed key or label, or a learned type already on this workspace's files) | `POST /api/process/set-document-type`: backend-documents `applyConfirmedDocumentType` (the operator's type, a typed re-read, the tag, refiling). Answers `{ fileId, documentType, tag, needsType, fieldCount }`; errors `unknown_document_type`, `operator_choice` (a person already set another type; pass `replaceOperatorChoice: true` to replace it), `drive_not_connected`, `not_found`. The type is stored with `via: 'ai'` |
+| `hub_reread_file` | `fileId` | `POST /api/process/extract` with `force`: `extractFromBuffer` + `cacheExtraction`. The fields read before are replaced. A type the operator set is kept (read again as that type with `applyConfirmedDocumentType`), and a tag a person set by hand is put back after it. Answers `{ fileId, keptOperatorType, documentType, tag, needsType, fieldCount }`; errors `drive_not_connected`, `not_found` |
 | `hub_move_files` (built) | `fileIds[]` (1-50, one customer phone), `personId` or `null` (Unsorted), both required | `PATCH /api/customers/files/person`: backend-customers `moveFilesToPerson` (`person_source = 'operator'`). Answers `{ moved, personId }`; errors `changes_grant_required`, `file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone` |
 | `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
-| `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `not_found` |
+| `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `operator_choice` (a person already set another tag; `replaceOperatorChoice: true` replaces it), `not_found` |
 
-| `hub_create_person` | `phone`, `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock. Answers `{ personId, created }`; errors `invalid_phone`, `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
-| `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true`); never creates or redirects to another person. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
+| `hub_create_person` | `phone` (one the cafe already has: a file or a person; with or without 91), `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock, stored under the spelling the cafe already has. Answers `{ personId, created }`; errors `invalid_phone`, `not_a_customer` (a new number), `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
+| `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true` and `replaced`: the value it replaced, kept on the row for an undo); never creates or redirects to another person. The key and value rules are backend-customers'. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
 | `hub_rename_person` | `personId`, `name` | `POST /api/customers/persons/:id/rename`: backend-customers `renamePerson`. Answers `{ personId, renamed }`; errors `invalid_name`, `person_not_found`, `name_taken` (with `personId`) |
-| `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
+| `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. The audit row records each moved file with its previous `personSource`, `rekeyed` and `addedFields`; the merged person keeps `merged_into`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
 
 | `hub_send_whatsapp` | `personId` or `phone` (exactly one; a phone must already be this workspace's customer), `message` (1-2000 characters) | `POST /api/whatsapp/send`: backend-whatsapp `whatsappSender.sendText` from the cafe's linked number. Answers `{ sent, to (masked) }`; errors `messages_grant_required`, `person_not_found`, `not_a_customer`, `not_connected`, `send_failed` |
 | `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `too_large`, `not_connected`, `send_failed` |
@@ -127,7 +127,9 @@ not `file_changes`: a message reaches the customer and cannot be taken back.
 An error that points at another person (`name_taken`) carries that `personId` next to `error`.
 
 No new types or tags: the AI chooses from `hub_list_document_types`. Letting it invent them would
-scatter near-duplicates across files (owner, Dec 2026).
+scatter near-duplicates across files (owner, Dec 2026). In the document tools' answers a seed type
+key or seed tag is plain; a learned type or other tag is `{ untrusted }` with the `customer_identity`
+grant, else `"learned"` / `"other"`.
 
 The Hub runs the same service functions those routes use, with the same workspace checks. A
 change made through a tool is recorded as made by that operator.
@@ -146,6 +148,8 @@ grant (see Review grant).
   and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
   `hub_send_file`).
 - Per workspace: 300 calls a minute.
+- The tools that send a file to the paid AI reader (`hub_set_document_type`, `hub_reread_file`):
+  30 an hour per MCP session and 120 an hour per workspace.
 - `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
 
 These are in memory in the Hub for now (one backend instance).
@@ -158,11 +162,12 @@ Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`,
 and counts from the write tools only. For `hub_move_files`: `fileIds`, `count`, `toPersonId` and, once
 moved, `previous` (each file's former `personId` / `personSource`), so a move can be traced and
 undone; for `hub_delete_person`: `personId` (and `files` when refused); for the document tools:
-`fileId`, the type key asked and set, and `previous` (`documentType`, `source`, and `tag` only when it
-is a seed label, else `otherTag: true`, since other tags can be model text); for the people tools:
-person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
-`movedFiles`, never names, phones or values; for the send tools: `personId` or `fileId`, the
-phone's last 4 digits and the text or caption length, never the text. A refusal still records what
+`fileId`, the type key asked and set, `replace` (whether `replaceOperatorChoice` was passed), and
+`previous` (`documentType`, `source`, and `tag` only when it is a seed label, else `otherTag: true`,
+since other tags can be model text). The fields read before a re-read are not kept: they are values.
+For the people tools: person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
+`movedFiles`, and for a merge `previous` (file ids and their former `personSource`), `rekeyed`, `addedFields`; never names, phones or values; for the send tools: `personId` or `fileId`, the
+phone's last 4 digits, the text or caption length and its SHA-256 (`textSha256`), never the text. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

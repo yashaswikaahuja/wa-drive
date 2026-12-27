@@ -19,7 +19,7 @@ let writesEnabled = true;
 let grantCategories: string[] = ['file_changes'];
 const audits: any[][] = [];
 // This workspace: FILE tagged "Needs type" with an AI type; a learned type and an own tag in use.
-const files: Record<string, { tag: string | null; type: string | null; source: string | null }> = {
+const files: Record<string, { tag: string | null; type: string | null; source: string | null; tagByOperator?: boolean }> = {
   [FILE]: { tag: 'Needs type', type: 'other', source: 'ai' },
 };
 const learned = [{ t: 'salary_slip', n: 3 }, { t: 'aadhaar', n: 9 }, { t: 'Bad Key!', n: 1 }];
@@ -38,12 +38,14 @@ async function q(sql: string, params: any[] = []) {
   if (/SELECT 1 FROM drive_files WHERE workspace_id = \$1 AND tag = \$2/.test(sql)) return { rows: tags.some((x) => x.t === params[1]) ? [{}] : [] };
   if (/SELECT f\.tag, c\.suggested/.test(sql)) {
     const f = files[params[1]];
-    return { rows: f ? [{ tag: f.tag, type: f.type, source: f.source }] : [] };
+    return { rows: f ? [{ tag: f.tag, type: f.type, source: f.source, tag_by_operator: !!f.tagByOperator }] : [] };
   }
   throw new Error('unexpected SQL: ' + sql);
 }
 
 const calls: any[][] = [];
+let driveDown = false;
+let serviceType: string | null = null;
 let base = '';
 let server: any;
 before(async () => {
@@ -54,9 +56,17 @@ before(async () => {
     viewFile: async () => { throw new Error('not used'); },
     conflicts: async () => [],
     services: {
-      setDocumentType: async (ws, fileId, type, userId) => { calls.push(['type', ws, fileId, type, userId]); return { documentType: type, tag: 'PAN', needsType: false, fieldCount: 5 }; },
+      setDocumentType: async (ws, fileId, type, userId) => {
+        calls.push(['type', ws, fileId, type, userId]);
+        if (driveDown) throw new Error('drive_not_connected');
+        return { documentType: type, tag: type === 'salary_slip' ? 'Salary Slip' : 'PAN', needsType: false, fieldCount: 5 };
+      },
       setTag: async (ws, fileId, tag) => { calls.push(['tag', ws, fileId, tag]); return true; },
-      rereadFile: async (ws, fileId) => { calls.push(['reread', ws, fileId]); return { documentType: 'pan', tag: 'PAN', needsType: false, fieldCount: 4 }; },
+      rereadFile: async (ws, fileId) => {
+        calls.push(['reread', ws, fileId]);
+        if (driveDown) throw new Error('drive_not_connected');
+        return { documentType: serviceType ?? 'pan', tag: serviceType ? 'Ramesh form' : 'PAN', needsType: false, fieldCount: 4 };
+      },
     },
     secret: () => SECRET,
     jwtSecret: JWT,
@@ -69,7 +79,7 @@ after(() => server.close());
 
 let sessionN = 0;
 let session = 'sess-0';
-const reset = () => { calls.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; session = `doc-${++sessionN}`; };
+const reset = () => { calls.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; driveDown = false; serviceType = null; session = `doc-${++sessionN}`; };
 async function call(name: string, args: any) {
   const token = jwt.sign({ userId: USER, workspaceId: WS, role: 'owner', mcpClientId: 'client-1', mcpClientName: 'Test AI', mcpSessionId: session }, JWT, { expiresIn: '15m' });
   const r = await fetch(`${base}/call`, {
@@ -83,9 +93,23 @@ async function call(name: string, args: any) {
 const lastAudit = (tool: string) => [...audits].reverse().find((a) => a[4] === tool);
 const lastDetails = (tool: string) => { const row = lastAudit(tool); return row?.[8] ? JSON.parse(row[8]) : null; };
 
-test('hub_list_document_types: seeds, learned types and tags in use (untrusted), no seeds twice', async () => {
+test('hub_list_document_types: without customer_identity only counts of learned types and tags in use', async () => {
   reset();
   const d = await call('hub_list_document_types', {});
+  assert.equal(d.masked, true);
+  assert.equal(d.learnedTypes, null);
+  assert.equal(d.tagsInUse, null);
+  assert.equal(d.learnedTypeCount, 1);
+  assert.equal(d.tagsInUseCount, 1);
+  assert.ok(!JSON.stringify(d).includes('Salary Slip'), 'a custom tag is not in the masked result');
+  assert.ok(d.seedTags.includes('Aadhaar'));
+});
+
+test('hub_list_document_types: seeds, learned types and tags in use (untrusted), no seeds twice', async () => {
+  reset();
+  grantCategories = ['file_changes', 'customer_identity'];
+  const d = await call('hub_list_document_types', {});
+  assert.equal(d.masked, false);
   assert.ok(d.seedTypes.some((s: any) => s.type === 'aadhaar' && s.label === 'Aadhaar'));
   assert.deepEqual(d.learnedTypes, [{ type: { untrusted: 'salary_slip' }, files: 3 }], 'seed and malformed keys dropped');
   assert.ok(d.seedTags.includes('Needs type'));
@@ -97,7 +121,7 @@ test('hub_set_document_type: seed key or label, as the operator, with the previo
   assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'PAN' }), { fileId: FILE, documentType: 'pan', tag: 'PAN', needsType: false, fieldCount: 5 });
   assert.deepEqual(calls, [['type', WS, FILE, 'pan', USER]], 'own workspace, the calling user as the operator');
   assert.deepEqual(lastDetails('hub_set_document_type'), {
-    fileId: FILE, asked: 'pan', documentType: 'pan',
+    fileId: FILE, asked: 'pan', documentType: 'pan', replace: false,
     previous: { documentType: 'other', source: 'ai', tag: 'Needs type', otherTag: false },
   });
   reset();
@@ -107,7 +131,15 @@ test('hub_set_document_type: seed key or label, as the operator, with the previo
 
 test('hub_set_document_type: a learned type the cafe has is allowed, a new one is not', async () => {
   reset();
-  assert.equal((await call('hub_set_document_type', { fileId: FILE, documentType: 'salary_slip' })).documentType, 'salary_slip');
+  const masked = await call('hub_set_document_type', { fileId: FILE, documentType: 'salary_slip' });
+  assert.equal(calls[0][3], 'salary_slip');
+  assert.equal(masked.documentType, 'learned', 'a learned key is not returned in clear without customer_identity');
+  assert.equal(masked.tag, 'other');
+  reset();
+  grantCategories = ['file_changes', 'customer_identity'];
+  const clear = await call('hub_set_document_type', { fileId: FILE, documentType: 'salary_slip' });
+  assert.deepEqual(clear.documentType, { untrusted: 'salary_slip' });
+  assert.deepEqual(clear.tag, { untrusted: 'Salary Slip' });
   reset();
   assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'pay_slip' }), { error: 'unknown_document_type' });
   assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: '!!!' }), { error: 'unknown_document_type' });
@@ -136,6 +168,16 @@ test('hub_reread_file: reads again and says whether an operator type was kept', 
   const d = await call('hub_reread_file', { fileId: FILE });
   assert.equal(d.keptOperatorType, false);
   assert.equal(d.documentType, 'pan');
+  reset();
+  serviceType = 'affidavit_learned';
+  const m = await call('hub_reread_file', { fileId: FILE });
+  assert.equal(m.documentType, 'learned', 'model text is masked in a write result');
+  assert.equal(m.tag, 'other');
+  reset();
+  serviceType = 'affidavit_learned';
+  grantCategories = ['file_changes', 'customer_identity'];
+  const c = await call('hub_reread_file', { fileId: FILE });
+  assert.deepEqual([c.documentType, c.tag], [{ untrusted: 'affidavit_learned' }, { untrusted: 'Ramesh form' }]);
   files[FILE].source = 'operator';
   reset();
   assert.equal((await call('hub_reread_file', { fileId: FILE })).keptOperatorType, true);
@@ -181,4 +223,40 @@ test('the document writes share the 10-a-minute write limit', async () => {
     body: JSON.stringify({ name: 'hub_reread_file', arguments: { fileId: FILE } }),
   });
   assert.equal(r.status, 429);
+});
+
+test('a type or tag a person chose is replaced only with replaceOperatorChoice, and the audit says so', async () => {
+  reset();
+  files[FILE] = { tag: 'Salary Slip', type: 'aadhaar', source: 'operator', tagByOperator: true };
+  try {
+    assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'pan' }), { error: 'operator_choice' });
+    assert.deepEqual(await call('hub_set_tag', { fileId: FILE, tag: 'PAN' }), { error: 'operator_choice' });
+    assert.equal(calls.length, 0);
+    // The same type or tag again is not a replacement.
+    await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' });
+    await call('hub_set_tag', { fileId: FILE, tag: 'Salary Slip' });
+    assert.equal(calls.length, 2);
+    reset();
+    await call('hub_set_document_type', { fileId: FILE, documentType: 'pan', replaceOperatorChoice: true });
+    await call('hub_set_tag', { fileId: FILE, tag: 'PAN', replaceOperatorChoice: true });
+    assert.equal(calls.length, 2);
+    assert.equal(lastDetails('hub_set_document_type').replace, true);
+    assert.equal(lastDetails('hub_set_tag').replace, true);
+    assert.deepEqual(await call('hub_set_tag', { fileId: FILE, tag: 'PAN', replaceOperatorChoice: 'yes' }), { error: 'invalid_arguments' });
+  } finally {
+    files[FILE] = { tag: 'Needs type', type: 'other', source: 'ai' };
+  }
+});
+
+test('Drive not connected is its own error, not hub_error', async () => {
+  reset();
+  driveDown = true;
+  assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'pan' }), { error: 'drive_not_connected' });
+  assert.deepEqual(await call('hub_reread_file', { fileId: FILE }), { error: 'drive_not_connected' });
+});
+
+test('hub_reread_file is marked destructive (the fields read before are replaced)', async () => {
+  const { DOC_TOOLS } = await import('./doc-tools.js');
+  const t = DOC_TOOLS.find((x) => x.name === 'hub_reread_file')!;
+  assert.equal(t.annotations.destructiveHint, true);
 });
