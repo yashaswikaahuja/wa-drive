@@ -50,7 +50,19 @@ function safeTag(tag: unknown): string | null {
   return SEED_LABELS.has(t) || t === 'Needs type' ? t : 'learned';
 }
 
-function typeInfo(suggested: any) {
+/**
+ * Whether a file still needs a type: the Hub's rule (frontend WhatsApp.tsx `hasStoredDocType`):
+ * no tag, the "Needs type" tag, or a result marked `needs_type`. `NEEDS_TYPE_SQL` is the same
+ * rule for the `needsType` filter, so a listed file's `needsType` always matches the filter.
+ */
+export function needsTypeOf(tag: unknown, suggested: any): boolean {
+  const t = typeof tag === 'string' ? tag.trim() : '';
+  const flag = suggested?.needs_type;
+  return !t || t === 'Needs type' || flag === true || flag === 'true';
+}
+export const NEEDS_TYPE_SQL = `(coalesce(btrim(f.tag), '') = '' OR f.tag = 'Needs type' OR coalesce((c.suggested->>'needs_type')::boolean, false))`;
+
+function typeInfo(suggested: any, tag: unknown) {
   const dt = suggested?.document_type;
   const raw = String((dt && typeof dt === 'object' ? dt.value : dt) || '');
   const conf = Number(dt?.confidence);
@@ -59,7 +71,7 @@ function typeInfo(suggested: any) {
     documentType: !raw ? null : SEEDS.has(raw) ? raw : 'learned',
     confidence: Number.isFinite(conf) ? Math.round(conf * 100) / 100 : null,
     decision: typeof dt?.decision === 'string' ? dt.decision : null,
-    needsType: suggested?.needs_type === true,
+    needsType: needsTypeOf(tag, suggested),
   };
 }
 
@@ -85,7 +97,7 @@ const phoneOut = (v: unknown, reveal: Set<Category>): string | { untrusted: stri
 const nameOut = (v: unknown, reveal: Set<Category>): string | { untrusted: string } => (reveal.has('customer_identity') ? { untrusted: String(v ?? '') } : initials(v));
 
 function fileItem(r: any, reveal: Set<Category>) {
-  const info = typeInfo(r.suggested);
+  const info = typeInfo(r.suggested, r.tag);
   const raw = String(r.suggested?.document_type?.value ?? r.suggested?.document_type ?? '');
   return {
     fileId: r.id,
@@ -212,8 +224,8 @@ async function listFiles(ctx: ToolContext, a: any): Promise<ToolResult> {
     add('f.tag = ?', t);
   }
   const needsType = argBool(a, 'needsType');
-  if (needsType === true) where.push(`(f.tag IS NULL OR f.tag = 'Needs type' OR coalesce((c.suggested->>'needs_type')::boolean, false))`);
-  if (needsType === false) where.push(`NOT (f.tag IS NULL OR f.tag = 'Needs type' OR coalesce((c.suggested->>'needs_type')::boolean, false))`);
+  if (needsType === true) where.push(NEEDS_TYPE_SQL);
+  if (needsType === false) where.push(`NOT ${NEEDS_TYPE_SQL}`);
   const personId = argUuid(a, 'personId', false); if (personId) add('f.person_id = ?', personId);
   if (argBool(a, 'unsorted') === true) where.push('f.person_id IS NULL');
   const cursor = decodeCursor(a?.cursor);

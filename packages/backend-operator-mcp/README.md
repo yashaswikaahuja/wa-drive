@@ -23,6 +23,11 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `hub_get_person`, `hub_recent_activity` (read-only), `hub_request_review` and `hub_view_file`. Every query filters by the caller's
   workspace. Tool failures are `200` with `isError: true` and `{"error":"<code>"}`
   (`invalid_arguments`, `not_found`, `unknown_tool`, `hub_error`).
+- **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
+  no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
+  file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
+  `needs_type`, so the filter returned untagged files (learned types) marked `needsType: false`.
+  Test: `src/needs-type.test.ts`.
 - **Masked results** (`src/mask.ts`): Aadhaar `XXXX XXXX 1234`, PAN `XXXXXX234F`, phones
   `******1234`, names as initials, every other value as its shape (`date`, `6 digits`,
   `text, 3 words`). Model-written text (learned type keys, titles, learned-title tags) is not
