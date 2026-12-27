@@ -8,7 +8,9 @@ export const SESSION_VIEW_PER_MIN = 20;
 export const SESSION_WRITE_PER_MIN = 10;
 export const WORKSPACE_PER_MIN = 300;
 /** Tools that change data: their own, lower per-session limit. */
-export const WRITE_TOOLS = new Set(['hub_move_files', 'hub_delete_person']);
+export const WRITE_TOOLS = new Set([
+  'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
+]);
 
 export class RateLimiter {
   private windows = new Map<string, { start: number; count: number }>();

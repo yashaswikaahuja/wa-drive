@@ -1,6 +1,10 @@
 import { pool, authMiddleware } from '@cybercontrol/backend-core';
-import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive } from '@cybercontrol/backend-drive';
-import { loadDocumentConflicts, renderPdfPages } from '@cybercontrol/backend-documents';
+import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag } from '@cybercontrol/backend-drive';
+import {
+  loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
+  cacheExtraction, DOC_TYPE_LABELS,
+} from '@cybercontrol/backend-documents';
+import type { DocumentResult, HubServices } from './services.js';
 import { createAiAppsRouter } from './admin.js';
 import { toViewJpeg } from './image.js';
 import { createOperatorMcpRouter } from './routes.js';
@@ -42,6 +46,59 @@ async function viewFile(workspaceId: string, fileId: string, _mime: string | nul
   return { data: await toViewJpeg(bytes), page: 1, pages: 1 };
 }
 
+const META_KEYS = new Set(['document_type', 'document_label', 'needs_type', 'qr']);
+const fieldCount = (s: any) => Object.keys(s || {}).filter((k) => !META_KEYS.has(k)).length;
+
+/** A workspace file's row and bytes (same lookup as POST /api/process/set-document-type). */
+async function loadFile(workspaceId: string, fileId: string) {
+  const { rows } = await pool.query(
+    'SELECT id, drive_file_id, customer_id FROM drive_files WHERE id = $1 AND workspace_id = $2',
+    [fileId, workspaceId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  // Some rows store the Google id in `id` and leave drive_file_id empty.
+  const googleId = String(row.drive_file_id || row.id || '').trim();
+  const download = async () => {
+    const drive = await getDriveForWorkspace(workspaceId);
+    if (!drive) throw new Error('drive not connected');
+    return { buffer: await downloadFileFromDrive(drive, googleId) };
+  };
+  return { id: String(row.id), phone: (row.customer_id as string | null) ?? null, download };
+}
+
+async function tagOf(workspaceId: string, fileId: string): Promise<string | null> {
+  const { rows } = await pool.query('SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [fileId, workspaceId]);
+  return rows[0]?.tag ?? null;
+}
+
+/** The document tools' work: the same functions the Hub's own routes call. */
+export const documentServices: HubServices = {
+  async setDocumentType(workspaceId, fileId, documentType, userId): Promise<DocumentResult | null> {
+    const f = await loadFile(workspaceId, fileId);
+    if (!f) return null;
+    const r = await applyConfirmedDocumentType({ fileId: f.id, workspaceId, documentType, phone: f.phone, operatorId: userId, download: f.download });
+    return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
+  },
+  setTag: (workspaceId, fileId, tag) => setOperatorTag(fileId, workspaceId, tag),
+  async rereadFile(workspaceId, fileId): Promise<DocumentResult | null> {
+    const f = await loadFile(workspaceId, fileId);
+    if (!f) return null;
+    const cached = await getCachedExtraction(f.id, workspaceId);
+    const operatorType = cached?.document_type?.source === 'operator' ? String(cached.document_type.value || '') : '';
+    if (operatorType) {
+      // Keep the operator's type: read again as that type, with the operator's marks and filing.
+      const r = await applyConfirmedDocumentType({ fileId: f.id, workspaceId, documentType: operatorType, phone: f.phone, operatorId: cached.document_type.correctedBy ?? null, download: f.download });
+      return { documentType: operatorType, tag: await tagOf(workspaceId, f.id), needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
+    }
+    // As POST /api/process/extract with force: classify and extract, then cache (the cache keeps operator tags).
+    const { buffer } = await f.download();
+    const { suggested, needsType } = await extractFromBuffer(buffer, f.id, { workspaceId });
+    if (Object.keys(suggested || {}).length) await cacheExtraction(f.id, workspaceId, suggested);
+    return { documentType: suggested?.document_type?.value ?? null, tag: await tagOf(workspaceId, f.id), needsType: !!needsType, fieldCount: fieldCount(suggested) };
+  },
+};
+
 /** Settings -> AI apps for the Hub web app, mounted at /api/ai-apps (normal Hub login). */
 export function aiAppsRoutes() {
   return createAiAppsRouter({ q: (sql, params) => pool.query(sql, params), auth: authMiddleware as any });
@@ -51,7 +108,7 @@ export function aiAppsRoutes() {
  * tools' work comes from the app (apps/backend passes backend-customers' moveFilesToPerson and
  * deleteEmptyPerson), so this package does not depend on backend-customers.
  */
-export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['moveFiles']; deletePerson?: ToolContext['deletePerson'] } = {}) {
+export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['moveFiles']; deletePerson?: ToolContext['deletePerson']; services?: HubServices } = {}) {
   const q = (sql: string, params?: any[]) => pool.query(sql, params);
   // Audit rows are kept 90 days: prune once a day (and shortly after boot).
   setTimeout(() => { void pruneAudit(q); }, 60_000).unref();
@@ -63,5 +120,6 @@ export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['mov
     conflicts: (ws, personId, phone, personKey) => loadDocumentConflicts(ws, personId, phone, personKey) as any,
     moveFiles: writes.moveFiles,
     deletePerson: writes.deletePerson,
+    services: { ...documentServices, ...writes.services },
   });
 }

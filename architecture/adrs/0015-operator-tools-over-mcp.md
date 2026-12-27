@@ -99,6 +99,10 @@ approval, nothing changes. Rejected: changing the switch's default to off for ev
 (the approval already gives a per-session opt-in, and the switch stays a way to turn writes off
 for good); a per-call approval (too slow for moving a customer's files in one go).
 
+Document tools (Dec 2026): `hub_set_document_type`, `hub_set_tag` and `hub_reread_file` use the same
+gate. They accept only a seed type or tag, or one already on the cafe's files, so an AI never adds a
+new type or tag; new ones stay the operator's (and later the owner's) decision.
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

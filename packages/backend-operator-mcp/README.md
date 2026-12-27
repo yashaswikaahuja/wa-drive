@@ -36,6 +36,15 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
   package does not depend on backend-customers; without them the tools answer `not_available`.
   Test: `src/write-tools.test.ts`.
+- **Document tools** (`src/doc-tools.ts`): `hub_list_document_types` (read) and the writes
+  `hub_set_document_type`, `hub_set_tag`, `hub_reread_file`, behind the same gate, write limit and
+  audit as the move. They accept only a seed type or a learned type already on the workspace's
+  files, and a seed tag or a tag already in use: an AI never invents a type or tag. The work is
+  backend-documents' `applyConfirmedDocumentType` / `extractFromBuffer` + `cacheExtraction` and
+  backend-drive's `setOperatorTag` (`documentServices` in `src/index.ts`, passed as `services`);
+  a re-read keeps an operator-set type. Shared pieces of all tools (context, errors, argument
+  checks, `writesAllowed`) are in `src/kit.ts`; the injected work's types in `src/services.ts`.
+  Test: `src/doc-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

@@ -35,7 +35,7 @@ On every call the Hub also checks:
 `200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
 `inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`). Every read tool is `readOnlyHint: true, destructiveHint: false`; the write tools
-`hub_move_files` and `hub_delete_person` are `readOnlyHint: false, destructiveHint: true`, so MCP
+`hub_move_files`, `hub_delete_person`, `hub_set_document_type` and `hub_set_tag` are `readOnlyHint: false, destructiveHint: true` (`hub_reread_file` is `destructiveHint: false`: it keeps an operator's type), so MCP
 clients ask a person before calling them. Names start with `hub_`, so they cannot clash with browser tools.
 extension-service may cache the list for 5 minutes.
 
@@ -98,16 +98,20 @@ Read-only:
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
+| `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
 
-Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). Built so far: `hub_move_files` and `hub_delete_person`; the others are planned:
+Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
 
 | Tool | Arguments | Same as |
 |---|---|---|
-| `hub_set_document_type` | `fileId`, `documentType` (seed key or a type learned in this workspace) | `POST /api/process/set-document-type`: the operator's type, re-extracts fields, tag |
-| `hub_reextract_file` | `fileId` | `POST /api/process/extract` with `force` |
+| `hub_set_document_type` | `fileId`, `documentType` (a seed key or label, or a learned type already on this workspace's files) | `POST /api/process/set-document-type`: backend-documents `applyConfirmedDocumentType` (the operator's type, a typed re-read, the tag, refiling). Answers `{ fileId, documentType, tag, needsType, fieldCount }`; errors `unknown_document_type`, `not_found` |
+| `hub_reread_file` | `fileId` | `POST /api/process/extract` with `force`: `extractFromBuffer` + `cacheExtraction`. A type the operator set is kept (read again as that type with `applyConfirmedDocumentType`). Answers `{ fileId, keptOperatorType, documentType, tag, needsType, fieldCount }`; error `not_found` |
 | `hub_move_files` (built) | `fileIds[]` (1-50, one customer phone), `personId` or `null` (Unsorted), both required | `PATCH /api/customers/files/person`: backend-customers `moveFilesToPerson` (`person_source = 'operator'`). Answers `{ moved, personId }`; errors `changes_grant_required`, `file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone` |
 | `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
-| `hub_tag_file` | `fileId`, `tag` (a seed label, or "Other") | `PATCH /api/drive/files/:id/tag` |
+| `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `not_found` |
+
+No new types or tags: the AI chooses from `hub_list_document_types`. Letting it invent them would
+scatter near-duplicates across files (owner, Dec 2026).
 
 The Hub runs the same service functions those routes use, with the same workspace checks. A
 change made through a tool is recorded as made by that operator.
@@ -121,7 +125,8 @@ grant (see Review grant).
 ## Limits
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
-  can be write tools (`hub_move_files`, `hub_delete_person`).
+  can be write tools (`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`,
+  `hub_reread_file`).
 - Per workspace: 300 calls a minute.
 - `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
 
@@ -134,7 +139,9 @@ Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`,
 `outcome` (`ok` or an error code), `duration_ms`, `created_at` and `details` (migration 031): ids
 and counts from the write tools only. For `hub_move_files`: `fileIds`, `count`, `toPersonId` and, once
 moved, `previous` (each file's former `personId` / `personSource`), so a move can be traced and
-undone; for `hub_delete_person`: `personId` (and `files` when refused). A refusal still records what
+undone; for `hub_delete_person`: `personId` (and `files` when refused); for the document tools:
+`fileId`, the type key asked and set, and `previous` (`documentType`, `source`, and `tag` only when it
+is a seed label, else `otherTag: true`, since other tags can be model text). A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

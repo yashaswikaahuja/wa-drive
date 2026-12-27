@@ -8,49 +8,11 @@
  * `untrusted` object, and hub_view_file returns images.
  */
 import { DOC_TYPES, DOC_TYPE_LABELS } from '@cybercontrol/backend-documents';
-import type { Operator, Query } from './auth.js';
+export { ToolError, type ToolContext, type ToolResult } from './kit.js';
+import { ToolError, ok, FILE_ID, UUID, argFileId, argUuid, argLimit, argDate, argBool, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 import { maskField, maskPhone, initials } from './mask.js';
+import { DOC_TOOLS } from './doc-tools.js';
 import { CATEGORIES, CHANGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
-import type { OperatorMcpSettings } from './store.js';
-
-export interface ToolContext {
-  q: Query;
-  op: Operator;
-  /** Drive status as Settings shows it. */
-  driveStatus: (workspaceId: string) => Promise<{ connected: boolean; revoked?: boolean }>;
-  /** Field names whose values differ between a person's documents. */
-  conflicts: (workspaceId: string, personId: string, phone: string, personKey: string) => Promise<Array<{ field: string; kind: string; closeSpelling?: boolean; values: Array<{ sources: Array<{ documentId: string }> }> }>>;
-  /** Categories this MCP session may see in clear (active review grant). Empty = masked. */
-  reveal: Set<Category>;
-  settings: OperatorMcpSettings;
-  /** One page of a workspace file (by its Google Drive id) as a JPEG (long side <= 1600 px, <= 1.5 MB). */
-  viewFile: (workspaceId: string, fileId: string, mimeType: string | null, page: number) => Promise<{ data: Buffer; page: number; pages: number }>;
-  /** Move files of one phone to a person of it, or to Unsorted (null): backend-customers moveFilesToPerson. */
-  moveFiles?: (workspaceId: string, fileIds: string[], personId: string | null) => Promise<
-    | { ok: true; moved: number; previous?: Array<{ fileId: string; personId: string | null; personSource: string | null }> }
-    | { ok: false; code: string }>;
-  /** Soft-delete a person with no files: backend-customers deleteEmptyPerson. */
-  deletePerson?: (workspaceId: string, personId: string) => Promise<{ ok: true } | { ok: false; code: string; files?: number }>;
-  /** This session holds an approved file_changes grant and the writes switch is on. */
-  changesApproved?: boolean;
-  /** Ids and counts for this call's audit row (no values). Tools add to it. */
-  auditDetails?: Record<string, unknown>;
-}
-
-export interface ToolResult {
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
-  structuredContent?: Record<string, unknown>;
-  isError?: boolean;
-}
-
-export class ToolError extends Error {
-  constructor(public code: string) { super(code); }
-}
-
-const ok = (data: Record<string, unknown>): ToolResult => ({
-  content: [{ type: 'text', text: JSON.stringify(data) }],
-  structuredContent: data,
-});
 
 const SEEDS = new Set<string>(DOC_TYPES as readonly string[]);
 const SEED_LABELS = new Set<string>(Object.values(DOC_TYPE_LABELS));
@@ -134,38 +96,6 @@ function fileItem(r: any, reveal: Set<Category>) {
 }
 
 // ── argument checks ─────────────────────────────────────────────────────────
-
-const FILE_ID = /^[A-Za-z0-9_-]{10,128}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function argFileId(a: any): string {
-  const v = String(a?.fileId ?? '');
-  if (!FILE_ID.test(v)) throw new ToolError('invalid_arguments');
-  return v;
-}
-function argUuid(a: any, key: string, required = true): string | null {
-  const v = a?.[key];
-  if (v == null || v === '') { if (required) throw new ToolError('invalid_arguments'); return null; }
-  if (!UUID.test(String(v))) throw new ToolError('invalid_arguments');
-  return String(v);
-}
-function argLimit(a: any, def: number, max: number): number {
-  if (a?.limit == null) return def;
-  const n = Number(a.limit);
-  if (!Number.isInteger(n) || n < 1 || n > max) throw new ToolError('invalid_arguments');
-  return n;
-}
-function argDate(a: any, key: string): string | null {
-  if (a?.[key] == null || a[key] === '') return null;
-  const d = new Date(String(a[key]));
-  if (Number.isNaN(d.getTime())) throw new ToolError('invalid_arguments');
-  return d.toISOString();
-}
-function argBool(a: any, key: string): boolean | null {
-  if (a?.[key] == null) return null;
-  if (typeof a[key] !== 'boolean') throw new ToolError('invalid_arguments');
-  return a[key];
-}
 
 /** Cursor = base64url of "<iso time>|<id>" of the last row returned. */
 export function encodeCursor(at: unknown, id: string): string {
@@ -450,16 +380,6 @@ const MASK_NOTE = 'Results are masked unless this session holds an approved revi
 /** At most this many files per hub_move_files call. */
 export const MAX_MOVE_FILES = 50;
 
-/**
- * A write needs the workspace's writes switch AND, for this AI session, an approved
- * file_changes grant: a person in the Hub decides before an AI changes anything, even when the
- * AI was steered by text in a document (ADR-0015 items 9-10, as amended).
- */
-function writesAllowed(ctx: ToolContext) {
-  if (!ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
-  if (!ctx.changesApproved) throw new ToolError('changes_grant_required');
-}
-
 async function moveFiles(ctx: ToolContext, a: any): Promise<ToolResult> {
   // Arguments first (cheap, no data), then the gates, so a refusal is audited with what was asked.
   const raw = a?.fileIds;
@@ -559,7 +479,7 @@ export const TOOLS = [
   },
   {
     name: 'hub_request_review',
-    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
+    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person, hub_set_document_type, hub_set_tag, hub_reread_file). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -608,6 +528,7 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     run: (ctx: ToolContext, a: any) => deletePerson(ctx, a),
   },
+  ...DOC_TOOLS,
 ] as const;
 
 export type ToolName = typeof TOOLS[number]['name'];
