@@ -35,7 +35,7 @@ On every call the Hub also checks:
 `200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
 `inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`). Every read tool is `readOnlyHint: true, destructiveHint: false`; the write tools
-`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`, `hub_update_person`, `hub_rename_person` and `hub_merge_people` are `readOnlyHint: false, destructiveHint: true` (`hub_create_person` adds only) (`hub_reread_file` is `destructiveHint: false`: it keeps an operator's type), so MCP
+`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`, `hub_reread_file`, `hub_update_person`, `hub_rename_person` and `hub_merge_people` are `readOnlyHint: false, destructiveHint: true` (a re-read replaces the fields read before; `hub_create_person` adds only), so MCP
 clients ask a person before calling them. Names start with `hub_`, so they cannot clash with browser tools.
 extension-service may cache the list for 5 minutes.
 
@@ -98,17 +98,17 @@ Read-only:
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
-| `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
+| `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], seedTags[], masked, learnedTypes, learnedTypeCount, tagsInUse, tagsInUseCount }`: the only types and tags the write tools accept. Learned types and other tags are free text (they can hold names), so they are listed only with an approved `customer_identity` grant, as `[{ type: { untrusted }, files }]` / `[{ tag: { untrusted }, files }]`; masked, both are `null` and only the counts are given |
 
 Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
 
 | Tool | Arguments | Same as |
 |---|---|---|
-| `hub_set_document_type` | `fileId`, `documentType` (a seed key or label, or a learned type already on this workspace's files) | `POST /api/process/set-document-type`: backend-documents `applyConfirmedDocumentType` (the operator's type, a typed re-read, the tag, refiling). Answers `{ fileId, documentType, tag, needsType, fieldCount }`; errors `unknown_document_type`, `not_found` |
-| `hub_reread_file` | `fileId` | `POST /api/process/extract` with `force`: `extractFromBuffer` + `cacheExtraction`. A type the operator set is kept (read again as that type with `applyConfirmedDocumentType`). Answers `{ fileId, keptOperatorType, documentType, tag, needsType, fieldCount }`; error `not_found` |
+| `hub_set_document_type` | `fileId`, `documentType` (a seed key or label, or a learned type already on this workspace's files) | `POST /api/process/set-document-type`: backend-documents `applyConfirmedDocumentType` (the operator's type, a typed re-read, the tag, refiling). Answers `{ fileId, documentType, tag, needsType, fieldCount }`; errors `unknown_document_type`, `operator_choice` (a person already set another type; pass `replaceOperatorChoice: true` to replace it), `drive_not_connected`, `not_found`. The type is stored with `via: 'ai'` |
+| `hub_reread_file` | `fileId` | `POST /api/process/extract` with `force`: `extractFromBuffer` + `cacheExtraction`. The fields read before are replaced. A type the operator set is kept (read again as that type with `applyConfirmedDocumentType`), and a tag a person set by hand is put back after it. Answers `{ fileId, keptOperatorType, documentType, tag, needsType, fieldCount }`; errors `drive_not_connected`, `not_found` |
 | `hub_move_files` (built) | `fileIds[]` (1-50, one customer phone), `personId` or `null` (Unsorted), both required | `PATCH /api/customers/files/person`: backend-customers `moveFilesToPerson` (`person_source = 'operator'`). Answers `{ moved, personId }`; errors `changes_grant_required`, `file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone` |
 | `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
-| `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `not_found` |
+| `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `operator_choice` (a person already set another tag; `replaceOperatorChoice: true` replaces it), `not_found` |
 
 | `hub_create_person` | `phone`, `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock. Answers `{ personId, created }`; errors `invalid_phone`, `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
 | `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true`); never creates or redirects to another person. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
@@ -118,7 +118,9 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 An error that points at another person (`name_taken`) carries that `personId` next to `error`.
 
 No new types or tags: the AI chooses from `hub_list_document_types`. Letting it invent them would
-scatter near-duplicates across files (owner, Dec 2026).
+scatter near-duplicates across files (owner, Dec 2026). In the document tools' answers a seed type
+key or seed tag is plain; a learned type or other tag is `{ untrusted }` with the `customer_identity`
+grant, else `"learned"` / `"other"`.
 
 The Hub runs the same service functions those routes use, with the same workspace checks. A
 change made through a tool is recorded as made by that operator.
@@ -134,6 +136,8 @@ grant (see Review grant).
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
   can be write tools (`hub_move_files`, `hub_delete_person`, the document tools and the people tools).
 - Per workspace: 300 calls a minute.
+- The tools that send a file to the paid AI reader (`hub_set_document_type`, `hub_reread_file`):
+  30 an hour per MCP session and 120 an hour per workspace.
 - `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
 
 These are in memory in the Hub for now (one backend instance).
@@ -146,9 +150,10 @@ Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`,
 and counts from the write tools only. For `hub_move_files`: `fileIds`, `count`, `toPersonId` and, once
 moved, `previous` (each file's former `personId` / `personSource`), so a move can be traced and
 undone; for `hub_delete_person`: `personId` (and `files` when refused); for the document tools:
-`fileId`, the type key asked and set, and `previous` (`documentType`, `source`, and `tag` only when it
-is a seed label, else `otherTag: true`, since other tags can be model text); for the people tools:
-person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
+`fileId`, the type key asked and set, `replace` (whether `replaceOperatorChoice` was passed), and
+`previous` (`documentType`, `source`, and `tag` only when it is a seed label, else `otherTag: true`,
+since other tags can be model text). The fields read before a re-read are not kept: they are values.
+For the people tools: person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
 `movedFiles`, never names, phones or values. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.

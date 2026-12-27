@@ -59,3 +59,19 @@ test('stored job errors become short codes (no paths or ids)', () => {
   assert.equal(errorCode('no Drive client for workspace'), 'drive_unavailable');
   assert.equal(errorCode(null), null);
 });
+
+test('the AI reader tools have an hourly cap per session and per workspace', () => {
+  let now = 0;
+  const l = createLimits(() => now);
+  // 10 writes a minute: spread the reads over minutes to reach the hourly cap of 30.
+  for (let i = 0; i < 30; i++) { now = Math.floor(i / 10) * 60_000; assert.equal(l.take('ws', 's1', i % 2 ? 'hub_reread_file' : 'hub_set_document_type').ok, true); }
+  now = 5 * 60_000;
+  assert.equal(l.take('ws', 's1', 'hub_reread_file').ok, false, '31st read in the hour');
+  assert.equal(l.take('ws', 's1', 'hub_set_tag').ok, true, 'a tag change does not use the reader');
+  now = 3_600_000;
+  assert.equal(l.take('ws', 's1', 'hub_reread_file').ok, true, 'a new hour');
+  // Workspace: 120 an hour across sessions.
+  const w = createLimits(() => 0);
+  for (let s = 0; s < 12; s++) for (let i = 0; i < 10; i++) assert.equal(w.take('ws3', 's' + s, 'hub_reread_file').ok, true);
+  assert.equal(w.take('ws3', 'fresh', 'hub_reread_file').ok, false);
+});
