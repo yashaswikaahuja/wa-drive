@@ -50,7 +50,10 @@ jobs:
             | grep -E "\[Hub\] (Upload|Dedup|Drive)|Not connected to Drive" | tail -n 40 | mask || true
           echo "=== outbox: files waiting for the hub ==="
           dcx whatsapp-service sh -c 'find /app/upload_queue -type f -name "*.json" | wc -l' || true
-          echo "=== resolver log (last 40 lines) ==="
+          echo "=== extension-service privacy errors, last 24h ==="
+          docker compose logs --timestamps --since 24h extension-service </dev/null 2>&1 | grep -Ei "\[privacy\]|PrivacySchema" | tail -n 30 | mask || true
+          echo "=== privacy tables: owner and columns ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT tablename, tableowner FROM pg_tables WHERE tablename LIKE 'privacy%' OR tablename IN ('workspace_privacy_policies','mcp_oauth_sessions') ORDER BY 1;\" -c \"SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name IN ('workspace_privacy_policies','privacy_audit_events') ORDER BY table_name, ordinal_position;\"" || true          echo "=== resolver log (last 40 lines) ==="
           docker compose logs --timestamps --tail=40 whatsapp-resolver 2>&1 | mask || true
           echo "=== resolver /health ==="
           dcx whatsapp-resolver node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.log('error', e.message))" || true
