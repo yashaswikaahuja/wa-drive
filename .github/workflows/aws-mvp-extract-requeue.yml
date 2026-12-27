@@ -39,6 +39,11 @@ jobs:
   requeue:
     runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
     steps:
+      # The file selection is packages/backend-documents/sql/extract-requeue-pick.sql, the same text
+      # the Documents DB tests run against Postgres.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packages/backend-documents/sql
       - name: Re-queue extraction
         env:
           SSH_KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
@@ -54,49 +59,49 @@ jobs:
           mkdir -p ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/aws.pem
           chmod 600 ~/.ssh/aws.pem
-          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' DAYS='$DAYS' APPLY='$APPLY' bash -s" <<'REMOTE'
+          SQL_DIR=packages/backend-documents/sql
+          # Both files are wrapped as a CTE: a semicolon in either would end the statement early.
+          for f in extract-requeue-pick.sql extract-requeue-apply.sql; do
+            if grep -q ';' "$SQL_DIR/$f"; then echo "::error::$f must not contain a semicolon"; exit 1; fi
+          done
+          PICK_B64=$(base64 -w0 "$SQL_DIR/extract-requeue-pick.sql")
+          APPLY_B64=$(base64 -w0 "$SQL_DIR/extract-requeue-apply.sql")
+          ssh -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem "$HOST" "WS='$WS' DAYS='$DAYS' APPLY='$APPLY' PICK_B64='$PICK_B64' APPLY_B64='$APPLY_B64' bash -s" <<'REMOTE'
           set -euo pipefail
           cd /opt/cybercontrol-docker
-          sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off -v ON_ERROR_STOP=1'; }
+          # ws_prefix and days are psql variables: the SQL reads them as :'ws_prefix' and :'days'.
+          sql() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off -v ON_ERROR_STOP=1 -v ws_prefix="$0" -v days="$1"' "$WS" "$DAYS"; }
           psql_value() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA'; }
+          PICK=$(printf '%s' "$PICK_B64" | base64 -d)
+          APPLY_SQL=$(printf '%s' "$APPLY_B64" | base64 -d)
+          # The one wrapper (the DB test builds the same text): ")" on its own line, so a comment at
+          # the end of the pick cannot swallow it; one semicolon, added here.
+          with_pick() { printf 'WITH pick AS (\n%s\n)\n%s;\n' "$PICK" "$1"; }
           if [ -n "$WS" ]; then
             n=$(echo "SELECT count(*) FROM workspaces WHERE id::text LIKE '${WS}%';" | psql_value)
             [ "$n" = "1" ] || { echo "::error::prefix matches $n workspaces, need exactly 1"; exit 1; }
           fi
-          V="coalesce(c.suggested->'document_type'->>'value', c.suggested->>'document_type', '')"
-          SEEDS="('aadhaar','pan','passport','voter_id','driving_license','ration_card','ayushman','marksheet_10th','marksheet_12th','marksheet_graduation','marksheet_postgrad','admit_card','result','certificate','bank_passbook','photo','signature','form','other')"
-          REASON="CASE WHEN coalesce((c.suggested->>'needs_type')::boolean,false) THEN 'needs type'
-                       WHEN ${V} = 'other' THEN 'other'
-                       WHEN ${V} NOT IN ${SEEDS} THEN 'learned type'
-                       WHEN ${V} = 'form' THEN 'form'
-                       WHEN ${V} IN ('marksheet_10th','marksheet_12th') THEN 'marksheet 10th/12th'
-                  END"
-          # The sweeper downloads by drive_files.id; rows whose Google id is only in drive_file_id are skipped.
-          PICK="FROM drive_files f JOIN extraction_cache c ON c.file_id=f.id AND c.workspace_id=f.workspace_id
-                LEFT JOIN extraction_jobs j ON j.file_id=f.id
-                WHERE f.workspace_id::text LIKE '${WS}%' AND f.uploaded_at > now() - interval '${DAYS} days'
-                  AND coalesce(c.suggested->'document_type'->>'source','') <> 'operator'
-                  AND coalesce(c.suggested->'document_type'->>'tagByOperator','') <> 'true'
-                  AND (${REASON}) IS NOT NULL
-                  AND NOT (coalesce(j.status,'') = 'pending' OR (j.status = 'processing' AND j.updated_at > now() - interval '30 minutes'))"
 
+          # no_job_row: files with no extraction_jobs row yet. master before #563 left these out
+          # (a NULL in its WHERE), so this column is the difference against a pre-#563 dry run.
           echo "=== files to re-run, by workspace and reason ==="
-          sql <<SQL
-          SELECT left(f.workspace_id::text,8) ws, ${REASON} reason,
-                 count(*) FILTER (WHERE coalesce(nullif(f.drive_file_id,''), f.id::text) = f.id::text) n,
-                 count(*) FILTER (WHERE coalesce(nullif(f.drive_file_id,''), f.id::text) <> f.id::text) skipped_other_drive_id
-          ${PICK}
-          GROUP BY 1,2 ORDER BY 1,3 DESC;
-          SQL
+          with_pick "SELECT left(workspace_id::text,8) ws, reason,
+                 count(*) FILTER (WHERE drive_id_ok) n,
+                 count(*) FILTER (WHERE drive_id_ok AND no_job_row) no_job_row,
+                 count(*) FILTER (WHERE NOT drive_id_ok) skipped_other_drive_id
+          FROM pick GROUP BY 1,2 ORDER BY 1,3 DESC" | sql
+          echo "=== totals ==="
+          with_pick "SELECT count(*) FILTER (WHERE drive_id_ok) to_requeue,
+                 count(*) FILTER (WHERE drive_id_ok AND no_job_row) of_which_no_job_row,
+                 count(*) FILTER (WHERE NOT drive_id_ok) skipped_other_drive_id
+          FROM pick" | sql
 
           # Old plain-string rows keep a real tag as the operator's (backend-documents operatorOwnsTag),
           # so for these the re-run fixes the stored type but not the badge.
           echo "=== picked rows with an old plain-string type (their real tag is kept) ==="
-          sql <<SQL
-          SELECT count(*) plain_string_rows,
-                 count(*) FILTER (WHERE f.tag IS NOT NULL AND f.tag <> 'Needs type') with_real_tag_kept
-          ${PICK} AND jsonb_typeof(c.suggested->'document_type') = 'string';
-          SQL
+          with_pick "SELECT count(*) FILTER (WHERE plain_string) plain_string_rows,
+                 count(*) FILTER (WHERE plain_string AND tag IS NOT NULL AND tag <> 'Needs type') with_real_tag_kept
+          FROM pick" | sql
 
           if [ "$APPLY" != "true" ]; then
             echo "Dry run: nothing changed. Re-run with apply=true to re-queue."
@@ -104,13 +109,6 @@ jobs:
           fi
 
           echo "=== re-queue ==="
-          sql <<SQL
-          INSERT INTO extraction_jobs (file_id, workspace_id, phone, status, attempts, created_at, updated_at)
-          SELECT f.id, f.workspace_id, f.customer_id, 'pending', 0, now() - interval '10 minutes', now()
-          ${PICK} AND coalesce(nullif(f.drive_file_id,''), f.id::text) = f.id::text
-          ON CONFLICT (file_id) DO UPDATE
-            SET status='pending', attempts=0, last_error=NULL, created_at=now() - interval '10 minutes', updated_at=now()
-            WHERE NOT (extraction_jobs.status = 'pending' OR (extraction_jobs.status = 'processing' AND extraction_jobs.updated_at > now() - interval '30 minutes'));
-          SELECT status, count(*) FROM extraction_jobs WHERE workspace_id::text LIKE '${WS}%' GROUP BY 1 ORDER BY 2 DESC;
-          SQL
+          with_pick "$APPLY_SQL" | sql
+          echo "SELECT status, count(*) FROM extraction_jobs WHERE workspace_id::text LIKE :'ws_prefix' || '%' GROUP BY 1 ORDER BY 2 DESC;" | sql
           REMOTE
