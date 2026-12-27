@@ -132,7 +132,8 @@ test('tools/list has hub_ tools only; only the write tools are destructive', asy
   const names = tools.map((t: any) => t.name);
   assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity', 'hub_request_review', 'hub_view_file', 'hub_move_files', 'hub_delete_person',
     'hub_list_document_types', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
-    'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people']);
+    'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people',
+    'hub_search_forms', 'hub_form_readiness']);
   for (const t of tools) {
     // The two write tools and the review request change state; only the delete removes something.
     const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',

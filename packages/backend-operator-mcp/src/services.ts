@@ -21,6 +21,9 @@ export interface HubServices {
   /** POST /api/process/extract with force: read the file again, keeping an operator-set type. */
   rereadFile?: (workspaceId: string, fileId: string) => Promise<DocumentResult | null>;
 
+  /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
+  profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>) => Promise<string[]>;
+
   // People (backend-customers personFolders.ts). A refusal is { ok: false, code } (personId when
   // the refusal points at another person, e.g. name_taken).
   /** "Add person" (POST /persons), refusing a second person with the same name on the phone. */

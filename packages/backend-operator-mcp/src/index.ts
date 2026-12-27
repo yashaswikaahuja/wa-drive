@@ -2,7 +2,7 @@ import { pool, authMiddleware } from '@cybercontrol/backend-core';
 import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag } from '@cybercontrol/backend-drive';
 import {
   loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
-  cacheExtraction, DOC_TYPE_LABELS,
+  cacheExtraction, DOC_TYPE_LABELS, deriveProfile,
 } from '@cybercontrol/backend-documents';
 import type { DocumentResult, HubServices } from './services.js';
 import { createAiAppsRouter } from './admin.js';
@@ -81,6 +81,12 @@ export const documentServices: HubServices = {
     return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
   },
   setTag: (workspaceId, fileId, tag) => setOperatorTag(fileId, workspaceId, tag),
+  async profileFieldKeys(workspaceId, phone, personName, savedData) {
+    // Same person key as GET /persons/:id and GET /forms/readiness/:phone.
+    const personKey = personName.toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
+    const data = await deriveProfile(workspaceId, phone, personKey, savedData || {});
+    return Object.entries(data).filter(([, v]) => { const val = v && typeof v === 'object' ? (v as any).value : v; return val != null && val !== ''; }).map(([k]) => k);
+  },
   async rereadFile(workspaceId, fileId): Promise<DocumentResult | null> {
     const f = await loadFile(workspaceId, fileId);
     if (!f) return null;
