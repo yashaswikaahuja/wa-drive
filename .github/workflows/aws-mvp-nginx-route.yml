@@ -126,10 +126,11 @@ jobs:
         run: |
           set -euo pipefail
           sleep 3
-          # Unauthenticated: the extension-service answers 401 JSON; the backend would answer 404.
+          # Unauthenticated. The backend answers its own HTML page "Cannot GET <path>" for a route it
+          # does not have; the extension-service answers JSON (401, or 404 {"error":"not found"}).
           code=$(curl -s -o /tmp/body -w '%{http_code}' "https://api.cybercontrol.fun${ROUTE}" || true)
           echo "status $code"; head -c 200 /tmp/body; echo
-          [ "$code" != "404" ] || { echo "::error::${ROUTE} still reaches the backend (404)"; exit 1; }
+          if grep -q "Cannot GET" /tmp/body; then echo "::error::${ROUTE} still reaches the backend"; exit 1; fi
 
       - name: Remove key
         if: always()
