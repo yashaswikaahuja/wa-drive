@@ -4,6 +4,7 @@ import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
 import { getDriveForWorkspace, uploadFileToDrive, isDriveGrantError, markDriveRevoked } from '@cybercontrol/backend-drive';
 import { autoExtractInBackground, countPendingExtractions, deriveProfile, enqueueExtractionJob, householdChanged, loadDocumentConflicts } from '@cybercontrol/backend-documents';
 import { pickCardSiblings } from './cardSiblings.js';
+import { textOf } from './personName.js';
 import { linkUploadToPerson, registerPersonFolderRoutes } from './personFolders.js';
 import { learnFromProfile } from '@cybercontrol/backend-address';
 
@@ -37,7 +38,9 @@ router.get('/households', authMiddleware, async (req: any, res) => {
 
 // POST /api/customers/persons
 router.post('/persons', authMiddleware, async (req: any, res) => {
-  const { phone, name, relationship, displayLabel, data } = req.body;
+  const { phone, relationship, data } = req.body;
+  const name = textOf(req.body?.name);
+  const displayLabel = textOf(req.body?.displayLabel);
   if (!phone || !name) return res.status(400).json({ error: 'phone and name required' });
   try {
     const { rows } = await pool.query(`
@@ -95,10 +98,9 @@ router.get('/persons/:id/conflicts', authMiddleware, async (req: any, res) => {
   }
 });
 
+/** A field's text (`textOf`): never "[object Object]" for a field whose value is not text. */
 function fieldValue(fields: any, key: string): string {
-  const v = fields?.[key];
-  if (v == null) return '';
-  return String(typeof v === 'object' && v && 'value' in v ? v.value : v).trim();
+  return textOf(fields?.[key]);
 }
 
 function normPersonName(s: string): string {
@@ -147,9 +149,8 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
       [personId, req.user.workspaceId]
     );
 
-    const extractedName = String(
-      name || fieldValue(fields, 'name') || fieldValue(fields, 'account_holder_name') || displayLabel || '',
-    ).trim();
+    // Text only: a whole field object sent as `name` used to become the name "[object Object]".
+    const extractedName = textOf(name) || fieldValue(fields, 'name') || fieldValue(fields, 'account_holder_name') || textOf(displayLabel);
     const createPhone = String(phone || rows[0]?.primary_contact_phone || '').replace(/\D/g, '');
 
     // Target missing → create
@@ -192,7 +193,7 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
           rows = [match];
           personId = match.id;
           redirected = true;
-          console.log(`[Customers] redirected save ${req.params.id} → ${personId} (name match ${extractedName})`);
+          console.log(`[Customers] redirected save ${req.params.id} -> ${personId} (name match)`);
         } else {
           const row = await createPersonRow(
             req.user.workspaceId,
@@ -205,7 +206,7 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
           personId = row.id;
           created = true;
           redirected = true;
-          console.log(`[Customers] name mismatch "${targetLabel}" vs "${extractedName}" → created ${personId}`);
+          console.log(`[Customers] name did not match the selected person: created ${personId}`);
         }
       }
     }
@@ -235,10 +236,11 @@ router.patch('/persons/:id', authMiddleware, async (req: any, res) => {
     const updates = ['data = $1::jsonb', 'updated_by = $2', 'updated_at = now()'];
     const params: any[] = [JSON.stringify(merged), req.user.userId];
     let pi = 3;
-    // Only rename display when saving onto a matching/new person intentionally
-    if (displayLabel !== undefined && !redirected) {
+    // Only rename display when saving onto a matching/new person intentionally. Text only: an
+    // object or an empty label is not a name.
+    if (displayLabel !== undefined && textOf(displayLabel) && !redirected) {
       updates.push(`display_label = $${pi}`);
-      params.push(displayLabel);
+      params.push(textOf(displayLabel));
       pi++;
     } else if (created && extractedName) {
       updates.push(`display_label = $${pi}`);
