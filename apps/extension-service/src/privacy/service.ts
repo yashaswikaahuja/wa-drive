@@ -430,7 +430,7 @@ export async function setWorkspaceProfilePolicy(workspaceId: string, userId: str
        SET allow_mcp_profile_read = EXCLUDED.allow_mcp_profile_read,
            updated_by = EXCLUDED.updated_by, updated_at = now()
      RETURNING allow_mcp_profile_read AS "allowMcpProfileRead", updated_at AS "updatedAt"`,
-    [workspaceId, userId, enabled],
+    [workspaceId, enabled, userId], // same order as the columns: a user id in $2 broke every save (#365 to Dec 2026)
   );
   if (!enabled) {
     await pool.query(
