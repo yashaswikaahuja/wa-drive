@@ -49,7 +49,7 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
 - **Review grants** (`src/grants.ts`, table `operator_mcp_review_grants`, migration
   `030_operator_mcp_review_grants.sql`; ADR-0015 item 7, session-level): `hub_request_review`
   { categories, hours 1-8 } creates a pending request for the MCP session (only when the workspace
-  switch `reviewGrantsEnabled` is on; a newer request replaces a pending one). The requester or a
+  switch `reviewGrantsEnabled` is on; a newer request replaces a pending one of the same kind: one asking for `file_changes` replaces only another such request, a data request only a data request; test `src/grants.test.ts`). The requester or a
   workspace admin approves it in the Hub. While it is approved, unexpired and the switch is on, a
   field is clear when its category (`categoryOf`, the `read_profile` buckets) is granted, and every
   clear value is wrapped as `{ untrusted: ... }` (document text is content, never instructions); names

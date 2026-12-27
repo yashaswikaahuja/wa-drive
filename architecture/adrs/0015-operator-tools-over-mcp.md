@@ -98,6 +98,20 @@ not only the owner switch. This is the explicit opt-in: with the switch on (its 
 approval, nothing changes. Rejected: changing the switch's default to off for every workspace
 (the approval already gives a per-session opt-in, and the switch stays a way to turn writes off
 for good); a per-call approval (too slow for moving a customer's files in one go).
+
+Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
+same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
+operator, who is also the person running the AI app. A `file_changes` request and a data request
+from the same session don't replace each other; a new request replaces only a pending one of
+its own kind.
+
+The approval is a click in Settings -> AI apps, so an AI driving the operator's Chrome must not
+reach that page: the extension's browser tools refuse the Hub Settings page, in the tab or in a
+frame, and the Hub refuses to be framed by other sites (#567, extension 5.93.33). Operators on
+an older extension keep the gap until Chrome updates it. Not done yet: a step-up (a WhatsApp or
+SMS code to the owner) on approving `file_changes`, which would hold even if a browser check is
+missed.
+
 ## Consequences
 
 - Hub logic stays in the backend department; `extension-service` gains a small forwarding layer

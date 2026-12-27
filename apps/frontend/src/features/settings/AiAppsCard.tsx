@@ -44,7 +44,7 @@ function requestText(categories: string[], pending: boolean): string {
 
 const SWITCHES: { key: keyof AiSettings; label: string; on: string; off: string }[] = [
   { key: 'toolsEnabled', label: 'Let AI apps use the Hub', on: 'AI apps can see files, types and status (masked)', off: 'Off: AI apps can only use the browser' },
-  { key: 'writesEnabled', label: 'Let AI apps make changes', on: 'Allowed once change tools arrive: set document types, re-read, move and tag files', off: 'Off: read only' },
+  { key: 'writesEnabled', label: 'Let AI apps make changes', on: 'Allowed when a person approves each AI session: move files between people, delete an empty person', off: 'Off: read only' },
   { key: 'reviewGrantsEnabled', label: 'Allow review requests', on: 'An AI app can ask to see real values and images; you approve each request', off: 'Off (default): everything stays masked' },
 ];
 

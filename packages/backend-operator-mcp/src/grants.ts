@@ -75,12 +75,17 @@ export async function activeGrant(q: Query, op: Operator): Promise<Set<GrantCate
   }
 }
 
-/** A pending request from this session; an older pending one is replaced. */
+/**
+ * A pending request from this session. An older pending request of the same kind is replaced:
+ * a request asking for file_changes replaces only another one that does, and a data request only
+ * a data request, so asking for one never silently cancels the other (#566 review).
+ */
 export async function requestGrant(q: Query, op: Operator, categories: GrantCategory[], hours: number) {
   await q(
     `UPDATE operator_mcp_review_grants SET status = 'denied', decided_at = now()
-      WHERE workspace_id = $1 AND mcp_session_id = $2 AND status = 'pending'`,
-    [op.workspaceId, op.mcpSessionId],
+      WHERE workspace_id = $1 AND mcp_session_id = $2 AND status = 'pending'
+        AND ($3::text = ANY(categories)) = $4::boolean`,
+    [op.workspaceId, op.mcpSessionId, CHANGES, categories.includes(CHANGES)],
   );
   const { rows } = await q(
     `INSERT INTO operator_mcp_review_grants
