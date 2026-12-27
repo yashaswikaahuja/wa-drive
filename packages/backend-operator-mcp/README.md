@@ -68,7 +68,10 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
 - **Forms tools** (`src/forms-tools.ts`, read-only): `hub_search_forms` (the catalogue, as
   `GET /api/forms/search`) and `hub_form_readiness` (per person: missing profile fields from
   `deriveProfile`, via `services.profileFieldKeys`, and missing required documents from the types
-  of the person's files; a tag counts only when it is a seed label). Test: `src/forms-tools.test.ts`.
+  of the person's files; a seed-label tag a person set wins over the extracted type). `percent` is
+  fields only and the "has a value" rule is the Hub's (`/forms/readiness`); the search order is the
+  catalogue's `fill_count`, not the Hub's per-site stats. Learned type keys are model text: listed
+  only with `customer_identity`, as `{ untrusted }`. Test: `src/forms-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
