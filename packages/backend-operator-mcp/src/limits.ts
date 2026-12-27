@@ -13,6 +13,8 @@ export const SESSION_WRITE_PER_MIN = 10;
 export const SESSION_MESSAGE_PER_MIN = 5;
 export const SESSION_MESSAGE_PER_HOUR = 30;
 export const MESSAGE_TOOLS = new Set(['hub_send_whatsapp', 'hub_send_file']);
+/** Messages to customers from one workspace in an hour, across its sessions. */
+export const WORKSPACE_MESSAGE_PER_HOUR = 100;
 export const WORKSPACE_PER_MIN = 300;
 export const SESSION_READER_PER_HOUR = 30;
 export const WORKSPACE_READER_PER_HOUR = 120;
@@ -67,6 +69,7 @@ export function createLimits(now: () => number = Date.now) {
   const write = new RateLimiter(SESSION_WRITE_PER_MIN, 60_000, now);
   const message = new RateLimiter(SESSION_MESSAGE_PER_MIN, 60_000, now);
   const messageHour = new RateLimiter(SESSION_MESSAGE_PER_HOUR, 3_600_000, now);
+  const messageWorkspace = new RateLimiter(WORKSPACE_MESSAGE_PER_HOUR, 3_600_000, now);
   const workspace = new RateLimiter(WORKSPACE_PER_MIN, 60_000, now);
   const reader = new RateLimiter(SESSION_READER_PER_HOUR, 3_600_000, now);
   const readerWorkspace = new RateLimiter(WORKSPACE_READER_PER_HOUR, 3_600_000, now);
@@ -78,7 +81,7 @@ export function createLimits(now: () => number = Date.now) {
       if (tool === 'hub_view_file') checks.push([view, sessionId]);
       if (WRITE_TOOLS.has(tool)) checks.push([write, sessionId]);
       if (READER_TOOLS.has(tool)) checks.push([reader, sessionId], [readerWorkspace, workspaceId]);
-      if (MESSAGE_TOOLS.has(tool)) checks.push([message, sessionId], [messageHour, sessionId]);
+      if (MESSAGE_TOOLS.has(tool)) checks.push([message, sessionId], [messageHour, sessionId], [messageWorkspace, workspaceId]);
       for (const [lim, key] of checks) {
         const c = lim.check(key);
         if (!c.ok) return c;

@@ -79,8 +79,20 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   not data and not `file_changes`), count as writes and have their own limit of 5 a minute and 30
   an hour (`MESSAGE_TOOLS` in `limits.ts`). A pending request replaces only a pending one of the
   same kind (data / changes / messages). The sending is backend-whatsapp's `whatsappSender`,
-  passed by apps/backend; the file bytes come from Drive (`fileForSend`). Audit: ids, the phone's
-  last 4 digits and lengths, never the text. Test: `src/whatsapp-tools.test.ts`.
+  passed by apps/backend; the file bytes come from Drive (`fileForSend` in `src/doc-services.ts`,
+  which reads the Drive size first and never downloads a file over 16 MB).
+  - Recipients: only a number that has sent the cafe files on WhatsApp (`drive_files` with source
+    whatsapp), at the number WhatsApp gave (11-13 digits, no 91 guessing); a person's phone alone
+    is not enough (`no_whatsapp_chat`), so a person made by `hub_create_person` adds no target.
+  - Caps: 5 a minute and 30 an hour per session, 100 an hour per workspace
+    (`WORKSPACE_MESSAGE_PER_HOUR`), 10 an hour per recipient (`RECIPIENT_MESSAGES_PER_HOUR`,
+    `recipient_limit`). Refused calls count too.
+  - Approval: only an admin can approve a request with `customer_messages`
+    (`admin_only_for_messages` in `src/admin.ts`), even their own session's.
+  - Audit: ids, the phone's last 4 digits, lengths and the SHA-256 of the text or caption
+    (`textSha256`, `captionSha256`), never the text. Sender answers `send_unknown` (timed out,
+    may have gone) and `duplicate` pass through.
+  Tests: `src/whatsapp-tools.test.ts`, `src/admin.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

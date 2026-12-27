@@ -119,6 +119,21 @@ A message cannot be taken back, so they need their own approval, `customer_messa
 phone that is already the cafe's customer, and a stored file only to the phone it belongs to, so an
 AI steered by a document cannot send one customer's papers to another number.
 
+After the #576 review: a text goes only to a number that has sent the cafe files on WhatsApp (a
+chat exists), at the number WhatsApp gave, so creating a person can't make a new target; only an
+admin can approve `customer_messages`; caps of 10 an hour per customer and 100 an hour per
+workspace; a 20 s timeout answered as `send_unknown` and a 10-minute duplicate guard, so a retry
+can't send twice; the audit keeps the SHA-256 of the text, not the text (the sent text stays in
+the cafe's own WhatsApp chat).
+
+Accepted risk: the approval is a standing grant for the session (1 to 8 hours), not per message,
+and it is not tied to the text. A prompt-injected document could make the AI send a message to
+an existing customer inside those caps. Rejected for now: per-message approval or an outbox the
+operator releases (it needs a Hub screen and slows the cafe's main use, asking a customer for a
+missing document). Revisit before launch or when messages go beyond existing chats. WhatsApp's
+24-hour window is not enforced (the linked number is a normal account); the caps bound the
+volume that could get the number banned.
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

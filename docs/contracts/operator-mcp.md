@@ -118,10 +118,11 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_rename_person` | `personId`, `name` | `POST /api/customers/persons/:id/rename`: backend-customers `renamePerson`. Answers `{ personId, renamed }`; errors `invalid_name`, `person_not_found`, `name_taken` (with `personId`) |
 | `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. The audit row records each moved file with its previous `personSource`, `rekeyed` and `addedFields`; the merged person keeps `merged_into`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
 
-| `hub_send_whatsapp` | `personId` or `phone` (exactly one; a phone must already be this workspace's customer), `message` (1-2000 characters) | `POST /api/whatsapp/send`: backend-whatsapp `whatsappSender.sendText` from the cafe's linked number. Answers `{ sent, to (masked) }`; errors `messages_grant_required`, `person_not_found`, `not_a_customer`, `not_connected`, `send_failed` |
-| `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `too_large`, `not_connected`, `send_failed` |
+| `hub_send_whatsapp` | `personId` or `phone` (exactly one), `message` (1-2000 characters) | `POST /api/whatsapp/send`: backend-whatsapp `whatsappSender.sendText` from the cafe's linked number, to the number that has sent the cafe files on WhatsApp (as WhatsApp gave it, no 91 guessing); a person's phone alone is not enough. Answers `{ sent, to (masked) }`; errors `messages_grant_required`, `person_not_found`, `no_whatsapp_chat`, `recipient_limit`, `duplicate` (the same text to the same number within 10 minutes), `not_connected`, `send_failed`, `send_unknown` (timed out after 20 s; it may have gone) |
+| `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Only when that phone has a WhatsApp chat with the cafe. The Drive size is checked before the download. Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `no_whatsapp_chat`, `too_large`, `drive_not_connected`, `recipient_limit`, `duplicate`, `not_connected`, `send_failed`, `send_unknown` |
 
-The two send tools need the writes switch **and** this session's approved `customer_messages` grant,
+The two send tools need the writes switch **and** this session's approved `customer_messages` grant
+(only an admin can approve a request that includes it: `403 admin_only_for_messages`),
 not `file_changes`: a message reaches the customer and cannot be taken back.
 
 An error that points at another person (`name_taken`) carries that `personId` next to `error`.
@@ -147,7 +148,8 @@ grant (see Review grant).
   can be write tools (`hub_move_files`, `hub_delete_person`, the document, people and send tools),
   and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
   `hub_send_file`).
-- Per workspace: 300 calls a minute.
+- Per workspace: 300 calls a minute, and at most 100 messages to customers an hour.
+- Per customer number: at most 10 messages an hour (`recipient_limit`), across sessions.
 - The tools that send a file to the paid AI reader (`hub_set_document_type`, `hub_reread_file`):
   30 an hour per MCP session and 120 an hour per workspace.
 - `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
@@ -167,7 +169,7 @@ undone; for `hub_delete_person`: `personId` (and `files` when refused); for the 
 since other tags can be model text). The fields read before a re-read are not kept: they are values.
 For the people tools: person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
 `movedFiles`, and for a merge `previous` (file ids and their former `personSource`), `rekeyed`, `addedFields`; never names, phones or values; for the send tools: `personId` or `fileId`, the
-phone's last 4 digits, the text or caption length and its SHA-256 (`textSha256`), never the text. A refusal still records what
+phone's last 4 digits, the text or caption length and its SHA-256 (`textSha256` / `captionSha256`), never the text. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 
