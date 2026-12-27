@@ -81,6 +81,13 @@ export const documentServices: HubServices = {
     return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
   },
   setTag: (workspaceId, fileId, tag) => setOperatorTag(fileId, workspaceId, tag),
+  async fileForSend(workspaceId, fileId) {
+    const f = await loadFile(workspaceId, fileId);
+    if (!f) return null;
+    const { rows } = await pool.query('SELECT file_name, mime_type FROM drive_files WHERE id = $1 AND workspace_id = $2', [f.id, workspaceId]);
+    const { buffer } = await f.download();
+    return { buffer, fileName: String(rows[0]?.file_name || 'document'), mimeType: String(rows[0]?.mime_type || 'application/octet-stream') };
+  },
   async profileFieldKeys(workspaceId, phone, personName, savedData) {
     // Same person key as GET /persons/:id and GET /forms/readiness/:phone.
     const personKey = personName.toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();

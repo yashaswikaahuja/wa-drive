@@ -19,7 +19,13 @@ export const MAX_GRANT_HOURS = 8;
  * person in the Hub decides before an AI changes anything (ADR-0015 item 10). Never reveals data.
  */
 export const CHANGES = 'file_changes' as const;
-export const GRANT_CATEGORIES = [...CATEGORIES, CHANGES] as const;
+/**
+ * Not a data category either: approval for this AI session to message customers on WhatsApp
+ * (hub_send_whatsapp, hub_send_file). Separate from file_changes, since a message reaches the
+ * customer and cannot be taken back.
+ */
+export const MESSAGES = 'customer_messages' as const;
+export const GRANT_CATEGORIES = [...CATEGORIES, CHANGES, MESSAGES] as const;
 export type GrantCategory = typeof GRANT_CATEGORIES[number];
 
 /** Which category an extracted field belongs to (same buckets as read_profile). */
@@ -45,14 +51,14 @@ export function parseCategories(raw: unknown): GrantCategory[] | null {
 }
 
 /** What an active grant gives this session: data categories in clear, and/or the write tools. */
-export interface SessionGrant { reveal: Set<Category>; changes: boolean }
+export interface SessionGrant { reveal: Set<Category>; changes: boolean; messages: boolean }
 
 /** This caller's MCP session's active grants, split into data categories and the changes approval. */
 export async function sessionGrant(q: Query, op: Operator): Promise<SessionGrant> {
   const all = await activeGrant(q, op);
   const reveal = new Set<Category>();
-  for (const c of all) if (c !== CHANGES) reveal.add(c);
-  return { reveal, changes: all.has(CHANGES) };
+  for (const c of all) if (c !== CHANGES && c !== MESSAGES) reveal.add(c);
+  return { reveal, changes: all.has(CHANGES), messages: all.has(MESSAGES) };
 }
 
 /** Granted categories (and the changes approval) for this caller's MCP session, or an empty set. */
@@ -76,16 +82,16 @@ export async function activeGrant(q: Query, op: Operator): Promise<Set<GrantCate
 }
 
 /**
- * A pending request from this session. An older pending request of the same kind is replaced:
- * a request asking for file_changes replaces only another one that does, and a data request only
- * a data request, so asking for one never silently cancels the other (#566 review).
+ * A pending request from this session. An older pending request of the same kind is replaced.
+ * The kind is whether it asks for file_changes and whether it asks for customer_messages, so a data
+ * request, a changes request and a messages request never silently cancel each other (#566 review).
  */
 export async function requestGrant(q: Query, op: Operator, categories: GrantCategory[], hours: number) {
   await q(
     `UPDATE operator_mcp_review_grants SET status = 'denied', decided_at = now()
       WHERE workspace_id = $1 AND mcp_session_id = $2 AND status = 'pending'
-        AND ($3::text = ANY(categories)) = $4::boolean`,
-    [op.workspaceId, op.mcpSessionId, CHANGES, categories.includes(CHANGES)],
+        AND ($3::text = ANY(categories)) = $4::boolean AND ($5::text = ANY(categories)) = $6::boolean`,
+    [op.workspaceId, op.mcpSessionId, CHANGES, categories.includes(CHANGES), MESSAGES, categories.includes(MESSAGES)],
   );
   const { rows } = await q(
     `INSERT INTO operator_mcp_review_grants

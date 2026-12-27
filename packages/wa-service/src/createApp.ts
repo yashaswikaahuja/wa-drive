@@ -4,7 +4,7 @@ import { loadConfig, type WaServiceConfig } from './config.js';
 import { createParentBridge } from './parent.js';
 import { createSessionManager } from './session.js';
 import { createHeartbeat } from './heartbeat.js';
-import { registerRoutes } from './routes.js';
+import { registerRoutes, jsonExceptSendFile } from './routes.js';
 import { drainAuthWrites } from '@cybercontrol/wa-auth';
 
 export interface WaServiceApp {
@@ -32,7 +32,8 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
   const parent = createParentBridge(config);
 
   const app = express();
-  app.use(express.json());
+  // send-file carries a base64 file and parses its own, larger body (routes.ts).
+  app.use(jsonExceptSendFile());
   const server = http.createServer(app);
 
   // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to

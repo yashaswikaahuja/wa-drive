@@ -84,6 +84,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     const settings = req.operatorSettings;
     let reveal = new Set<any>();
     let changesApproved = false;
+    let messagesApproved = false;
     try {
       // Grants count only while the workspace allows them (owner switch, checked on every call).
       // The changes approval (file_changes) also needs the writes switch.
@@ -91,6 +92,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
         const g = await sessionGrant(deps.q, op);
         reveal = g.reveal;
         changesApproved = g.changes && settings.writesEnabled;
+        messagesApproved = g.messages && settings.writesEnabled;
       }
     } catch (e: any) {
       console.warn('[OperatorMcp] grant check failed:', e?.code || e?.message);
@@ -99,7 +101,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     }
     const ctx: ToolContext = {
       q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile,
-      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, services: deps.services, reveal, settings, changesApproved, auditDetails,
+      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, services: deps.services, reveal, settings, changesApproved, messagesApproved, auditDetails,
     };
     try {
       const result = await tool.run(ctx, args);

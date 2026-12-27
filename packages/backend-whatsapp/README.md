@@ -24,3 +24,10 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   An optional `thumb` (WhatsApp's base64 JPEG preview) is passed on only if it starts with `/9j/`
   and is at most 33,000 characters.
   Contract: [`docs/contracts/whatsapp-file-status.md`](../../docs/contracts/whatsapp-file-status.md).
+- **Sending for the Hub tools** (`src/send.ts`, exported `whatsappSender`, `createSender`):
+  `sendText(ws, phone, message)` and `sendFile(ws, phone, { buffer, fileName, mimeType, caption })`
+  through the workspace's instance (`waBase`, sticky shard). A 10-digit number gets India's 91;
+  text at most 2000 characters, files at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`).
+  Answers `{ ok }` or a code (`not_connected`, `send_failed`, `too_large`, `invalid_arguments`).
+  Logs masked phones only, never the text or file name. `POST /api/whatsapp/send` is unchanged.
+  Used by the Hub tools `hub_send_whatsapp` / `hub_send_file` (backend-operator-mcp).

@@ -55,6 +55,15 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `GET /api/forms/search`) and `hub_form_readiness` (per person: missing profile fields from
   `deriveProfile`, via `services.profileFieldKeys`, and missing required documents from the types
   of the person's files; a tag counts only when it is a seed label). Test: `src/forms-tools.test.ts`.
+- **WhatsApp tools** (`src/whatsapp-tools.ts`): `hub_list_chats` (read: phones that sent files,
+  masked) and the sends `hub_send_whatsapp` (to a person, or to a phone that is already the
+  cafe's customer) and `hub_send_file` (only to the file's own phone; no target argument). Sends
+  need the writes switch and the session's `customer_messages` grant (`MESSAGES` in `grants.ts`,
+  not data and not `file_changes`), count as writes and have their own limit of 5 a minute and 30
+  an hour (`MESSAGE_TOOLS` in `limits.ts`). A pending request replaces only a pending one of the
+  same kind (data / changes / messages). The sending is backend-whatsapp's `whatsappSender`,
+  passed by apps/backend; the file bytes come from Drive (`fileForSend`). Audit: ids, the phone's
+  last 4 digits and lengths, never the text. Test: `src/whatsapp-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

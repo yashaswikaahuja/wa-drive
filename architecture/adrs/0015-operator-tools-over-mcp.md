@@ -108,6 +108,12 @@ People tools (Dec 2026): `hub_create_person`, `hub_update_person`, `hub_rename_p
 phone, and values saved by an AI are marked `viaAi`. Deleting a person who has files, or a whole
 phone, stays out (item 9).
 
+WhatsApp messages (Dec 2026): `hub_send_whatsapp` and `hub_send_file` send from the cafe's number.
+A message cannot be taken back, so they need their own approval, `customer_messages`, not
+`file_changes`, and their own limit (5 a minute, 30 an hour per session). A text goes only to a
+phone that is already the cafe's customer, and a stored file only to the phone it belongs to, so an
+AI steered by a document cannot send one customer's papers to another number.
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

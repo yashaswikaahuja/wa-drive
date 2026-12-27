@@ -29,7 +29,7 @@ import authRoutes from '@cybercontrol/backend-auth';
 import processRoutes from '@cybercontrol/backend-process';
 import driveRoutes from '@cybercontrol/backend-drive';
 import uploadRoutes from '@cybercontrol/backend-upload';
-import whatsappRoutes from '@cybercontrol/backend-whatsapp';
+import whatsappRoutes, { whatsappSender } from '@cybercontrol/backend-whatsapp';
 import customersRoutes, {
   moveFilesToPerson, deleteEmptyPerson, createPerson, setPersonFields, renamePerson, mergePeople,
 } from '@cybercontrol/backend-customers';
@@ -116,6 +116,9 @@ app.use('/api/operator-mcp', operatorMcpRoutes({
     setPersonFields: (ws, personId, fields, userId) => setPersonFields(ws, personId, fields, userId, true),
     renamePerson,
     mergePeople,
+    // WhatsApp: the same sending as POST /api/whatsapp/send, plus files (backend-whatsapp send.ts).
+    sendText: (ws, phone, message) => whatsappSender.sendText(ws, phone, message),
+    sendFile: (ws, phone, file) => whatsappSender.sendFile(ws, phone, file),
   },
 }));
 // Settings -> AI apps (switches, review grants, AI activity) for the Hub web app.

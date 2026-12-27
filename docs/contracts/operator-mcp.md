@@ -100,6 +100,7 @@ Read-only:
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
 | `hub_search_forms` | `query?` (name, short name, portal or keyword), `limit?` (1-50) | `{ forms: [{ formId, name, shortName, portal, url, requiredDocuments, requiredFields, fee, photoSpecs, signatureSpecs, photoCapture }] }`, most filled first (the match of `GET /api/forms/search`) |
 | `hub_form_readiness` | `personId`, `formId?`, `limit?` | For one person (not the whole phone, as `GET /api/forms/readiness/:phone`): `{ personId, documentTypes[], forms: [{ formId, shortName, portal, url, percent, missingFields[], missingDocuments[], photoSpecs, signatureSpecs, photoCapture }] }`. Fields from the derived profile; documents from the types of the person's files (a tag counts only when it is a seed label). Names and type keys only; errors `not_found`, `form_not_found` |
+| `hub_list_chats` | `since?`, `limit?` (1-100) | `{ chats: [{ phone (masked unless contact_details), files, unsorted, lastFileAt, people, personIds[] }], masked }`: each phone that sent WhatsApp files, newest first. The Hub stores files, not message text |
 | `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
 
 Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
@@ -117,6 +118,12 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_rename_person` | `personId`, `name` | `POST /api/customers/persons/:id/rename`: backend-customers `renamePerson`. Answers `{ personId, renamed }`; errors `invalid_name`, `person_not_found`, `name_taken` (with `personId`) |
 | `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
 
+| `hub_send_whatsapp` | `personId` or `phone` (exactly one; a phone must already be this workspace's customer), `message` (1-2000 characters) | `POST /api/whatsapp/send`: backend-whatsapp `whatsappSender.sendText` from the cafe's linked number. Answers `{ sent, to (masked) }`; errors `messages_grant_required`, `person_not_found`, `not_a_customer`, `not_connected`, `send_failed` |
+| `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `too_large`, `not_connected`, `send_failed` |
+
+The two send tools need the writes switch **and** this session's approved `customer_messages` grant,
+not `file_changes`: a message reaches the customer and cannot be taken back.
+
 An error that points at another person (`name_taken`) carries that `personId` next to `error`.
 
 No new types or tags: the AI chooses from `hub_list_document_types`. Letting it invent them would
@@ -125,8 +132,9 @@ scatter near-duplicates across files (owner, Dec 2026).
 The Hub runs the same service functions those routes use, with the same workspace checks. A
 change made through a tool is recorded as made by that operator.
 
-Not offered: deleting anything other than an empty person (`hub_delete_person`), send WhatsApp
-messages, link or unlink WhatsApp or Drive, users, billing, Settings, sharing.
+Not offered: deleting anything other than an empty person (`hub_delete_person`), messages to
+numbers that are not the cafe's customers, another customer's files, link or unlink WhatsApp or
+Drive, users, billing, Settings, sharing.
 
 Every write needs the workspace's writes switch **and** this session's approved `file_changes`
 grant (see Review grant).
@@ -134,7 +142,9 @@ grant (see Review grant).
 ## Limits
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
-  can be write tools (`hub_move_files`, `hub_delete_person`, the document tools and the people tools).
+  can be write tools (`hub_move_files`, `hub_delete_person`, the document, people and send tools),
+  and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
+  `hub_send_file`).
 - Per workspace: 300 calls a minute.
 - `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
 
@@ -151,7 +161,8 @@ undone; for `hub_delete_person`: `personId` (and `files` when refused); for the 
 `fileId`, the type key asked and set, and `previous` (`documentType`, `source`, and `tag` only when it
 is a seed label, else `otherTag: true`, since other tags can be model text); for the people tools:
 person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
-`movedFiles`, never names, phones or values. A refusal still records what
+`movedFiles`, never names, phones or values; for the send tools: `personId` or `fileId`, the
+phone's last 4 digits and the text or caption length, never the text. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

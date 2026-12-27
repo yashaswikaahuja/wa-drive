@@ -29,6 +29,8 @@ export interface ToolContext {
   services?: HubServices;
   /** This session holds an approved file_changes grant and the writes switch is on. */
   changesApproved?: boolean;
+  /** This session holds an approved customer_messages grant and the writes switch is on. */
+  messagesApproved?: boolean;
   /** Ids and counts for this call's audit row (no values). Tools add to it. */
   auditDetails?: Record<string, unknown>;
 }
@@ -86,6 +88,12 @@ export function argBool(a: any, key: string): boolean | null {
  * file_changes grant: a person in the Hub decides before an AI changes anything, even when the
  * AI was steered by text in a document (ADR-0015 items 9-10, as amended).
  */
+/** Messages to customers need the writes switch and this session's customer_messages grant. */
+export function messagesAllowed(ctx: ToolContext) {
+  if (!ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
+  if (!ctx.messagesApproved) throw new ToolError('messages_grant_required');
+}
+
 export function writesAllowed(ctx: ToolContext) {
   if (!ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
   if (!ctx.changesApproved) throw new ToolError('changes_grant_required');
