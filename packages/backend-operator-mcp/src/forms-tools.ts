@@ -4,8 +4,14 @@
  * against the person's derived profile, as GET /api/forms/readiness/:phone does for a phone)
  * and documents (the form's required_documents against the types of the person's files).
  * Field names and type keys only, never values.
+ *
+ * Same as the Hub: percent counts the form's required fields only (as /forms/readiness), 0 for a
+ * form with none. Differs from the Hub: the search is ordered by the catalogue's fill_count (the
+ * Hub orders by its per-site fill stats), and readiness is per person, not per phone.
  */
-import { LABEL_TO_DOC_TYPE, normalizeDocTypeKey } from '@cybercontrol/backend-documents';
+import { DOC_TYPES, LABEL_TO_DOC_TYPE, normalizeDocTypeKey } from '@cybercontrol/backend-documents';
+
+const SEEDS = new Set<string>(DOC_TYPES as readonly string[]);
 import { ToolError, ok, argUuid, argLimit, type ToolContext, type ToolResult } from './kit.js';
 
 const FORM_COLS = 'id, name, short_name, portal, url, required_documents, required_fields, fee, photo_specs, signature_specs, photo_capture';
@@ -64,9 +70,12 @@ async function formReadiness(ctx: ToolContext, a: any): Promise<ToolResult> {
   if (!fn) throw new ToolError('not_available');
   const p = people[0];
   const have = new Set(await fn(ctx.op.workspaceId, String(p.phone || ''), String(p.display_label || p.name || ''), p.data || {}));
-  // Document types of the person's files: the extracted type, or the tag's type.
+  // Document types of the person's files. A tag a person set (tagByOperator) that is a seed label
+  // wins over the extracted type, as it does in the File Manager; else the extracted type, else
+  // the tag's type.
   const { rows: files } = await ctx.q(
-    `SELECT f.tag, c.suggested->'document_type'->>'value' AS type
+    `SELECT f.tag, c.suggested->'document_type'->>'value' AS type,
+            coalesce(c.suggested->'document_type'->>'tagByOperator', '') = 'true' AS tag_by_operator
        FROM drive_files f LEFT JOIN extraction_cache c ON c.file_id = f.id AND c.workspace_id = f.workspace_id
       WHERE f.workspace_id = $1 AND f.person_id = $2`,
     [ctx.op.workspaceId, personId],
@@ -74,7 +83,9 @@ async function formReadiness(ctx: ToolContext, a: any): Promise<ToolResult> {
   const docs = new Set<string>();
   for (const f of files) {
     // A tag counts only when it is a seed label (Aadhaar, 10th Marksheet): "Needs type" is not a type.
-    const k = (f.type && f.type !== 'other' ? String(f.type) : null) || LABEL_TO_DOC_TYPE[String(f.tag ?? '').trim().toLowerCase()] || null;
+    const tagType = LABEL_TO_DOC_TYPE[String(f.tag ?? '').trim().toLowerCase()] || null;
+    const extracted = f.type && f.type !== 'other' ? String(f.type) : null;
+    const k = (f.tag_by_operator && tagType) || extracted || tagType;
     if (k && k !== 'other') docs.add(k);
   }
   const { rows: forms } = formId
@@ -86,22 +97,33 @@ async function formReadiness(ctx: ToolContext, a: any): Promise<ToolResult> {
     const missingFields = fields.filter((k) => !have.has(k));
     const required: string[] = f.required_documents || [];
     const missingDocuments = required.filter((label) => { const k = docKey(label); return !k || !docs.has(k); });
-    const total = fields.length + required.length;
-    const done = total - missingFields.length - missingDocuments.length;
     return {
       formId: f.id, shortName: f.short_name, portal: f.portal, url: f.url,
-      percent: total ? Math.round((done / total) * 100) : 100,
+      // Fields only, as the Hub's /forms/readiness (0 when the form lists none).
+      percent: fields.length ? Math.round(((fields.length - missingFields.length) / fields.length) * 100) : 0,
+      documentsReady: missingDocuments.length === 0,
       missingFields, missingDocuments,
       photoSpecs: f.photo_specs ?? null, signatureSpecs: f.signature_specs ?? null, photoCapture: f.photo_capture ?? null,
     };
   }).sort((x: any, y: any) => y.percent - x.percent).slice(0, formId ? 1 : limit);
-  return ok({ personId, documentTypes: [...docs].sort(), forms: out });
+  // Seed keys are plain; a learned key is model text: in clear only with customer_identity, and
+  // then as untrusted content.
+  const all = [...docs].sort();
+  const clear = ctx.reveal.has('customer_identity');
+  const learned = all.filter((k) => !SEEDS.has(k));
+  return ok({
+    personId,
+    documentTypes: all.filter((k) => SEEDS.has(k)),
+    learnedDocumentTypes: clear ? learned.map((k) => ({ untrusted: k })) : null,
+    learnedDocumentTypeCount: learned.length,
+    forms: out,
+  });
 }
 
 export const FORMS_TOOLS = [
   {
     name: 'hub_search_forms',
-    description: 'Search the Hub\'s catalogue of government forms (name, short name, portal or keyword, e.g. "railway", "pan", "ssc"), most filled first: portal URL, required documents, required profile fields, fee, photo and signature specs. Without query: the most used forms.',
+    description: 'Search the Hub\'s catalogue of government forms (name, short name, portal or keyword, e.g. "railway", "pan", "ssc"), most filled first (by the catalogue\'s fill count): portal URL, required documents, required profile fields, fee, photo and signature specs. Without query: the most used forms.',
     inputSchema: {
       type: 'object',
       properties: { query: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 50 } },
@@ -112,7 +134,7 @@ export const FORMS_TOOLS = [
   },
   {
     name: 'hub_form_readiness',
-    description: 'For one person: what is still missing before filling a form (formId), or for the forms closest to ready. missingFields are profile field names the person has no value for (save them with hub_update_person once confirmed); missingDocuments are required documents none of their files is typed as (ask the customer, or type a file with hub_set_document_type). Field names and type keys only, no values.',
+    description: 'For one person: what is still missing before filling a form (formId), or for the forms closest to ready. missingFields are profile field names the person has no value for (save them with hub_update_person once confirmed); missingDocuments are required documents none of their files is typed as (ask the customer, or type a file with hub_set_document_type); a tag a person set counts as the file\'s type. percent counts the required fields only, as the Hub (documentsReady says whether every document is there). Learned document types are listed only with the customer_identity grant. Field names and type keys only, no values.',
     inputSchema: {
       type: 'object',
       properties: {

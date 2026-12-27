@@ -1063,6 +1063,9 @@ export async function applyConfirmedDocumentType(opts: {
   documentType: string;
   phone?: string | null;
   operatorId?: string | null;
+  /** 'ai': an AI app chose the type through the Hub tools (kept as document_type.via, so accuracy
+   *  data can tell AI-made choices from a person's). */
+  via?: 'ai';
   download: () => Promise<{ buffer: Buffer; mimetype?: string }>;
 }): Promise<{ suggested: any; needsType: boolean }> {
   const type = normalizeDocTypeKey(opts.documentType);
@@ -1081,6 +1084,7 @@ export async function applyConfirmedDocumentType(opts: {
     suggested.document_type.correctedAt = new Date().toISOString();
     if (opts.operatorId) suggested.document_type.correctedBy = opts.operatorId;
     if (aiGuess) suggested.document_type.aiGuess = aiGuess;
+    if (opts.via) suggested.document_type.via = opts.via;
   }
   delete suggested.needs_type;
   const label = DOC_TYPE_LABELS[type] || type;

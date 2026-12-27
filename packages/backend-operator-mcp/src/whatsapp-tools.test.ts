@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import { createHash } from 'node:crypto';
 import { createOperatorMcpRouter } from './routes.js';
 
 // WhatsApp tools: list chats (masked); send a text to a person or a known customer phone; send a
@@ -16,6 +17,13 @@ const P1 = '44444444-4444-4444-4444-444444444444';
 const CUSTOMER = '919000000001';
 const OTHER_CUSTOMER = '919000000002';
 const FILE = 'drivefile_abcdefghij';
+const P_NO_CHAT = '45454545-4545-4545-4545-454545454545';
+const NO_CHAT = '919000000009'; // a person's phone with no WhatsApp files
+const FILE_NO_CHAT = 'drivefile_nochat0000';
+const FILE_BIG = 'drivefile_bigfile000';
+let sendAnswer: any = { ok: true };
+/** Numbers with WhatsApp files in this workspace (a chat). */
+const CHATS = [CUSTOMER, OTHER_CUSTOMER];
 
 let writesEnabled = true;
 let grantCategories: string[] = ['customer_messages'];
@@ -28,9 +36,15 @@ async function q(sql: string, params: any[] = []) {
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
   assert.equal(params[0] === WS || params[1] === WS, true, 'scoped to the caller workspace');
   if (/GROUP BY f\.workspace_id, f\.customer_id/.test(sql)) return { rows: [{ phone: CUSTOMER, files: 3, unsorted: 1, last_file_at: new Date('2026-12-27T00:00:00Z'), people: 1, person_ids: [P1] }] };
-  if (/UNION SELECT primary_contact_phone/.test(sql)) return { rows: (params[1] as string[]).includes(CUSTOMER) ? [{ p: CUSTOMER }] : [] };
-  if (/SELECT primary_contact_phone AS phone FROM profiles/.test(sql)) return { rows: params[0] === P1 ? [{ phone: CUSTOMER }] : [] };
-  if (/SELECT customer_id FROM drive_files/.test(sql)) return { rows: params[1] === FILE ? [{ customer_id: OTHER_CUSTOMER }] : [] };
+  if (/coalesce\(source, 'whatsapp'\) = 'whatsapp' AND customer_id = ANY/.test(sql)) {
+    const hit = CHATS.find((c) => (params[1] as string[]).includes(c));
+    return { rows: hit ? [{ p: hit }] : [] };
+  }
+  if (/SELECT primary_contact_phone AS phone FROM profiles/.test(sql)) return { rows: params[0] === P1 ? [{ phone: '9000000001' }] : params[0] === P_NO_CHAT ? [{ phone: NO_CHAT }] : [] };
+  if (/SELECT customer_id FROM drive_files/.test(sql)) {
+    const own: Record<string, string> = { [FILE]: OTHER_CUSTOMER, [FILE_BIG]: OTHER_CUSTOMER, [FILE_NO_CHAT]: NO_CHAT };
+    return { rows: own[params[1]] ? [{ customer_id: own[params[1]] }] : [] };
+  }
   throw new Error('unexpected SQL: ' + sql);
 }
 
@@ -45,9 +59,12 @@ before(async () => {
     viewFile: async () => { throw new Error('not used'); },
     conflicts: async () => [],
     services: {
-      sendText: async (ws, phone, message) => { sent.push(['text', ws, phone, message]); return { ok: true }; },
-      sendFile: async (ws, phone, file) => { sent.push(['file', ws, phone, file.fileName, file.caption]); return { ok: true }; },
-      fileForSend: async (_ws, fileId) => (fileId === FILE ? { buffer: Buffer.from('pdf'), fileName: 'receipt.pdf', mimeType: 'application/pdf' } : null),
+      sendText: async (ws, phone, message) => { sent.push(['text', ws, phone, message]); return sendAnswer; },
+      sendFile: async (ws, phone, file) => { sent.push(['file', ws, phone, file.fileName, file.caption]); return sendAnswer; },
+      fileForSend: async (_ws, fileId) => {
+        if (fileId === FILE_BIG) throw new Error('too_large');
+        return fileId === FILE || fileId === FILE_NO_CHAT ? { buffer: Buffer.from('pdf'), fileName: 'receipt.pdf', mimeType: 'application/pdf' } : null;
+      },
     },
     secret: () => SECRET,
     jwtSecret: JWT,
@@ -60,7 +77,7 @@ after(() => server.close());
 
 let sessionN = 0;
 let session = 'wa-0';
-const reset = () => { sent.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['customer_messages']; session = `wa-${++sessionN}`; };
+const reset = () => { sent.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['customer_messages']; sendAnswer = { ok: true }; session = `wa-${++sessionN}`; };
 async function raw(name: string, args: any) {
   const token = jwt.sign({ userId: USER, workspaceId: WS, role: 'owner', mcpClientId: 'client-1', mcpClientName: 'Test AI', mcpSessionId: session }, JWT, { expiresIn: '15m' });
   return fetch(`${base}/call`, {
@@ -88,14 +105,19 @@ test('hub_send_whatsapp: to a person, or to a known customer phone; the audit ke
   reset();
   assert.deepEqual(await call('hub_send_whatsapp', { personId: P1, message: 'Please send your 10th marksheet.' }), { sent: true, to: '******0001' });
   assert.deepEqual(await call('hub_send_whatsapp', { phone: '9000000001', message: 'Done.' }), { sent: true, to: '******0001' });
-  assert.deepEqual(sent, [['text', WS, CUSTOMER, 'Please send your 10th marksheet.'], ['text', WS, CUSTOMER, 'Done.']]);
-  assert.deepEqual(lastDetails('hub_send_whatsapp'), { length: 5, personId: null, phoneLast4: '0001' });
+  assert.deepEqual(sent, [['text', WS, CUSTOMER, 'Please send your 10th marksheet.'], ['text', WS, CUSTOMER, 'Done.']], 'to the chat number, from the stored 10-digit phone');
+  const d = lastDetails('hub_send_whatsapp');
+  assert.deepEqual(d, { length: 5, textSha256: createHash('sha256').update('Done.').digest('hex'), personId: null, phoneLast4: '0001' }, 'a hash of the text, not the text');
   assert.equal(JSON.stringify(audits).includes('marksheet'), false);
 });
 
 test('hub_send_whatsapp: a number that is not a customer, both or neither target, empty text', async () => {
   reset();
-  assert.deepEqual(await call('hub_send_whatsapp', { phone: '9123456789', message: 'hi' }), { error: 'not_a_customer' });
+  assert.deepEqual(await call('hub_send_whatsapp', { phone: '9123456789', message: 'hi' }), { error: 'no_whatsapp_chat' });
+  // A person (maybe made by hub_create_person) on a phone that never wrote on WhatsApp: no send.
+  assert.deepEqual(await call('hub_send_whatsapp', { personId: P_NO_CHAT, message: 'hi' }), { error: 'no_whatsapp_chat' });
+  assert.deepEqual(await call('hub_send_whatsapp', { phone: NO_CHAT, message: 'hi' }), { error: 'no_whatsapp_chat' });
+  reset(); // a new session: refused calls count against the 5-a-minute limit too
   assert.deepEqual(await call('hub_send_whatsapp', { personId: P1, phone: '9000000001', message: 'hi' }), { error: 'invalid_arguments' });
   assert.deepEqual(await call('hub_send_whatsapp', { message: 'hi' }), { error: 'invalid_arguments' });
   assert.deepEqual(await call('hub_send_whatsapp', { personId: P1, message: '  ' }), { error: 'invalid_arguments' });
@@ -109,6 +131,9 @@ test('hub_send_file: goes only to the phone the file belongs to', async () => {
   assert.deepEqual(sent, [['file', WS, OTHER_CUSTOMER, 'receipt.pdf', 'Your receipt']]);
   assert.equal('phone' in ((await import('./whatsapp-tools.js')).WHATSAPP_TOOLS[2].inputSchema.properties), false, 'no target argument at all');
   assert.deepEqual(await call('hub_send_file', { fileId: 'drivefile_zzzzzzzzzz' }), { error: 'not_found' });
+  assert.deepEqual(await call('hub_send_file', { fileId: FILE_NO_CHAT }), { error: 'no_whatsapp_chat' });
+  assert.deepEqual(await call('hub_send_file', { fileId: FILE_BIG }), { error: 'too_large' });
+  assert.equal(sent.length, 1);
 });
 
 test('messages need customer_messages: file_changes is not enough, and the switch must be on', async () => {
@@ -131,4 +156,36 @@ test('at most 5 messages a minute per session', async () => {
   const r = await raw('hub_send_whatsapp', { personId: P1, message: 'one more' });
   assert.equal(r.status, 429);
   assert.equal(sent.length, 5);
+});
+
+test('hub_list_chats with contact_details: the number in clear, as untrusted', async () => {
+  reset();
+  grantCategories = ['customer_messages', 'contact_details'];
+  const d = await call('hub_list_chats', {});
+  assert.deepEqual(d.chats[0].phone, { untrusted: CUSTOMER });
+});
+
+test('a failed or unknown send is audited with its code; the text is not', async () => {
+  reset();
+  sendAnswer = { ok: false, code: 'send_unknown' };
+  assert.deepEqual(await call('hub_send_whatsapp', { personId: P1, message: 'Secret text 1' }), { error: 'send_unknown' });
+  const row = [...audits].reverse().find((a) => a[4] === 'hub_send_whatsapp');
+  assert.ok(row?.includes('send_unknown'));
+  assert.equal(JSON.stringify(audits).includes('Secret text'), false);
+  sendAnswer = { ok: false, code: 'duplicate' };
+  assert.deepEqual(await call('hub_send_whatsapp', { personId: P1, message: 'Secret text 1' }), { error: 'duplicate' });
+});
+
+test('at most 10 messages an hour to one customer, across sessions', async () => {
+  reset();
+  // A fresh number for this test: OTHER_CUSTOMER through its file.
+  let n = 0;
+  for (let i = 0; i < 4; i++) {
+    session = `wa-r-${i}`;
+    for (let j = 0; j < 3 && n < 12; j++, n++) {
+      const out = await call('hub_send_file', { fileId: FILE, caption: `c${n}` });
+      if (n < 10 - 1) assert.equal(out.sent, true, `send ${n}`);
+    }
+  }
+  assert.deepEqual(await call('hub_send_file', { fileId: FILE, caption: 'one more' }), { error: 'recipient_limit' });
 });

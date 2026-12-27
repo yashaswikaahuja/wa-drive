@@ -31,12 +31,22 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **People as functions** (`src/personFolders.ts`, exported): `renamePerson` and `mergePeople` are
   the bodies of `POST /persons/:id/rename` and `/merge` (same lock, re-keying and answers:
   `RENAME_HTTP`, `MERGE_HTTP`, test `src/moveHttp.test.ts`). New: `createPerson(ws, phone, name,
-  relationship, userId)` (digits-only phone, a relationship from `RELATIONSHIPS`, refused with
-  `name_taken` and that person's id when the phone already has the name) and `setPersonFields(ws,
-  personId, fields, userId, byAi)` (values as the operator's, `null` removes, never creates or
-  redirects; `byAi` adds `viaAi: true`). They back the Hub tools `hub_create_person`,
-  `hub_update_person`, `hub_rename_person`, `hub_merge_people`. DB tests in
-  `src/personFolders.integration.test.ts`.
+  relationship, userId)` and `setPersonFields(ws, personId, fields, userId, byAi)`. They back the
+  Hub tools `hub_create_person`, `hub_update_person`, `hub_rename_person`, `hub_merge_people`.
+  - `createPerson`: the phone must already be the workspace's (`storedCustomerPhone`: a file's
+    `customer_id` first, then a person's phone, matched with or without 91 by `phoneForms`), and
+    the person is stored under that spelling, so they share the household and the phone lock. A new
+    number is `not_a_customer` (an AI can't add a number it could then message). A relationship
+    comes from `RELATIONSHIPS` (empty is refused, not `self`); the same name key on the phone is
+    `name_taken` with that person's id.
+  - `setPersonFields`: values as the operator's, `null` removes, never creates or redirects.
+    `byAi` adds `viaAi: true` and keeps the value it replaced on the entry (`replaced`: value,
+    source, time), so an AI change can be undone from the row. Address learning
+    (`learnFromProfile`) runs after it, as after `PATCH /persons/:id`.
+  - `mergePeople` also returns what an undo needs: `previous` (each moved file and its former
+    `person_source`), `rekeyed`, and `addedFields` (names of values only the merged person had).
+  - DB tests in `src/personFolders.integration.test.ts`: phone spellings, another workspace's ids
+    and phones, the replaced value, the merge record, a merge and a rename of one person at once.
 - **Names are text** (`textOf`, `src/personName.ts`): a person's `name` or `displayLabel` from a
   request (`POST /persons`, `PATCH /persons/:id`, and the fields' `name` / `account_holder_name`)
   is used only as a string, a number, or a field object's text `value`; anything else counts as

@@ -238,3 +238,7 @@ Only parts documented so far:
   person's files. Selected files move to a person with the selection bar's **Move** (same dialog
   as the File Manager; `src/features/files/people.ts` loads people and calls the move route). A
   chat without people looks as before. Test: `e2e/whatsapp-member-chips.spec.ts`.
+
+- **AI apps: messages need an admin** (Settings, `AiAppsCard`): approving a request that includes
+  `customer_messages` answers 403 `admin_only_for_messages` for a non-admin, shown as "Only an admin
+  can allow messages to customers".

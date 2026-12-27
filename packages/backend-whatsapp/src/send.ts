@@ -4,40 +4,79 @@
  * hub_send_whatsapp / hub_send_file (backend-operator-mcp, injected by apps/backend).
  * Logs carry masked phones only, never the text or the file name.
  */
+import { createHash } from 'node:crypto';
 import { WA_SECRET, maskPhone } from '@cybercontrol/backend-core';
 
 export const MAX_TEXT_LENGTH = 2000;
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 
-export type SendOutcome = { ok: true } | { ok: false; code: 'not_connected' | 'send_failed' | 'too_large' | 'invalid_arguments' };
+/** How long a send may take before it is reported as send_unknown (it may still have gone). */
+export const SEND_TIMEOUT_MS = 20_000;
+/** The same text (or file) to the same number again within this time is refused as duplicate. */
+export const DUPLICATE_WINDOW_MS = 10 * 60_000;
+
+export type SendOutcome =
+  | { ok: true }
+  | { ok: false; code: 'not_connected' | 'send_failed' | 'send_unknown' | 'duplicate' | 'too_large' | 'invalid_arguments' };
 
 type Base = (workspaceId: string) => Promise<string>;
 
-/** Digits of a phone; WhatsApp needs the country code (Indian 10-digit numbers get 91). */
-export function waNumber(phone: string): string | null {
+/** Digits of a phone; WhatsApp needs the country code (Indian 10-digit numbers get 91). With
+ *  exact, a number without its country code is refused instead (the Hub tools: no guessing). */
+export function waNumber(phone: string, opts: { exact?: boolean } = {}): string | null {
   const d = String(phone || '').replace(/\D/g, '');
-  if (d.length === 10) return '91' + d;
+  if (d.length === 10) return opts.exact ? null : '91' + d;
   return d.length >= 11 && d.length <= 13 ? d : null;
 }
 
-async function post(base: string, path: string, body: unknown): Promise<SendOutcome> {
-  const r = await fetch(base + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-service-secret': WA_SECRET },
-    body: JSON.stringify(body),
-  });
+async function post(base: string, path: string, body: unknown, timeoutMs: number): Promise<SendOutcome> {
+  let r: Response;
+  try {
+    r = await fetch(base + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-service-secret': WA_SECRET },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e: any) {
+    // A timeout (or a dropped connection) after the request left: it may have been sent.
+    return { ok: false, code: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'send_unknown' : 'send_failed' };
+  }
   const out: any = await r.json().catch(() => ({}));
   if (r.ok && out?.ok) return { ok: true };
   if (/not connected/i.test(String(out?.error || ''))) return { ok: false, code: 'not_connected' };
   return { ok: false, code: 'send_failed' };
 }
 
-export function createSender(waBase: Base) {
+/**
+ * Senders. opts.exact: no 91 guessing for a 10-digit number. opts.guardDuplicates: the same text
+ * or file to the same number within DUPLICATE_WINDOW_MS is refused (duplicate), so a retry after a
+ * timeout can't send twice; a failed send does not count, a send_unknown does. Kept in memory
+ * (one backend instance), keyed by a hash, never the text.
+ */
+export function createSender(waBase: Base, opts: { exact?: boolean; guardDuplicates?: boolean; timeoutMs?: number; now?: () => number } = {}) {
+  const now = opts.now ?? Date.now;
+  const timeoutMs = opts.timeoutMs ?? SEND_TIMEOUT_MS;
+  const recent = new Map<string, number>();
+  const keyOf = (ws: string, number: string, what: string) => createHash('sha256').update(`${ws}|${number}|${what}`).digest('hex');
+  function seen(key: string): boolean {
+    if (!opts.guardDuplicates) return false;
+    const t = now();
+    for (const [k, at] of recent) if (t - at >= DUPLICATE_WINDOW_MS) recent.delete(k);
+    return recent.has(key);
+  }
+  function remember(key: string, out: SendOutcome) {
+    if (opts.guardDuplicates && (out.ok || out.code === 'send_unknown')) recent.set(key, now());
+  }
+
   async function sendText(workspaceId: string, phone: string, message: string): Promise<SendOutcome> {
-    const number = waNumber(phone);
+    const number = waNumber(phone, opts);
     const text = String(message ?? '');
     if (!number || !text.trim() || text.length > MAX_TEXT_LENGTH) return { ok: false, code: 'invalid_arguments' };
-    const out = await post(await waBase(workspaceId), `/sessions/${workspaceId}/send`, { phone: number, message: text });
+    const key = keyOf(workspaceId, number, 'text:' + text);
+    if (seen(key)) return { ok: false, code: 'duplicate' };
+    const out = await post(await waBase(workspaceId), `/sessions/${workspaceId}/send`, { phone: number, message: text }, timeoutMs);
+    remember(key, out);
     if (!out.ok) console.warn(`[WhatsApp] text to ${maskPhone(number)} not sent: ${out.code}`);
     return out;
   }
@@ -47,17 +86,20 @@ export function createSender(waBase: Base) {
     phone: string,
     file: { buffer: Buffer; fileName: string; mimeType: string; caption?: string | null },
   ): Promise<SendOutcome> {
-    const number = waNumber(phone);
+    const number = waNumber(phone, opts);
     if (!number || !file.buffer?.length) return { ok: false, code: 'invalid_arguments' };
     if (file.buffer.length > MAX_FILE_BYTES) return { ok: false, code: 'too_large' };
     const caption = file.caption ? String(file.caption).slice(0, MAX_TEXT_LENGTH) : undefined;
+    const key = keyOf(workspaceId, number, 'file:' + createHash('sha256').update(file.buffer).digest('hex') + ':' + (caption ?? ''));
+    if (seen(key)) return { ok: false, code: 'duplicate' };
     const out = await post(await waBase(workspaceId), `/sessions/${workspaceId}/send-file`, {
       phone: number,
       fileName: String(file.fileName || 'document').slice(0, 120),
       mimeType: String(file.mimeType || 'application/octet-stream').slice(0, 100),
       dataBase64: file.buffer.toString('base64'),
       ...(caption ? { caption } : {}),
-    });
+    }, timeoutMs);
+    remember(key, out);
     if (!out.ok) console.warn(`[WhatsApp] file to ${maskPhone(number)} not sent: ${out.code}`);
     return out;
   }

@@ -31,3 +31,11 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   Answers `{ ok }` or a code (`not_connected`, `send_failed`, `too_large`, `invalid_arguments`).
   Logs masked phones only, never the text or file name. `POST /api/whatsapp/send` is unchanged.
   Used by the Hub tools `hub_send_whatsapp` / `hub_send_file` (backend-operator-mcp).
+
+- **Sender options** (`createSender(waBase, { exact, guardDuplicates, timeoutMs })`, `src/send.ts`):
+  `whatsappSender`, used only by the Hub tools, sets `exact` (a 10-digit number is refused instead
+  of getting 91: no country guessing) and `guardDuplicates` (the same text, or the same file and
+  caption, to the same number within 10 minutes is `duplicate`; a failed send does not count, a
+  `send_unknown` does). Every send has a 20 s timeout: a timeout is `send_unknown` (it may have
+  gone), not `send_failed`, so a caller does not retry blindly. Kept in memory by hash, never the
+  text. Test: `src/send.test.ts` (fake whatsapp-service).

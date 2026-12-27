@@ -5,7 +5,8 @@
  *   GET  /settings                  any user: the workspace switches
  *   PUT  /settings                  admin: { toolsEnabled?, writesEnabled?, reviewGrantsEnabled? }
  *   GET  /reviews                   any user: pending and recent review grants of the workspace
- *   POST /reviews/:id/approve       the requester or an admin; needs reviewGrantsEnabled
+ *   POST /reviews/:id/approve       the requester or an admin; needs reviewGrantsEnabled. A request
+ *                                   for customer_messages only an admin (messages can't be recalled)
  *   POST /reviews/:id/deny          the requester or an admin
  *   POST /reviews/:id/revoke        the requester or an admin
  *   GET  /activity?limit=           any user: audit rows (tool, outcome, target id, time)
@@ -13,6 +14,7 @@
 import express, { Router } from 'express';
 import type { Query } from './auth.js';
 import { getSettings } from './store.js';
+import { MESSAGES } from './grants.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const iso = (v: any) => (v instanceof Date ? v.toISOString() : v ?? null);
@@ -112,13 +114,17 @@ export function createAiAppsRouter(deps: { q: Query; auth: express.RequestHandle
     const id = String(req.params.id || '');
     if (!UUID.test(id)) return res.status(400).json({ error: 'invalid_id' });
     const { rows } = await q(
-      `SELECT requested_by, status FROM operator_mcp_review_grants WHERE id = $1 AND workspace_id = $2`,
+      `SELECT requested_by, status, categories FROM operator_mcp_review_grants WHERE id = $1 AND workspace_id = $2`,
       [id, workspaceId],
     );
     if (!rows.length) return res.status(404).json({ error: 'not_found' });
     if (rows[0].requested_by !== userId && !(await isAdmin(workspaceId, userId))) return res.status(403).json({ error: 'requester_or_admin_only' });
     if (action === 'approve') {
       if (!(await getSettings(q, workspaceId)).reviewGrantsEnabled) return res.status(409).json({ error: 'review_grants_disabled' });
+      // A message reaches a customer and can't be taken back: only an admin approves sending,
+      // even their own session's request (an operator's own request needs an admin).
+      const cats: string[] = Array.isArray(rows[0].categories) ? rows[0].categories : [];
+      if (cats.includes(MESSAGES) && !(await isAdmin(workspaceId, userId))) return res.status(403).json({ error: 'admin_only_for_messages' });
       const r = await q(
         `UPDATE operator_mcp_review_grants SET status = 'approved', decided_by = $3, decided_at = now(), expires_at = now() + make_interval(hours => hours)
           WHERE id = $1 AND workspace_id = $2 AND status = 'pending' RETURNING expires_at`,
