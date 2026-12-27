@@ -110,10 +110,10 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
 | `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `operator_choice` (a person already set another tag; `replaceOperatorChoice: true` replaces it), `not_found` |
 
-| `hub_create_person` | `phone`, `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock. Answers `{ personId, created }`; errors `invalid_phone`, `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
-| `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true`); never creates or redirects to another person. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
+| `hub_create_person` | `phone` (one the cafe already has: a file or a person; with or without 91), `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock, stored under the spelling the cafe already has. Answers `{ personId, created }`; errors `invalid_phone`, `not_a_customer` (a new number), `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
+| `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true` and `replaced`: the value it replaced, kept on the row for an undo); never creates or redirects to another person. The key and value rules are backend-customers'. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
 | `hub_rename_person` | `personId`, `name` | `POST /api/customers/persons/:id/rename`: backend-customers `renamePerson`. Answers `{ personId, renamed }`; errors `invalid_name`, `person_not_found`, `name_taken` (with `personId`) |
-| `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
+| `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. The audit row records each moved file with its previous `personSource`, `rekeyed` and `addedFields`; the merged person keeps `merged_into`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
 
 An error that points at another person (`name_taken`) carries that `personId` next to `error`.
 
@@ -154,7 +154,7 @@ undone; for `hub_delete_person`: `personId` (and `files` when refused); for the 
 `previous` (`documentType`, `source`, and `tag` only when it is a seed label, else `otherTag: true`,
 since other tags can be model text). The fields read before a re-read are not kept: they are values.
 For the people tools: person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
-`movedFiles`, never names, phones or values. A refusal still records what
+`movedFiles`, and for a merge `previous` (file ids and their former `personSource`), `rekeyed`, `addedFields`; never names, phones or values. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 
