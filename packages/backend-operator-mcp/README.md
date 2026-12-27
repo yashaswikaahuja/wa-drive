@@ -41,20 +41,37 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   audit as the move. They accept only a seed type or a learned type already on the workspace's
   files, and a seed tag or a tag already in use: an AI never invents a type or tag. The work is
   backend-documents' `applyConfirmedDocumentType` / `extractFromBuffer` + `cacheExtraction` and
-  backend-drive's `setOperatorTag` (`documentServices` in `src/index.ts`, passed as `services`);
-  a re-read keeps an operator-set type. Shared pieces of all tools (context, errors, argument
-  checks, `writesAllowed`) are in `src/kit.ts`; the injected work's types in `src/services.ts`.
-  Test: `src/doc-tools.test.ts`.
+  backend-drive's `setOperatorTag` (passed as `services`:
+  `createDocumentServices` in `src/doc-services.ts`, wired as `documentServices` in `src/index.ts`).
+  - A re-read keeps an operator-set type and puts back a tag a person set by hand.
+  - A type or tag a person chose is replaced only with `replaceOperatorChoice: true`
+    (`operator_choice`); the audit records `replace`.
+  - A type set by an AI is stored with `via: 'ai'` (still `source: 'operator'`), so accuracy data
+    can tell it apart.
+  - Learned types and custom tags are free text: listed and returned in clear only with the
+    `customer_identity` grant, always as `{ untrusted }`; masked, `"learned"` / `"other"` and counts.
+  - The AI reader tools (`hub_set_document_type`, `hub_reread_file`) have an hourly cap: 30 per
+    session, 120 per workspace (`READER_TOOLS` in `src/limits.ts`).
+  Shared pieces of all tools (context, errors, argument checks, `writesAllowed`) are in
+  `src/kit.ts`; the injected work's types in `src/services.ts`. Tests: `src/doc-tools.test.ts`,
+  `src/doc-services.test.ts`.
 - **People tools** (`src/people-tools.ts`): `hub_create_person`, `hub_update_person` (values as the
   operator's, `null` removes), `hub_rename_person`, `hub_merge_people`; same gate, limit and audit
   (ids and field names only). The work is backend-customers' `createPerson`, `setPersonFields`,
   `renamePerson`, `mergePeople`, passed by apps/backend as `services`. A refusal that points at
-  another person (`name_taken`) returns that `personId` (`ToolError.extra`). Deleting a person with
-  files or a whole phone is not offered. Test: `src/people-tools.test.ts`.
+  another person (`name_taken`) returns that `personId` (`ToolError.extra`). The key, value,
+  relationship and phone rules are backend-customers' (the tools pass `invalid_fields`,
+  `invalid_relationship`, `not_a_customer` on); a person is created only on a phone the cafe
+  already has. A merge's audit row has what an undo needs (moved file ids with their previous
+  filing source, `rekeyed`, `addedFields`). Deleting a person with files or a whole phone is not
+  offered. Test: `src/people-tools.test.ts`.
 - **Forms tools** (`src/forms-tools.ts`, read-only): `hub_search_forms` (the catalogue, as
   `GET /api/forms/search`) and `hub_form_readiness` (per person: missing profile fields from
   `deriveProfile`, via `services.profileFieldKeys`, and missing required documents from the types
-  of the person's files; a tag counts only when it is a seed label). Test: `src/forms-tools.test.ts`.
+  of the person's files; a seed-label tag a person set wins over the extracted type). `percent` is
+  fields only and the "has a value" rule is the Hub's (`/forms/readiness`); the search order is the
+  catalogue's `fill_count`, not the Hub's per-site stats. Learned type keys are model text: listed
+  only with `customer_identity`, as `{ untrusted }`. Test: `src/forms-tools.test.ts`.
 - **WhatsApp tools** (`src/whatsapp-tools.ts`): `hub_list_chats` (read: phones that sent files,
   masked) and the sends `hub_send_whatsapp` (to a person, or to a phone that is already the
   cafe's customer) and `hub_send_file` (only to the file's own phone; no target argument). Sends
@@ -62,8 +79,20 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   not data and not `file_changes`), count as writes and have their own limit of 5 a minute and 30
   an hour (`MESSAGE_TOOLS` in `limits.ts`). A pending request replaces only a pending one of the
   same kind (data / changes / messages). The sending is backend-whatsapp's `whatsappSender`,
-  passed by apps/backend; the file bytes come from Drive (`fileForSend`). Audit: ids, the phone's
-  last 4 digits and lengths, never the text. Test: `src/whatsapp-tools.test.ts`.
+  passed by apps/backend; the file bytes come from Drive (`fileForSend` in `src/doc-services.ts`,
+  which reads the Drive size first and never downloads a file over 16 MB).
+  - Recipients: only a number that has sent the cafe files on WhatsApp (`drive_files` with source
+    whatsapp), at the number WhatsApp gave (11-13 digits, no 91 guessing); a person's phone alone
+    is not enough (`no_whatsapp_chat`), so a person made by `hub_create_person` adds no target.
+  - Caps: 5 a minute and 30 an hour per session, 100 an hour per workspace
+    (`WORKSPACE_MESSAGE_PER_HOUR`), 10 an hour per recipient (`RECIPIENT_MESSAGES_PER_HOUR`,
+    `recipient_limit`). Refused calls count too.
+  - Approval: only an admin can approve a request with `customer_messages`
+    (`admin_only_for_messages` in `src/admin.ts`), even their own session's.
+  - Audit: ids, the phone's last 4 digits, lengths and the SHA-256 of the text or caption
+    (`textSha256`, `captionSha256`), never the text. Sender answers `send_unknown` (timed out,
+    may have gone) and `duplicate` pass through.
+  Tests: `src/whatsapp-tools.test.ts`, `src/admin.test.ts`.
 - **Jobs tools** (`src/jobs-tools.ts`): `hub_list_services`, `hub_list_jobs` (read; ids and
   statuses, no names or notes) and the writes `hub_create_job`, `hub_update_job` (file_changes
   gate, write limit; audit keeps the previous status and the notes length). The work is
@@ -79,7 +108,17 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   phone (`saveGeneratedFile`, as `POST /api/customers/upload` with `person_source = 'operator'`
   when every input is one person's) and is not read again. Whiteout, text, drawing and hand
   cropping stay in the Hub's Print Doc (packages/media-tools, unchanged). Write gate and limit.
-  Tests: `src/print-doc.test.ts` (real sharp + pdf-lib), `src/print-tools.test.ts`.
+  - The work is `makePrintDoc` / `saveGeneratedFile` in `src/doc-services.ts`: each input is read
+    once (a repeated id is a copy), a PDF page is rendered at most 2400 px on its long side, and any
+    read or render failure is `unreadable_file` (`drive_not_connected` apart). If the Hub row
+    can't be written after the upload, the Drive file is removed.
+  - Untrusted images (`preparePage`): only JPEG, PNG, WebP, HEIF, TIFF and GIF, at most 50 MP decoded.
+  - Not the Hub's output: A4 portrait or 4x6 landscape only, about 200 dpi, cards 12 mm apart with
+    no cut lines, `clean` is a contrast stretch. Real-size cards need an input cropped to the card.
+  - Every Drive upload gets an "anyone with the link" reader permission (backend-drive, existing
+    behaviour), so an AI-made ID-card sheet has a shared link too: a follow-up.
+  Tests: `src/print-doc.test.ts` (real sharp + pdf-lib), `src/print-tools.test.ts`,
+  `src/doc-services.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

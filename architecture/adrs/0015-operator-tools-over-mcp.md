@@ -101,7 +101,12 @@ for good); a per-call approval (too slow for moving a customer's files in one go
 
 Document tools (Dec 2026): `hub_set_document_type`, `hub_set_tag` and `hub_reread_file` use the same
 gate. They accept only a seed type or tag, or one already on the cafe's files, so an AI never adds a
-new type or tag; new ones stay the operator's (and later the owner's) decision.
+new type or tag; new ones stay the operator's (and later the owner's) decision. A type or tag a person
+already chose is replaced only when the call says so (`replaceOperatorChoice`, audited), and a type
+an AI sets is stored with `via: 'ai'` so accuracy data keeps AI choices apart from a person's.
+Learned types and custom tags are free text that can hold names, so they are masked like other
+values without the `customer_identity` grant. Old `file_changes` grants (at most 8 hours) also cover
+these tools once deployed; accepted, since a grant already allows moving and deleting.
 
 People tools (Dec 2026): `hub_create_person`, `hub_update_person`, `hub_rename_person` and
 `hub_merge_people`, the same gate again. Creating refuses a second person with the same name on a
@@ -114,9 +119,28 @@ A message cannot be taken back, so they need their own approval, `customer_messa
 phone that is already the cafe's customer, and a stored file only to the phone it belongs to, so an
 AI steered by a document cannot send one customer's papers to another number.
 
+After the #576 review: a text goes only to a number that has sent the cafe files on WhatsApp (a
+chat exists), at the number WhatsApp gave, so creating a person can't make a new target; only an
+admin can approve `customer_messages`; caps of 10 an hour per customer and 100 an hour per
+workspace; a 20 s timeout answered as `send_unknown` and a 10-minute duplicate guard, so a retry
+can't send twice; the audit keeps the SHA-256 of the text, not the text (the sent text stays in
+the cafe's own WhatsApp chat).
+
+Accepted risk: the approval is a standing grant for the session (1 to 8 hours), not per message,
+and it is not tied to the text. A prompt-injected document could make the AI send a message to
+an existing customer inside those caps. Rejected for now: per-message approval or an outbox the
+operator releases (it needs a Hub screen and slows the cafe's main use, asking a customer for a
+missing document). Revisit before launch or when messages go beyond existing chats. WhatsApp's
+24-hour window is not enforced (the linked number is a normal account); the caps bound the
+volume that could get the number banned.
+
 Jobs (Dec 2026): `hub_create_job` and `hub_update_job` use the `file_changes` gate; listing is
 read-only. Dispatch stays out: its answer carries the person's saved values in clear for the
-extension, and an AI fills forms through `fill_pipeline` instead.
+extension, and an AI fills forms through `fill_pipeline` instead. After the #577 review an AI
+may only mark a job for review, complete one whose service needs no review, or cancel one; it
+cannot start or re-queue a job (that would allow a second dispatch). Jobs share the `file_changes`
+grant with the other changes: accepted, since a job is bookkeeping and a second grant kind would
+add an approval step for little gain.
 
 Print Doc (Dec 2026): `hub_make_print_doc` composes one customer's files into a PDF on the server
 (fit on A4 or 4x6, or ID cards at real size on A4, optional clean filter) and saves it as a new

@@ -123,7 +123,7 @@ app.use('/api/operator-mcp', operatorMcpRoutes({
     listServices,
     listJobs,
     createJob: (ws, userId, personId, serviceType, notes) => createJob(ws, userId, personId, serviceType, { notes }),
-    updateJob: (ws, userId, jobId, status, notes) => updateJobStatus(ws, userId, jobId, status, { notes }),
+    updateJob: (ws, userId, jobId, status, notes) => updateJobStatus(ws, userId, jobId, status, { notes, byAi: true }),
   },
 }));
 // Settings -> AI apps (switches, review grants, AI activity) for the Hub web app.

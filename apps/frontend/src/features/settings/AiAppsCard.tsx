@@ -99,7 +99,7 @@ export default function AiAppsCard({ isAdmin, userId, style }: { isAdmin: boolea
       load();
     } catch (e: any) {
       const code = e.response?.data?.error;
-      toast.error(code === 'review_grants_disabled' ? 'Turn on review requests first' : code === 'requester_or_admin_only' ? 'Only the person who asked, or an admin, can decide' : 'Could not update the request');
+      toast.error(code === 'review_grants_disabled' ? 'Turn on review requests first' : code === 'requester_or_admin_only' ? 'Only the person who asked, or an admin, can decide' : code === 'admin_only_for_messages' ? 'Only an admin can allow messages to customers' : 'Could not update the request');
     } finally {
       setSaving(null);
     }

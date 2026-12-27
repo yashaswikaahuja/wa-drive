@@ -2,7 +2,8 @@ name: Documents DB tests
 
 # backend-documents and backend-customers tests against a real Postgres: the re-run's saveRerunResult,
 # the person-folder moves and deletes behind the Hub write tools, and the Drive tag
-# route's setOperatorTag (row locks, transactions, plain-string upgrade). Without the database
+# route's setOperatorTag (row locks, transactions, plain-string upgrade), and backend-jobs' rule
+# that a job's person is one of the workspace's (with migration 032's foreign key). Without the database
 # these tests are skipped (src/rerun.integration.test.ts); here a skipped test fails the job, so the
 # package must not skip tests on purpose. Paths: the packages whose transactions take the file and
 # cache row locks (documents, drive, customers person folders, process) and backend-core.
@@ -16,6 +17,8 @@ on:
       - 'packages/backend-core/**'
       - 'packages/backend-customers/**'
       - 'packages/backend-process/**'
+      - 'packages/backend-jobs/**'
+      - 'apps/backend/migrations/032_jobs_person_in_workspace.sql'
       - '.github/workflows/documents-db-ci.yml'
   push:
     branches: [master]
@@ -25,6 +28,8 @@ on:
       - 'packages/backend-core/**'
       - 'packages/backend-customers/**'
       - 'packages/backend-process/**'
+      - 'packages/backend-jobs/**'
+      - 'apps/backend/migrations/032_jobs_person_in_workspace.sql'
       - '.github/workflows/documents-db-ci.yml'
   workflow_dispatch:
 
@@ -59,7 +64,7 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Build backend-documents, backend-customers and their dependencies
-        run: pnpm --filter "@cybercontrol/backend-documents..." --filter "@cybercontrol/backend-customers..." run build
+        run: pnpm --filter "@cybercontrol/backend-documents..." --filter "@cybercontrol/backend-customers..." --filter "@cybercontrol/backend-jobs..." run build
       - name: Tests with Postgres
         env:
           DOCUMENTS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cc_documents_test
@@ -80,5 +85,15 @@ jobs:
           pnpm --filter @cybercontrol/backend-customers test 2>&1 | tee customers-output.txt
           if grep -Eq '^(# |ℹ )skipped [1-9]' customers-output.txt || ! grep -Eq '^(# |ℹ )skipped 0$' customers-output.txt; then
             echo "::error::backend-customers tests were skipped (or no test summary found): the DB tests must run here"
+            exit 1
+          fi
+      - name: backend-jobs tests with Postgres (a job's person is the workspace's)
+        env:
+          JOBS_TEST_DATABASE_URL: postgres://cc:ccpass@localhost:${{ job.services.postgres.ports['5432'] }}/cc_documents_test
+        run: |
+          set -o pipefail
+          pnpm --filter @cybercontrol/backend-jobs test 2>&1 | tee jobs-output.txt
+          if grep -Eq '^(# |ℹ )skipped [1-9]' jobs-output.txt || ! grep -Eq '^(# |ℹ )skipped 0$' jobs-output.txt; then
+            echo "::error::backend-jobs tests were skipped (or no test summary found): the DB tests must run here"
             exit 1
           fi

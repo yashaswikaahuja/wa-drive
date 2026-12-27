@@ -181,8 +181,9 @@ router.get('/qr', authMiddleware, async (req: any, res) => {
   } catch { res.json({ qrCode: null, qr: null }); }
 });
 
-/** Text and file sending through this workspace's instance, for the Hub tools (send.ts). */
-export const whatsappSender = createSender(waBase);
+/** Text and file sending through this workspace's instance, for the Hub tools (send.ts): the
+ *  number exactly as stored (no 91 guessing), a 20 s timeout and the duplicate guard. */
+export const whatsappSender = createSender(waBase, { exact: true, guardDuplicates: true });
 
 router.post('/connect', authMiddleware, async (req: any, res) => {
   try {

@@ -3,9 +3,10 @@ import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperat
 import { composePrintPdf } from './print-doc.js';
 import {
   loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
-  cacheExtraction, DOC_TYPE_LABELS, deriveProfile,
+  cacheExtraction, deriveProfile,
 } from '@cybercontrol/backend-documents';
-import type { DocumentResult, HubServices } from './services.js';
+import type { HubServices } from './services.js';
+import { createDocumentServices, type DocumentDeps } from './doc-services.js';
 import { createAiAppsRouter } from './admin.js';
 import { toViewJpeg } from './image.js';
 import { createOperatorMcpRouter } from './routes.js';
@@ -47,106 +48,37 @@ async function viewFile(workspaceId: string, fileId: string, _mime: string | nul
   return { data: await toViewJpeg(bytes), page: 1, pages: 1 };
 }
 
-const META_KEYS = new Set(['document_type', 'document_label', 'needs_type', 'qr']);
-const fieldCount = (s: any) => Object.keys(s || {}).filter((k) => !META_KEYS.has(k)).length;
 
-/** A workspace file's row and bytes (same lookup as POST /api/process/set-document-type). */
-async function loadFile(workspaceId: string, fileId: string) {
-  const { rows } = await pool.query(
-    'SELECT id, drive_file_id, customer_id FROM drive_files WHERE id = $1 AND workspace_id = $2',
-    [fileId, workspaceId],
-  );
-  const row = rows[0];
-  if (!row) return null;
-  // Some rows store the Google id in `id` and leave drive_file_id empty.
-  const googleId = String(row.drive_file_id || row.id || '').trim();
-  const download = async () => {
-    const drive = await getDriveForWorkspace(workspaceId);
-    if (!drive) throw new Error('drive not connected');
-    return { buffer: await downloadFileFromDrive(drive, googleId) };
-  };
-  return { id: String(row.id), phone: (row.customer_id as string | null) ?? null, download };
-}
-
-async function tagOf(workspaceId: string, fileId: string): Promise<string | null> {
-  const { rows } = await pool.query('SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [fileId, workspaceId]);
-  return rows[0]?.tag ?? null;
-}
+/** The real work behind the document tools (createDocumentServices). Tests pass fakes. */
+const documentDeps: DocumentDeps = {
+  q: (sql, params) => pool.query(sql, params as any[]),
+  drive: getDriveForWorkspace,
+  download: downloadFileFromDrive,
+  applyType: applyConfirmedDocumentType,
+  cached: getCachedExtraction,
+  extract: extractFromBuffer,
+  cache: cacheExtraction,
+  setTag: setOperatorTag,
+  renderPdf: (buffer, o) => renderPdfPages(buffer, { maxPages: o.maxPages, maxPx: o.maxPx }),
+  compose: composePrintPdf,
+  upload: (drive, buffer, fileName, mimeType, phone, by) => uploadFileToDrive(drive, buffer, fileName, mimeType, phone, by),
+  removeUpload: (drive, fileId) => drive.files.delete({ fileId, supportsAllDrives: true }),
+  async size(drive, googleId) {
+    const r = await drive.files.get({ fileId: googleId, fields: 'size', supportsAllDrives: true });
+    const n = Number(r?.data?.size);
+    return Number.isFinite(n) ? n : null;
+  },
+};
 
 /** The document tools' work: the same functions the Hub's own routes call. */
 export const documentServices: HubServices = {
-  async setDocumentType(workspaceId, fileId, documentType, userId): Promise<DocumentResult | null> {
-    const f = await loadFile(workspaceId, fileId);
-    if (!f) return null;
-    const r = await applyConfirmedDocumentType({ fileId: f.id, workspaceId, documentType, phone: f.phone, operatorId: userId, download: f.download });
-    return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
-  },
-  setTag: (workspaceId, fileId, tag) => setOperatorTag(fileId, workspaceId, tag),
-  async makePrintDoc(workspaceId, fileIds, opts) {
-    const MAX_PAGES = 20;
-    const images: Buffer[] = [];
-    for (const id of fileIds) {
-      const f = await loadFile(workspaceId, id);
-      if (!f) return { ok: false, code: 'file_not_found' };
-      const { buffer } = await f.download();
-      if (buffer.subarray(0, 4).toString('latin1') === '%PDF') {
-        const pages = await renderPdfPages(buffer, { dpi: 150, maxPages: MAX_PAGES - images.length + 1 });
-        images.push(...pages);
-      } else {
-        images.push(buffer);
-      }
-      if (images.length > MAX_PAGES) return { ok: false, code: 'too_many_pages' };
-    }
-    try {
-      const out = await composePrintPdf(images, opts);
-      return { ok: true, pdf: out.pdf, pages: out.pages };
-    } catch (e: any) {
-      console.warn('[OperatorMcp] print doc not made:', e?.message);
-      return { ok: false, code: 'unreadable_file' };
-    }
-  },
-  async saveGeneratedFile(workspaceId, file) {
-    const drive = await getDriveForWorkspace(workspaceId);
-    if (!drive) throw new Error('drive not connected');
-    const { fileId } = await uploadFileToDrive(drive, file.buffer, file.fileName, file.mimeType, file.phone, 'Print Doc');
-    // As POST /api/customers/upload (provenance, never in WhatsApp received media), filed to the
-    // person as the operator's choice when the tool found one person.
-    await pool.query(
-      `INSERT INTO drive_files(id, workspace_id, file_name, customer_id, customer_name, file_url, uploaded_at, source, source_metadata, mime_type, drive_file_id, person_id, person_source)
-       VALUES($1,$2,$3,$4,'',$5,now(),$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING`,
-      [fileId, workspaceId, file.fileName, file.phone, `https://drive.google.com/thumbnail?id=${fileId}&sz=w200`, file.source,
-        JSON.stringify(file.metadata), file.mimeType, fileId, file.personId, file.personId ? 'operator' : null],
-    );
-    return { fileId: String(fileId) };
-  },
-  async fileForSend(workspaceId, fileId) {
-    const f = await loadFile(workspaceId, fileId);
-    if (!f) return null;
-    const { rows } = await pool.query('SELECT file_name, mime_type FROM drive_files WHERE id = $1 AND workspace_id = $2', [f.id, workspaceId]);
-    const { buffer } = await f.download();
-    return { buffer, fileName: String(rows[0]?.file_name || 'document'), mimeType: String(rows[0]?.mime_type || 'application/octet-stream') };
-  },
+  ...createDocumentServices(documentDeps),
   async profileFieldKeys(workspaceId, phone, personName, savedData) {
-    // Same person key as GET /persons/:id and GET /forms/readiness/:phone.
+    // Same person key and "has a value" rule as GET /persons/:id and GET /forms/readiness/:phone
+    // (a value counts when it is truthy, so 0 and '' count as missing there and here).
     const personKey = personName.toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
     const data = await deriveProfile(workspaceId, phone, personKey, savedData || {});
-    return Object.entries(data).filter(([, v]) => { const val = v && typeof v === 'object' ? (v as any).value : v; return val != null && val !== ''; }).map(([k]) => k);
-  },
-  async rereadFile(workspaceId, fileId): Promise<DocumentResult | null> {
-    const f = await loadFile(workspaceId, fileId);
-    if (!f) return null;
-    const cached = await getCachedExtraction(f.id, workspaceId);
-    const operatorType = cached?.document_type?.source === 'operator' ? String(cached.document_type.value || '') : '';
-    if (operatorType) {
-      // Keep the operator's type: read again as that type, with the operator's marks and filing.
-      const r = await applyConfirmedDocumentType({ fileId: f.id, workspaceId, documentType: operatorType, phone: f.phone, operatorId: cached.document_type.correctedBy ?? null, download: f.download });
-      return { documentType: operatorType, tag: await tagOf(workspaceId, f.id), needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
-    }
-    // As POST /api/process/extract with force: classify and extract, then cache (the cache keeps operator tags).
-    const { buffer } = await f.download();
-    const { suggested, needsType } = await extractFromBuffer(buffer, f.id, { workspaceId });
-    if (Object.keys(suggested || {}).length) await cacheExtraction(f.id, workspaceId, suggested);
-    return { documentType: suggested?.document_type?.value ?? null, tag: await tagOf(workspaceId, f.id), needsType: !!needsType, fieldCount: fieldCount(suggested) };
+    return Object.entries(data).filter(([, v]) => !!(v && typeof v === 'object' ? (v as any).value : v)).map(([k]) => k);
   },
 };
 

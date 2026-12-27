@@ -31,7 +31,7 @@ async function q(sql: string, params: any[] = []) {
     settingsWrites.push(params.slice(1, 4));
     return { rows: [settings] };
   }
-  if (/SELECT requested_by, status FROM operator_mcp_review_grants/.test(sql)) {
+  if (/SELECT requested_by, status, categories FROM operator_mcp_review_grants/.test(sql)) {
     return { rows: grant && params[0] === GRANT && params[1] === WS ? [grant] : [] };
   }
   if (/SET status = 'approved'/.test(sql)) {
@@ -100,6 +100,20 @@ test('reviews: requester or admin decides; approve needs the switch; only pendin
   assert.equal((await (await send('POST', `/reviews/${GRANT}/revoke`)).json() as any).status, 'revoked');
   assert.equal((await send('POST', '/reviews/not-a-uuid/deny')).status, 400);
   assert.equal((await send('POST', `/reviews/66666666-6666-6666-6666-666666666666/deny`)).status, 404);
+});
+
+test('a customer_messages request: only an admin approves it, even for the requester', async () => {
+  settings = { tools_enabled: true, writes_enabled: true, review_grants_enabled: true };
+  grant = { requested_by: OP, status: 'pending', categories: ['customer_messages'] };
+  as = OP;
+  const r = await send('POST', `/reviews/${GRANT}/approve`);
+  assert.equal(r.status, 403);
+  assert.equal(((await r.json()) as any).error, 'admin_only_for_messages');
+  assert.equal(grant.status, 'pending');
+  assert.equal((await (await send('POST', `/reviews/${GRANT}/deny`)).json() as any).status, 'denied', 'the requester can still deny it');
+  grant = { requested_by: OP, status: 'pending', categories: ['file_changes', 'customer_messages'] };
+  as = ADMIN;
+  assert.equal((await (await send('POST', `/reviews/${GRANT}/approve`)).json() as any).status, 'approved');
 });
 
 test('categories: field keys map to the read_profile buckets; unknown categories are refused', () => {

@@ -141,8 +141,8 @@ test('tools/list has hub_ tools only; only the write tools are destructive', asy
       'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file', 'hub_create_job', 'hub_update_job', 'hub_make_print_doc'];
     assert.equal(t.annotations.readOnlyHint, !writes.includes(t.name), t.name);
     // Writes that replace what is there (filing, a type, a tag) or remove something are destructive, so MCP clients confirm first.
-    // A re-read only adds a fresh reading; an operator-set type is kept.
-    const destructive = ['hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file', 'hub_update_job'];
+    // A re-read replaces the fields read before (a person's type and tag are kept).
+    const destructive = ['hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file', 'hub_update_job'];
     assert.equal(t.annotations.destructiveHint, destructive.includes(t.name), t.name);
     assert.equal('run' in t, false);
   }

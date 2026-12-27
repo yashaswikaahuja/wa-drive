@@ -28,12 +28,18 @@ const MARGIN = 10 * MM;
 const CARD_GAP = 12 * MM;
 export const CARDS_PER_PAGE = 4;
 /** Longest side of an image placed on the page: about 200 dpi on A4. */
-const MAX_PX = 2400;
+export const MAX_PX = 2400;
+/** Input formats accepted (customer photos and scans; PDF pages arrive rendered as JPEG). */
+const FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'tiff', 'gif']);
+/** A decoded input may have at most this many pixels (a 40 MP phone photo fits; a decompression bomb does not). */
+export const MAX_INPUT_PIXELS = 50_000_000;
 
 /** One page image ready for the PDF: JPEG bytes and pixel size. EXIF rotation applied. */
 export async function preparePage(bytes: Buffer, clean: boolean): Promise<{ jpg: Buffer; w: number; h: number }> {
+  const meta = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS }).metadata();
+  if (!meta.format || !FORMATS.has(meta.format)) throw new Error('unsupported_format');
   // Transparent areas become white first; greyscale after, so the output stays one grey channel.
-  let img = sharp(bytes, { failOn: 'none' }).rotate().resize({ width: MAX_PX, height: MAX_PX, fit: 'inside', withoutEnlargement: true })
+  let img = sharp(bytes, { failOn: 'none', limitInputPixels: MAX_INPUT_PIXELS, pages: 1 }).rotate().resize({ width: MAX_PX, height: MAX_PX, fit: 'inside', withoutEnlargement: true })
     .flatten({ background: '#ffffff' });
   if (clean) img = img.normalise().linear(1.1, -12).toColourspace('b-w');
   const { data, info } = await img.jpeg({ quality: 85, mozjpeg: true }).toBuffer({ resolveWithObject: true });

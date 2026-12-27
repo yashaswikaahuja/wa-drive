@@ -44,6 +44,9 @@
   operator's result stores `document_type.aiGuess` = `{ value, confidence, needsType }` from the
   cached AI result before it (a second correction keeps the first guess). The extraction inspect
   workflow counts AI type against operator type from it. Test: `src/ai-guess.test.ts`.
+  A type an AI app set through the Hub tools (`via: 'ai'` option) also stores
+  `document_type.via = 'ai'`: it is still `source: 'operator'` (automatic typing never changes it),
+  but accuracy counts can leave it out or count it apart.
 - **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`,
   whose file selection is `sql/extract-requeue-pick.sql` and whose write is
   `sql/extract-requeue-apply.sql`: the workflow runs both as `WITH pick AS (\n<pick>\n)\n<body>;`
@@ -93,7 +96,7 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   is absent). Contract:
   `docs/contracts/person-document-conflicts.md`. Tests: `src/documentConflicts.test.ts`.
 
-- **PDF pages** are rendered by `renderPdfPages` (`src/pdf-render.ts`, exported for `hub_view_file` in backend-operator-mcp): `pdftoppm` runs async
+- **PDF pages** are rendered by `renderPdfPages` (`src/pdf-render.ts`, exported for `hub_view_file` in backend-operator-mcp; option `maxPx` renders with `pdftoppm -scale-to` instead of the dpi, so a huge page stays bounded, used by `hub_make_print_doc`): `pdftoppm` runs async
   with a 30 s timeout, arguments as an array (no shell), its own temp directory, and at most two
   conversions at once. It used to be `execSync`, which froze the whole hub for every cafe while a
   PDF converted, with no time limit. A failed or timed-out conversion throws.

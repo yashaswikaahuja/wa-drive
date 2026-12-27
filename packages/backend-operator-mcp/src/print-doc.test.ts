@@ -45,3 +45,12 @@ test('clean turns the page grey and keeps its shape; big images are scaled down'
 test('no pages is an error', async () => {
   await assert.rejects(composePrintPdf([], { paper: 'a4', layout: 'fit', clean: false }), /no_pages/);
 });
+
+test('untrusted input: an SVG or text is refused, an image over the pixel limit is refused', async () => {
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>');
+  await assert.rejects(preparePage(svg, false), /unsupported_format/);
+  await assert.rejects(preparePage(Buffer.from('not an image'), false));
+  // 8000 x 8000 = 64 MP, over the 50 MP limit (a PNG header claims it; decoding is refused).
+  const big = await sharp({ create: { width: 8000, height: 8000, channels: 3, background: '#ffffff' } }).png({ compressionLevel: 9 }).toBuffer();
+  await assert.rejects(preparePage(big, false));
+});

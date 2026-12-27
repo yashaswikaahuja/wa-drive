@@ -28,6 +28,7 @@ async function q(sql: string, params: any[] = []) {
 
 const calls: any[][] = [];
 let createAnswer: any = null;
+let updateAnswer: any = null;
 let base = '';
 let server: any;
 before(async () => {
@@ -41,7 +42,7 @@ before(async () => {
       listServices: async () => [{ id: 'form_fill', label: 'Form filling', executionType: 'form_filling', requiresDocuments: true, requiresReview: true }],
       listJobs: async (ws, opts) => { calls.push(['list', ws, opts]); return [{ id: JOB, status: 'queued', serviceType: 'form_fill', serviceLabel: 'Form filling', personId: P1, createdAt: new Date('2026-12-27T00:00:00Z'), updatedAt: new Date('2026-12-27T00:00:00Z'), startedAt: null, completedAt: null, hasNotes: true }]; },
       createJob: async (...a) => { calls.push(['create', ...a]); return createAnswer ?? { ok: true, job: { id: JOB, status: 'queued' } }; },
-      updateJob: async (...a) => { calls.push(['update', ...a]); return a[2] === JOB ? { ok: true, previousStatus: 'queued' } : { ok: false, code: 'job_not_found' }; },
+      updateJob: async (...a) => { calls.push(['update', ...a]); return updateAnswer ?? (a[2] === JOB ? { ok: true, previousStatus: 'queued' } : { ok: false, code: 'job_not_found' }); },
     },
     secret: () => SECRET,
     jwtSecret: JWT,
@@ -54,7 +55,7 @@ after(() => server.close());
 
 let sessionN = 0;
 let session = 'job-0';
-const reset = () => { calls.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; createAnswer = null; session = `job-${++sessionN}`; };
+const reset = () => { calls.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; createAnswer = null; updateAnswer = null; session = `job-${++sessionN}`; };
 async function call(name: string, args: any) {
   const token = jwt.sign({ userId: USER, workspaceId: WS, role: 'owner', mcpClientId: 'client-1', mcpClientName: 'Test AI', mcpSessionId: session }, JWT, { expiresIn: '15m' });
   const r = await fetch(`${base}/call`, {
@@ -94,6 +95,8 @@ test('hub_update_job: status with the previous one; unknown job and bad status',
   assert.deepEqual(lastDetails('hub_update_job'), { jobId: JOB, status: 'completed', notesLength: 0, previousStatus: 'queued' });
   assert.deepEqual(await call('hub_update_job', { jobId: '99999999-9999-9999-9999-999999999999', status: 'completed' }), { error: 'job_not_found' });
   assert.deepEqual(await call('hub_update_job', { jobId: JOB, status: 'failed' }), { error: 'invalid_status' }, 'failed comes from a run, not by hand');
+  assert.deepEqual(await call('hub_update_job', { jobId: JOB, status: 'in_progress' }), { error: 'invalid_status' }, 'only dispatch starts a job');
+  assert.deepEqual(await call('hub_update_job', { jobId: JOB, status: 'queued' }), { error: 'invalid_status' }, 'no re-queue (a second dispatch)');
 });
 
 test('creating and updating jobs need the writes switch and file_changes; listing does not', async () => {
@@ -105,4 +108,13 @@ test('creating and updating jobs need the writes switch and file_changes; listin
     assert.equal(calls.filter((c) => c[0] !== 'list').length, 0);
     assert.equal((await call('hub_list_jobs', {})).jobs.length, 1);
   }
+});
+
+test('hub_update_job: backend-jobs refusals come back with the current status', async () => {
+  reset();
+  updateAnswer = { ok: false, code: 'review_required', from: 'in_progress' };
+  assert.deepEqual(await call('hub_update_job', { jobId: JOB, status: 'completed' }), { error: 'review_required', from: 'in_progress' });
+  assert.equal(lastDetails('hub_update_job').previousStatus, 'in_progress');
+  updateAnswer = { ok: false, code: 'transition_not_allowed', from: 'completed' };
+  assert.deepEqual(await call('hub_update_job', { jobId: JOB, status: 'cancelled' }), { error: 'transition_not_allowed', from: 'completed' });
 });

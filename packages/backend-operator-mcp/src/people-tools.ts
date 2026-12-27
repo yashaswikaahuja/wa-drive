@@ -10,10 +10,9 @@
 import { ToolError, ok, argUuid, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 import type { Outcome } from './services.js';
 
-/** Snake_case keys, as the extracted fields (name, father_name, dob, address). */
-const FIELD_KEY = /^[a-z][a-z0-9_]{1,63}$/;
+/** The value rules (field keys, lengths, relationships) are backend-customers'; the tools only
+ * shape the call and pass its refusal codes on. These copies are for the schemas and texts. */
 export const MAX_PERSON_FIELDS = 40;
-const MAX_VALUE = 500;
 const RELATIONSHIPS = ['self', 'father', 'mother', 'spouse', 'husband', 'wife', 'son', 'daughter', 'brother', 'sister', 'grandfather', 'grandmother', 'other'];
 
 function argText(a: any, key: string, max: number): string {
@@ -36,8 +35,7 @@ async function createPerson(ctx: ToolContext, a: any): Promise<ToolResult> {
   const phone = argText(a, 'phone', 20);
   const name = argText(a, 'name', 120);
   const relationship = a?.relationship == null ? null : String(a.relationship);
-  if (relationship !== null && !RELATIONSHIPS.includes(relationship)) throw new ToolError('invalid_relationship');
-  if (ctx.auditDetails) ctx.auditDetails.relationship = relationship ?? 'self';
+  if (ctx.auditDetails) ctx.auditDetails.relationship = relationship === null ? 'self' : RELATIONSHIPS.includes(relationship) ? relationship : 'invalid';
   writesAllowed(ctx);
   const fn = ctx.services?.createPerson;
   if (!fn) throw new ToolError('not_available');
@@ -54,21 +52,15 @@ async function updatePerson(ctx: ToolContext, a: any): Promise<ToolResult> {
   const personId = argUuid(a, 'personId', true)!;
   const raw = a?.fields;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new ToolError('invalid_arguments');
-  const keys = Object.keys(raw);
-  if (!keys.length || keys.length > MAX_PERSON_FIELDS) throw new ToolError('invalid_arguments');
-  const fields: Record<string, string | null> = {};
-  for (const k of keys) {
-    const v = raw[k];
-    if (!FIELD_KEY.test(k)) throw new ToolError('invalid_arguments');
-    if (v !== null && (typeof v !== 'string' || !v.trim() || v.length > MAX_VALUE)) throw new ToolError('invalid_arguments');
-    fields[k] = v;
-  }
-  // Field names, not values: values are customer data.
-  if (ctx.auditDetails) Object.assign(ctx.auditDetails, { personId, fields: keys, removed: keys.filter((k) => fields[k] === null) });
+  const keys = Object.keys(raw).slice(0, MAX_PERSON_FIELDS + 1);
+  // Field names, not values: values are customer data. A key is recorded only in its safe shape.
+  const safeKeys = keys.map((k) => (/^[a-z][a-z0-9_]{1,63}$/.test(k) ? k : 'invalid'));
+  if (ctx.auditDetails) Object.assign(ctx.auditDetails, { personId, fields: safeKeys, removed: keys.filter((k) => raw[k] === null) });
   writesAllowed(ctx);
   const fn = ctx.services?.setPersonFields;
   if (!fn) throw new ToolError('not_available');
-  const out = await unwrap(fn(ctx.op.workspaceId, personId, fields, ctx.op.userId));
+  // backend-customers checks the keys and values (invalid_fields).
+  const out = await unwrap(fn(ctx.op.workspaceId, personId, raw, ctx.op.userId));
   if (ctx.auditDetails) ctx.auditDetails.previous = out.previous;
   return ok({ personId, saved: out.saved, hadValue: out.previous });
 }
@@ -96,7 +88,10 @@ async function mergePeople(ctx: ToolContext, a: any): Promise<ToolResult> {
   const fn = ctx.services?.mergePeople;
   if (!fn) throw new ToolError('not_available');
   const out = await unwrap(fn(ctx.op.workspaceId, fromId, intoId, ctx.op.userId));
-  if (ctx.auditDetails) ctx.auditDetails.movedFiles = out.movedFiles;
+  // What an undo needs: each moved file and its previous filing source, whether readings were
+  // re-keyed, and the saved fields added to the kept person (names only). The merged person keeps
+  // merged_into = intoPersonId on its row.
+  if (ctx.auditDetails) Object.assign(ctx.auditDetails, { movedFiles: out.movedFiles, previous: out.previous, rekeyed: out.rekeyed, addedFields: out.addedFields });
   return ok({ personId: intoId, mergedPersonId: fromId, movedFiles: out.movedFiles });
 }
 
@@ -105,11 +100,11 @@ const GATE = "Needs this session's approved file_changes grant (hub_request_revi
 export const PEOPLE_TOOLS = [
   {
     name: 'hub_create_person',
-    description: `Add a person (customer or family member) on a customer phone, as "Add person" in the Hub. A person with the same name on that phone already exists: name_taken with their personId (use that person). relationship: ${RELATIONSHIPS.join(', ')} (default self). ${GATE} Errors: writes_disabled, changes_grant_required, invalid_phone, invalid_name, invalid_relationship, name_taken.`,
+    description: `Add a person (customer or family member) on a phone that is already this cafe's customer (a file or a person has it), as "Add person" in the Hub. The phone can be written with or without 91; the person is stored under the spelling the cafe already has. A new number is not_a_customer. A person with the same name on that phone already exists: name_taken with their personId (use that person). relationship: ${RELATIONSHIPS.join(', ')} (default self). ${GATE} Errors: writes_disabled, changes_grant_required, invalid_phone, not_a_customer, invalid_name, invalid_relationship, name_taken.`,
     inputSchema: {
       type: 'object',
       properties: {
-        phone: { type: 'string', description: 'The customer phone (digits; 91 prefix allowed)' },
+        phone: { type: 'string', description: 'A customer phone the cafe already has (digits; 91 prefix allowed)' },
         name: { type: 'string' },
         relationship: { type: 'string', enum: RELATIONSHIPS },
       },
@@ -121,7 +116,7 @@ export const PEOPLE_TOOLS = [
   },
   {
     name: 'hub_update_person',
-    description: `Save values on a person's profile as the operator does on the person page: each value is stored as the operator's and wins over values read from documents (used to fill forms). fields maps a snake_case key (name, father_name, mother_name, dob, gender, address, pincode, mobile, email, ...) to a value, or to null to remove a saved value. Up to ${MAX_PERSON_FIELDS} fields. Only save what the customer or a document confirms; check conflicts first (hub_get_person). ${GATE} Errors: writes_disabled, changes_grant_required, invalid_fields, person_not_found.`,
+    description: `Save values on a person's profile as the operator does on the person page: each value is stored as the operator's and wins over values read from documents (used to fill forms). fields maps a snake_case key (name, father_name, mother_name, dob, gender, address, pincode, mobile, email, ...) to a value, or to null to remove a saved value. Up to ${MAX_PERSON_FIELDS} fields. Only save what the customer or a document confirms; check conflicts first (hub_get_person). A value it replaces is kept on the person's row (replaced) so the change can be undone. ${GATE} Errors: writes_disabled, changes_grant_required, invalid_fields, person_not_found.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -148,7 +143,7 @@ export const PEOPLE_TOOLS = [
   },
   {
     name: 'hub_merge_people',
-    description: `Merge two people of the same phone who are one customer (e.g. the same person filed under two spellings), as "Merge into" in the File Manager: every file and reading of personId moves to intoPersonId, intoPersonId's saved values win and values only personId had are added, then personId is removed. Make sure they are the same person first (hub_get_person, hub_view_file). ${GATE} Errors: writes_disabled, changes_grant_required, same_person, person_not_found, different_phones.`,
+    description: `Merge two people of the same phone who are one customer (e.g. the same person filed under two spellings), as "Merge into" in the File Manager: every file and reading of personId moves to intoPersonId, intoPersonId's saved values win and values only personId had are added, then personId is removed (kept as merged into intoPersonId; the audit lists the moved files and their previous filing, so a merge can be undone). Make sure they are the same person first (hub_get_person, hub_view_file). ${GATE} Errors: writes_disabled, changes_grant_required, same_person, person_not_found, different_phones.`,
     inputSchema: {
       type: 'object',
       properties: {
