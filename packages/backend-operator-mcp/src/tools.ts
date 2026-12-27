@@ -12,6 +12,7 @@ export { ToolError, type ToolContext, type ToolResult } from './kit.js';
 import { ToolError, ok, FILE_ID, UUID, argFileId, argUuid, argLimit, argDate, argBool, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 import { maskField, maskPhone, initials } from './mask.js';
 import { DOC_TOOLS } from './doc-tools.js';
+import { PEOPLE_TOOLS } from './people-tools.js';
 import { CATEGORIES, CHANGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
 
 const SEEDS = new Set<string>(DOC_TYPES as readonly string[]);
@@ -479,7 +480,7 @@ export const TOOLS = [
   },
   {
     name: 'hub_request_review',
-    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person, hub_set_document_type, hub_set_tag, hub_reread_file). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
+    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person, hub_set_document_type, hub_set_tag, hub_reread_file, hub_create_person, hub_update_person, hub_rename_person, hub_merge_people). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -529,6 +530,7 @@ export const TOOLS = [
     run: (ctx: ToolContext, a: any) => deletePerson(ctx, a),
   },
   ...DOC_TOOLS,
+  ...PEOPLE_TOOLS,
 ] as const;
 
 export type ToolName = typeof TOOLS[number]['name'];

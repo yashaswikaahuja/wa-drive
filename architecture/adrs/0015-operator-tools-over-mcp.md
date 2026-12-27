@@ -103,6 +103,11 @@ Document tools (Dec 2026): `hub_set_document_type`, `hub_set_tag` and `hub_rerea
 gate. They accept only a seed type or tag, or one already on the cafe's files, so an AI never adds a
 new type or tag; new ones stay the operator's (and later the owner's) decision.
 
+People tools (Dec 2026): `hub_create_person`, `hub_update_person`, `hub_rename_person` and
+`hub_merge_people`, the same gate again. Creating refuses a second person with the same name on a
+phone, and values saved by an AI are marked `viaAi`. Deleting a person who has files, or a whole
+phone, stays out (item 9).
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

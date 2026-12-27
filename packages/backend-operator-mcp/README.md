@@ -45,6 +45,12 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   a re-read keeps an operator-set type. Shared pieces of all tools (context, errors, argument
   checks, `writesAllowed`) are in `src/kit.ts`; the injected work's types in `src/services.ts`.
   Test: `src/doc-tools.test.ts`.
+- **People tools** (`src/people-tools.ts`): `hub_create_person`, `hub_update_person` (values as the
+  operator's, `null` removes), `hub_rename_person`, `hub_merge_people`; same gate, limit and audit
+  (ids and field names only). The work is backend-customers' `createPerson`, `setPersonFields`,
+  `renamePerson`, `mergePeople`, passed by apps/backend as `services`. A refusal that points at
+  another person (`name_taken`) returns that `personId` (`ToolError.extra`). Deleting a person with
+  files or a whole phone is not offered. Test: `src/people-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

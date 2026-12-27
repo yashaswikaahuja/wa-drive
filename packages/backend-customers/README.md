@@ -28,6 +28,15 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   Postgres (`src/personFolders.integration.test.ts`, the "Documents DB tests" workflow, skipped
   without `CUSTOMERS_TEST_DATABASE_URL`): the SQL, workspace scoping, refusals, the previous
   filing, and a delete waiting for automatic filing that holds the phone lock.
+- **People as functions** (`src/personFolders.ts`, exported): `renamePerson` and `mergePeople` are
+  the bodies of `POST /persons/:id/rename` and `/merge` (same lock, re-keying and answers:
+  `RENAME_HTTP`, `MERGE_HTTP`, test `src/moveHttp.test.ts`). New: `createPerson(ws, phone, name,
+  relationship, userId)` (digits-only phone, a relationship from `RELATIONSHIPS`, refused with
+  `name_taken` and that person's id when the phone already has the name) and `setPersonFields(ws,
+  personId, fields, userId, byAi)` (values as the operator's, `null` removes, never creates or
+  redirects; `byAi` adds `viaAi: true`). They back the Hub tools `hub_create_person`,
+  `hub_update_person`, `hub_rename_person`, `hub_merge_people`. DB tests in
+  `src/personFolders.integration.test.ts`.
 - **Names are text** (`textOf`, `src/personName.ts`): a person's `name` or `displayLabel` from a
   request (`POST /persons`, `PATCH /persons/:id`, and the fields' `name` / `account_holder_name`)
   is used only as a string, a number, or a field object's text `value`; anything else counts as

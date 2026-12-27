@@ -150,6 +150,214 @@ export async function deleteEmptyPerson(ws: string, personId: string): Promise<D
   return out;
 }
 
+export type RenameOutcome =
+  | { ok: true; id: string; name: string }
+  | { ok: false; code: 'invalid_name' | 'person_not_found' }
+  | { ok: false; code: 'name_taken'; personId: string };
+
+/**
+ * Rename a person (display_label) and re-key their extracted fields, under the phone lock. Used by
+ * POST /persons/:id/rename and the Hub tool hub_rename_person. Another person on the phone with
+ * the same name key is refused (name_taken): merge them instead.
+ */
+export async function renamePerson(ws: string, personId: string, rawName: unknown, userId: string): Promise<RenameOutcome> {
+  const name = cleanPersonName(rawName);
+  if (!name) return { ok: false, code: 'invalid_name' };
+  const person = await activePerson(ws, personId);
+  if (!person) return { ok: false, code: 'person_not_found' };
+  const phone = String(person.phone || '');
+  const newKey = personKeyOf(name);
+  return withPhoneLock(ws, phone, async (q): Promise<RenameOutcome> => {
+    // Re-read under the lock: a merge or another rename may have run since.
+    const { rows: people } = await q(
+      `SELECT id, name, display_label FROM profiles
+       WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL`,
+      [ws, phone],
+    );
+    const me = people.find((p: any) => p.id === person.id);
+    if (!me) return { ok: false, code: 'person_not_found' };
+    const oldKey = personKeyOf(me.display_label || me.name);
+    if (newKey !== oldKey) {
+      const other = people.find((p: any) => p.id !== person.id && personKeyOf(p.display_label || p.name) === newKey);
+      if (other) return { ok: false, code: 'name_taken', personId: other.id as string };
+      await q(
+        'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
+        [newKey, ws, phone, oldKey],
+      );
+    }
+    await q(
+      'UPDATE profiles SET display_label = $1, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
+      [name, userId, person.id, ws],
+    );
+    return { ok: true, id: person.id as string, name };
+  });
+}
+
+/** POST /persons/:id/rename's answers (unchanged by the refactor into renamePerson). */
+export const RENAME_HTTP: Record<Exclude<RenameOutcome, { ok: true }>['code'], [number, string]> = {
+  invalid_name: [400, 'Name must be 2 to 120 characters'],
+  person_not_found: [404, 'Person not found'],
+  name_taken: [409, 'Another person on this phone already has that name. Merge them instead.'],
+};
+
+export type MergeOutcome =
+  | { ok: true; id: string; movedFiles: number }
+  | { ok: false; code: 'same_person' | 'person_not_found' | 'different_phones' };
+
+/**
+ * Merge person fromId into intoId (same phone): every file and extraction moves, intoId's saved
+ * values win and values only fromId had are added, then fromId is soft-deleted (merged_into).
+ * Used by POST /persons/:id/merge and the Hub tool hub_merge_people.
+ */
+export async function mergePeople(ws: string, fromId: string, intoId: string, userId: string): Promise<MergeOutcome> {
+  if (intoId === fromId) return { ok: false, code: 'same_person' };
+  const [from, into] = await Promise.all([activePerson(ws, fromId), activePerson(ws, intoId)]);
+  if (!from || !into) return { ok: false, code: 'person_not_found' };
+  const phone = String(from.phone || '');
+  if (String(into.phone || '') !== phone) return { ok: false, code: 'different_phones' };
+  const moved = await withPhoneLock(ws, phone, async (q) => {
+    // Re-read under the lock: a rename or merge may have run since (keys and saved values).
+    const { rows: still } = await q(
+      `SELECT id, name, display_label, data FROM profiles
+       WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL`,
+      [[from.id, into.id], ws],
+    );
+    const cur = new Map(still.map((p: any) => [p.id, p]));
+    const f = cur.get(from.id) as any;
+    const t = cur.get(into.id) as any;
+    if (!f || !t) return null;
+    const fromKey = personKeyOf(f.display_label || f.name);
+    const intoKey = personKeyOf(t.display_label || t.name);
+    // Moved files are an operator decision now, so the pin refresh below keeps them here.
+    // Name links stay 'name' (re-pinning never touches those either).
+    const r = await q(
+      `UPDATE drive_files SET person_id = $1,
+              person_source = CASE WHEN person_source = 'name' THEN 'name' ELSE 'operator' END
+       WHERE workspace_id = $2 AND person_id = $3`,
+      [into.id, ws, from.id],
+    );
+    if (fromKey !== intoKey) {
+      await q(
+        'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
+        [intoKey, ws, phone, fromKey],
+      );
+    }
+    // Saved (operator) values: the kept person wins; values only the merged one had are added.
+    await q(
+      `UPDATE profiles SET data = COALESCE($1::jsonb, '{}'::jsonb) || COALESCE(data, '{}'::jsonb),
+              updated_by = $2, updated_at = now()
+       WHERE id = $3 AND workspace_id = $4`,
+      [JSON.stringify(f.data || {}), userId, into.id, ws],
+    );
+    await q('UPDATE profiles SET deleted_at = now(), merged_into = $3 WHERE id = $1 AND workspace_id = $2', [from.id, ws, into.id]);
+    return r.rowCount as number;
+  });
+  if (moved === null) return { ok: false, code: 'person_not_found' };
+  console.log(`[PersonFolders] merged a person into ${into.id} (${maskPhone(phone)}), ${moved} file(s)`);
+  void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
+  return { ok: true, id: into.id as string, movedFiles: moved };
+}
+
+/** POST /persons/:id/merge's answers (unchanged by the refactor into mergePeople). */
+export const MERGE_HTTP: Record<Exclude<MergeOutcome, { ok: true }>['code'], [number, string]> = {
+  same_person: [400, 'Pick a different person'],
+  person_not_found: [404, 'Person not found'],
+  different_phones: [400, 'Both people must be on the same customer phone'],
+};
+
+/** Relationships the Hub offers (CustomerDetail); anything else is refused by the tools. */
+export const RELATIONSHIPS = ['self', 'father', 'mother', 'spouse', 'husband', 'wife', 'son', 'daughter', 'brother', 'sister', 'grandfather', 'grandmother', 'other'] as const;
+
+/** A customer phone as the Hub stores it: digits only, 10-13 of them (91 prefix allowed). */
+export function cleanPhone(raw: unknown): string | null {
+  const d = String(raw ?? '').replace(/\D/g, '');
+  return d.length >= 10 && d.length <= 13 ? d : null;
+}
+
+export type CreateOutcome =
+  | { ok: true; id: string }
+  | { ok: false; code: 'invalid_phone' | 'invalid_name' | 'invalid_relationship' }
+  | { ok: false; code: 'name_taken'; personId: string };
+
+/**
+ * Create a person on a phone, as "Add person" in the Hub (POST /persons), for the Hub tool
+ * hub_create_person. Checked under the phone lock: a person with the same name key on the phone
+ * is refused (name_taken, with their id), so an AI never makes a duplicate.
+ */
+export async function createPerson(ws: string, rawPhone: unknown, rawName: unknown, rawRelationship: unknown, userId: string): Promise<CreateOutcome> {
+  const phone = cleanPhone(rawPhone);
+  if (!phone) return { ok: false, code: 'invalid_phone' };
+  const name = cleanPersonName(rawName);
+  if (!name) return { ok: false, code: 'invalid_name' };
+  const relationship = rawRelationship == null || rawRelationship === '' ? 'self' : String(rawRelationship);
+  if (!(RELATIONSHIPS as readonly string[]).includes(relationship)) return { ok: false, code: 'invalid_relationship' };
+  const key = personKeyOf(name);
+  const out = await withPhoneLock(ws, phone, async (q): Promise<CreateOutcome> => {
+    const { rows: people } = await q(
+      'SELECT id, name, display_label FROM profiles WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL',
+      [ws, phone],
+    );
+    const same = people.find((p: any) => personKeyOf(p.display_label || p.name) === key);
+    if (same) return { ok: false, code: 'name_taken', personId: same.id as string };
+    const { rows } = await q(
+      `INSERT INTO profiles (workspace_id, primary_contact_phone, name, display_label, relationship, data, created_by)
+       VALUES ($1, $2, $3, $3, $4, '{}'::jsonb, $5) RETURNING id`,
+      [ws, phone, name, relationship, userId],
+    );
+    return { ok: true, id: rows[0].id as string };
+  });
+  if (out.ok) void householdChanged(ws, phone);
+  return out;
+}
+
+/** Profile field keys an AI may set: snake_case, like the extracted ones (name, father_name, dob). */
+export const FIELD_KEY = /^[a-z][a-z0-9_]{1,63}$/;
+export const MAX_FIELDS = 40;
+export const MAX_FIELD_LENGTH = 500;
+
+export type FieldsOutcome =
+  | { ok: true; id: string; saved: string[]; previous: Record<string, boolean> }
+  | { ok: false; code: 'invalid_fields' | 'person_not_found' };
+
+/**
+ * Save values on a person's profile as the operator does on the person page (PATCH /persons/:id
+ * with fields): each value is stored as the operator's (source 'manual', confirmedBy), which wins
+ * over values read from documents. Unlike that route it never creates or redirects to another
+ * person. A null value removes a saved value. previous says which keys had a saved value before.
+ * byAi marks the values as saved through an AI tool (viaAi), still as the operator's.
+ */
+export async function setPersonFields(ws: string, personId: string, fields: unknown, userId: string, byAi = false): Promise<FieldsOutcome> {
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return { ok: false, code: 'invalid_fields' };
+  const entries = Object.entries(fields as Record<string, unknown>);
+  if (!entries.length || entries.length > MAX_FIELDS) return { ok: false, code: 'invalid_fields' };
+  for (const [k, v] of entries) {
+    if (!FIELD_KEY.test(k)) return { ok: false, code: 'invalid_fields' };
+    if (v !== null && (typeof v !== 'string' || !v.trim() || v.length > MAX_FIELD_LENGTH)) return { ok: false, code: 'invalid_fields' };
+  }
+  const person = await activePerson(ws, personId);
+  if (!person) return { ok: false, code: 'person_not_found' };
+  const phone = String(person.phone || '');
+  return withPhoneLock(ws, phone, async (q): Promise<FieldsOutcome> => {
+    const { rows } = await q(
+      'SELECT data FROM profiles WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL FOR UPDATE', [personId, ws],
+    );
+    if (!rows.length) return { ok: false, code: 'person_not_found' };
+    const data: Record<string, any> = { ...(rows[0].data || {}) };
+    const previous: Record<string, boolean> = {};
+    const now = new Date().toISOString();
+    for (const [k, v] of entries) {
+      previous[k] = data[k] != null;
+      if (v === null) delete data[k];
+      else data[k] = { value: (v as string).trim(), source: 'manual', documentId: null, confidence: 1, confirmedBy: userId, confirmedAt: now, ...(byAi ? { viaAi: true } : {}) };
+    }
+    await q(
+      'UPDATE profiles SET data = $1::jsonb, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
+      [JSON.stringify(data), userId, personId, ws],
+    );
+    return { ok: true, id: personId, saved: entries.map(([k]) => k), previous };
+  });
+}
+
 export function registerPersonFolderRoutes(router: Router): void {
   // PATCH /api/customers/files/person  { fileIds: string[], personId: uuid | null }
   // Moves files of ONE phone to a person of that phone, or to Unsorted (null). Recorded as an
@@ -172,45 +380,15 @@ export function registerPersonFolderRoutes(router: Router): void {
   });
 
   // POST /api/customers/persons/:id/rename  { name }
-  // Renames the folder (display_label) and re-keys the person's extracted fields.
+  // Renames the folder (display_label) and re-keys the person's extracted fields (renamePerson).
   router.post('/persons/:id/rename', authMiddleware, async (req: any, res) => {
-    const ws = req.user.workspaceId;
-    const name = cleanPersonName(req.body?.name);
-    if (!name) return res.status(400).json({ error: 'Name must be 2 to 120 characters' });
     try {
-      const person = await activePerson(ws, req.params.id);
-      if (!person) return res.status(404).json({ error: 'Person not found' });
-      const phone = String(person.phone || '');
-      const newKey = personKeyOf(name);
-      const result = await withPhoneLock(ws, phone, async (q) => {
-        // Re-read under the lock: a merge or another rename may have run since.
-        const { rows: people } = await q(
-          `SELECT id, name, display_label FROM profiles
-           WHERE workspace_id = $1 AND primary_contact_phone = $2 AND deleted_at IS NULL`,
-          [ws, phone],
-        );
-        const me = people.find((p: any) => p.id === person.id);
-        if (!me) return { gone: true, conflict: null };
-        const oldKey = personKeyOf(me.display_label || me.name);
-        if (newKey !== oldKey) {
-          const other = people.find((p: any) => p.id !== person.id && personKeyOf(p.display_label || p.name) === newKey);
-          if (other) return { gone: false, conflict: other.id as string };
-          await q(
-            'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
-            [newKey, ws, phone, oldKey],
-          );
-        }
-        await q(
-          'UPDATE profiles SET display_label = $1, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
-          [name, req.user.userId, person.id, ws],
-        );
-        return { gone: false, conflict: null };
-      });
-      if (result.gone) return res.status(404).json({ error: 'Person not found' });
-      if (result.conflict) {
-        return res.status(409).json({ error: 'Another person on this phone already has that name. Merge them instead.', personId: result.conflict });
+      const out = await renamePerson(req.user.workspaceId, req.params.id, req.body?.name, req.user.userId);
+      if (!out.ok) {
+        const [status, error] = RENAME_HTTP[out.code];
+        return res.status(status).json(out.code === 'name_taken' ? { error, personId: out.personId } : { error });
       }
-      res.json({ ok: true, id: person.id, name });
+      res.json({ ok: true, id: out.id, name: out.name });
     } catch (e: any) {
       console.error('[PersonFolders] rename failed:', e.message);
       res.status(500).json({ error: 'Rename failed' });
@@ -219,57 +397,15 @@ export function registerPersonFolderRoutes(router: Router): void {
 
   // POST /api/customers/persons/:id/merge  { intoId }
   // Moves every file and extraction of :id into intoId (same phone), keeps intoId's saved
-  // values and adds the ones only :id had, then deletes :id (soft).
+  // values and adds the ones only :id had, then deletes :id (soft). mergePeople.
   router.post('/persons/:id/merge', authMiddleware, async (req: any, res) => {
-    const ws = req.user.workspaceId;
-    const intoId = String(req.body?.intoId || '');
-    if (intoId === req.params.id) return res.status(400).json({ error: 'Pick a different person' });
     try {
-      const [from, into] = await Promise.all([activePerson(ws, req.params.id), activePerson(ws, intoId)]);
-      if (!from || !into) return res.status(404).json({ error: 'Person not found' });
-      const phone = String(from.phone || '');
-      if (String(into.phone || '') !== phone) return res.status(400).json({ error: 'Both people must be on the same customer phone' });
-      const moved = await withPhoneLock(ws, phone, async (q) => {
-        // Re-read under the lock: a rename or merge may have run since (keys and saved values).
-        const { rows: still } = await q(
-          `SELECT id, name, display_label, data FROM profiles
-           WHERE id = ANY($1::uuid[]) AND workspace_id = $2 AND deleted_at IS NULL`,
-          [[from.id, into.id], ws],
-        );
-        const cur = new Map(still.map((p: any) => [p.id, p]));
-        const f = cur.get(from.id) as any;
-        const t = cur.get(into.id) as any;
-        if (!f || !t) return null;
-        const fromKey = personKeyOf(f.display_label || f.name);
-        const intoKey = personKeyOf(t.display_label || t.name);
-        // Moved files are an operator decision now, so the pin refresh below keeps them here.
-        // Name links stay 'name' (re-pinning never touches those either).
-        const r = await q(
-          `UPDATE drive_files SET person_id = $1,
-                  person_source = CASE WHEN person_source = 'name' THEN 'name' ELSE 'operator' END
-           WHERE workspace_id = $2 AND person_id = $3`,
-          [into.id, ws, from.id],
-        );
-        if (fromKey !== intoKey) {
-          await q(
-            'UPDATE extraction_cache SET person_key = $1 WHERE workspace_id = $2 AND phone = $3 AND person_key = $4',
-            [intoKey, ws, phone, fromKey],
-          );
-        }
-        // Saved (operator) values: the kept person wins; values only the merged one had are added.
-        await q(
-          `UPDATE profiles SET data = COALESCE($1::jsonb, '{}'::jsonb) || COALESCE(data, '{}'::jsonb),
-                  updated_by = $2, updated_at = now()
-           WHERE id = $3 AND workspace_id = $4`,
-          [JSON.stringify(f.data || {}), req.user.userId, into.id, ws],
-        );
-        await q('UPDATE profiles SET deleted_at = now(), merged_into = $3 WHERE id = $1 AND workspace_id = $2', [from.id, ws, into.id]);
-        return r.rowCount as number;
-      });
-      if (moved === null) return res.status(404).json({ error: 'Person not found' });
-      res.json({ ok: true, id: into.id, movedFiles: moved });
-      console.log(`[PersonFolders] merged a person into ${into.id} (${maskPhone(phone)}), ${moved} file(s)`);
-      void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
+      const out = await mergePeople(req.user.workspaceId, req.params.id, String(req.body?.intoId || ''), req.user.userId);
+      if (!out.ok) {
+        const [status, error] = MERGE_HTTP[out.code];
+        return res.status(status).json({ error });
+      }
+      res.json({ ok: true, id: out.id, movedFiles: out.movedFiles });
     } catch (e: any) {
       console.error('[PersonFolders] merge failed:', e.message);
       res.status(500).json({ error: 'Merge failed' });

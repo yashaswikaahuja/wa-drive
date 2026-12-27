@@ -40,7 +40,8 @@ export interface ToolResult {
 }
 
 export class ToolError extends Error {
-  constructor(public code: string) { super(code); }
+  /** extra: ids the caller needs to act on the refusal (e.g. name_taken's personId). Never values. */
+  constructor(public code: string, public extra?: Record<string, string>) { super(code); }
 }
 
 export const ok = (data: Record<string, unknown>): ToolResult => ({

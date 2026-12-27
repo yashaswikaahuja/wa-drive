@@ -1,7 +1,7 @@
 // Runs against a real Postgres. Skipped unless CUSTOMERS_TEST_DATABASE_URL is set (CI: the
 // "Documents DB tests" workflow). drive_files and profiles in that database are dropped and
 // created again, so only a database whose name ends in _test is accepted.
-// Covers moveFilesToPerson and deleteEmptyPerson, the work behind PATCH /files/person and the
+// Covers moveFilesToPerson, deleteEmptyPerson, renamePerson, mergePeople, createPerson and setPersonFields, the work behind PATCH /files/person and the
 // Hub tools hub_move_files / hub_delete_person: the real SQL, workspace scoping, the recorded
 // previous filing, and the per-phone lock between a delete and automatic filing.
 import { after, before, test } from 'node:test';
@@ -26,16 +26,19 @@ before(async () => {
   core = await import('@cybercontrol/backend-core');
   core.setPool(core.createPool());
   pf = await import('./personFolders.js');
-  await core.pool.query('DROP TABLE IF EXISTS drive_files, profiles');
+  await core.pool.query('DROP TABLE IF EXISTS drive_files, profiles, extraction_cache');
   // The columns these paths (and refreshPins / householdChanged) use, production types.
   await core.pool.query(`CREATE TABLE profiles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, primary_contact_phone TEXT,
     name TEXT, display_label TEXT, relationship TEXT, data JSONB, deleted_at TIMESTAMPTZ, merged_into UUID,
+    created_by UUID, updated_by UUID,
     updated_at TIMESTAMPTZ DEFAULT now())`);
   await core.pool.query(`CREATE TABLE drive_files (
     id TEXT PRIMARY KEY, workspace_id UUID NOT NULL, customer_id VARCHAR(64), tag VARCHAR(64),
     uploaded_at TIMESTAMPTZ DEFAULT now(), person_id UUID, person_source TEXT, person_checked_at TIMESTAMPTZ,
     person_filing_attempts SMALLINT NOT NULL DEFAULT 0)`);
+  // The rows rename and merge re-key (person_key).
+  await core.pool.query(`CREATE TABLE extraction_cache (file_id TEXT, workspace_id UUID NOT NULL, phone TEXT, person_key TEXT)`);
 });
 
 after(async () => {
@@ -125,4 +128,75 @@ test('delete waits for automatic filing holding the phone lock, then sees the ne
   } finally {
     filer.release();
   }
+});
+
+const USER = '00000000-0000-4000-8000-0000000000aa';
+const keyOf = async (fileId: string) => (await core.pool.query('SELECT person_key FROM extraction_cache WHERE file_id = $1', [fileId])).rows[0]?.person_key;
+
+test('createPerson: a new person on the phone; the same name again is refused with their id', { skip }, async () => {
+  const made = await pf.createPerson(WS, '+91 90000-00005', 'Test Create', 'son', USER);
+  assert.equal(made.ok, true);
+  const id = (made as any).id;
+  const row = (await core.pool.query('SELECT primary_contact_phone, display_label, relationship, created_by FROM profiles WHERE id = $1', [id])).rows[0];
+  assert.deepEqual(row, { primary_contact_phone: '919000000005', display_label: 'Test Create', relationship: 'son', created_by: USER }, 'digits only');
+  assert.deepEqual(await pf.createPerson(WS, '919000000005', 'test  create', null, USER), { ok: false, code: 'name_taken', personId: id }, 'same name key');
+  assert.deepEqual(await pf.createPerson(WS, '12345', 'Test X', null, USER), { ok: false, code: 'invalid_phone' });
+  assert.deepEqual(await pf.createPerson(WS, '919000000005', '1', null, USER), { ok: false, code: 'invalid_name' });
+  assert.deepEqual(await pf.createPerson(WS, '919000000005', 'Test Y', 'boss', USER), { ok: false, code: 'invalid_relationship' });
+  assert.equal((await pf.createPerson(OTHER_WS, '919000000005', 'Test Create', null, USER)).ok, true, 'another workspace is separate');
+});
+
+test('setPersonFields: saved as the operator, null removes, previous says what was there', { skip }, async () => {
+  const p = await person('Test Fields');
+  const r1 = await pf.setPersonFields(WS, p, { father_name: ' Test Father ', dob: '01/01/2000' }, USER, true);
+  assert.deepEqual(r1, { ok: true, id: p, saved: ['father_name', 'dob'], previous: { father_name: false, dob: false } });
+  let data = (await core.pool.query('SELECT data, updated_by FROM profiles WHERE id = $1', [p])).rows[0];
+  assert.equal(data.data.father_name.value, 'Test Father', 'trimmed');
+  assert.equal(data.data.father_name.source, 'manual');
+  assert.equal(data.data.father_name.confirmedBy, USER);
+  assert.equal(data.data.father_name.viaAi, true);
+  assert.equal(data.updated_by, USER);
+  const r2 = await pf.setPersonFields(WS, p, { dob: null }, USER);
+  assert.deepEqual(r2, { ok: true, id: p, saved: ['dob'], previous: { dob: true } });
+  data = (await core.pool.query('SELECT data FROM profiles WHERE id = $1', [p])).rows[0].data;
+  assert.equal('dob' in data, false);
+  assert.ok(data.father_name, 'other values kept');
+  assert.deepEqual(await pf.setPersonFields(WS, p, { 'Bad Key': 'x' }, USER), { ok: false, code: 'invalid_fields' });
+  assert.deepEqual(await pf.setPersonFields(WS, p, { name: 7 }, USER), { ok: false, code: 'invalid_fields' });
+  assert.deepEqual(await pf.setPersonFields(WS, p, {}, USER), { ok: false, code: 'invalid_fields' });
+  assert.deepEqual(await pf.setPersonFields(OTHER_WS, p, { dob: 'x' }, USER), { ok: false, code: 'person_not_found' });
+});
+
+test('renamePerson: renames and re-keys the extractions; a name another person has is refused', { skip }, async () => {
+  const p = await person('Test Old Name');
+  const other = await person('Test Taken');
+  await core.pool.query("INSERT INTO extraction_cache (file_id, workspace_id, phone, person_key) VALUES ('rn-1', $1, $2, 'testoldname')", [WS, PHONE]);
+  assert.deepEqual(await pf.renamePerson(WS, p, 'Test New Name', USER), { ok: true, id: p, name: 'Test New Name' });
+  assert.equal(await keyOf('rn-1'), 'testnewname');
+  assert.deepEqual(await pf.renamePerson(WS, p, 'Test Taken', USER), { ok: false, code: 'name_taken', personId: other });
+  assert.deepEqual(await pf.renamePerson(WS, p, 'x', USER), { ok: false, code: 'invalid_name' });
+  assert.deepEqual(await pf.renamePerson(OTHER_WS, p, 'Test Z', USER), { ok: false, code: 'person_not_found' });
+});
+
+test('mergePeople: files, extractions and values move into the kept person; the other is gone', { skip }, async () => {
+  const from = await person('Test Merge From');
+  const into = await person('Test Merge Into');
+  await core.pool.query(`UPDATE profiles SET data = '{"a":{"value":"from"},"b":{"value":"only-from"}}' WHERE id = $1`, [from]);
+  await core.pool.query(`UPDATE profiles SET data = '{"a":{"value":"into"}}' WHERE id = $1`, [into]);
+  await file('mg-1', from);
+  await file('mg-2', from, { source: 'operator' });
+  await core.pool.query("INSERT INTO extraction_cache (file_id, workspace_id, phone, person_key) VALUES ('mg-1', $1, $2, 'testmergefrom')", [WS, PHONE]);
+  assert.deepEqual(await pf.mergePeople(WS, from, into, USER), { ok: true, id: into, movedFiles: 2 });
+  assert.deepEqual(await filing('mg-1'), { person_id: into, person_source: 'name' }, 'name links stay name');
+  assert.deepEqual(await filing('mg-2'), { person_id: into, person_source: 'operator' });
+  assert.equal(await keyOf('mg-1'), 'testmergeinto');
+  const kept = (await core.pool.query('SELECT data FROM profiles WHERE id = $1', [into])).rows[0].data;
+  assert.deepEqual(kept, { a: { value: 'into' }, b: { value: 'only-from' } }, 'the kept person wins');
+  const gone = (await core.pool.query('SELECT deleted_at, merged_into FROM profiles WHERE id = $1', [from])).rows[0];
+  assert.notEqual(gone.deleted_at, null);
+  assert.equal(gone.merged_into, into);
+  assert.deepEqual(await pf.mergePeople(WS, into, into, USER), { ok: false, code: 'same_person' });
+  const far = await person('Test Far', OTHER_PHONE);
+  assert.deepEqual(await pf.mergePeople(WS, far, into, USER), { ok: false, code: 'different_phones' });
+  assert.deepEqual(await pf.mergePeople(OTHER_WS, far, into, USER), { ok: false, code: 'person_not_found' });
 });
