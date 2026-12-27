@@ -63,8 +63,18 @@ jobs:
           echo "=== location lines now ==="
           grep -n 'location' "$CONF" || true
 
+          # `docker compose exec` reads stdin, which is this script: give it /dev/null, or it
+          # swallows the rest of the script (Dec 2026: the reload line never ran).
+          reload() {
+            docker compose exec -T nginx nginx -t </dev/null
+            docker compose exec -T nginx nginx -s reload </dev/null
+            echo "reloaded; nginx now has:"
+            docker compose exec -T nginx grep -n "location" /etc/nginx/conf.d/default.conf </dev/null | grep -F "$ROUTE" || { echo "::error::nginx does not see $ROUTE"; exit 1; }
+          }
+
           if grep -Eq "location[^/{]*${ROUTE}([ /{]|$)" "$CONF"; then
-            echo "$ROUTE already has a location; nothing to do."
+            echo "$ROUTE already has a location in the file."
+            if [ "$APPLY" = "true" ]; then reload; fi
             exit 0
           fi
           grep -Eq 'location[^/{]*/api/mcp([ /{]|$)' "$CONF" || { echo "::error::no location /api/mcp to copy"; exit 1; }
@@ -101,13 +111,12 @@ jobs:
           echo "backup: $BAK"
           cat /tmp/cc-nginx.new > "$CONF"   # in place: the bind mount follows the inode
           rm -f /tmp/cc-nginx.new
-          if ! docker compose exec -T nginx nginx -t; then
+          if ! docker compose exec -T nginx nginx -t </dev/null; then
             cat "$BAK" > "$CONF"
             echo "::error::nginx -t failed; the backup was written back and nginx was not reloaded."
             exit 1
           fi
-          docker compose exec -T nginx nginx -s reload
-          echo "reloaded"
+          reload
           REMOTE
 
       - name: Check the route answers from the extension-service
