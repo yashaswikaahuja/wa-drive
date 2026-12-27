@@ -13,6 +13,15 @@ export const CATEGORIES = [
 export type Category = typeof CATEGORIES[number];
 export const MAX_GRANT_HOURS = 8;
 
+/**
+ * Not a data category: approval for this AI session to use the write tools (hub_move_files,
+ * hub_delete_person) for the grant's hours. Requested and approved like a review grant, so a
+ * person in the Hub decides before an AI changes anything (ADR-0015 item 10). Never reveals data.
+ */
+export const CHANGES = 'file_changes' as const;
+export const GRANT_CATEGORIES = [...CATEGORIES, CHANGES] as const;
+export type GrantCategory = typeof GRANT_CATEGORIES[number];
+
 /** Which category an extracted field belongs to (same buckets as read_profile). */
 export function categoryOf(key: string): Category {
   const k = String(key).toLowerCase();
@@ -25,18 +34,29 @@ export function categoryOf(key: string): Category {
   return 'customer_identity';
 }
 
-export function parseCategories(raw: unknown): Category[] | null {
-  if (!Array.isArray(raw) || !raw.length || raw.length > CATEGORIES.length) return null;
-  const out = new Set<Category>();
+export function parseCategories(raw: unknown): GrantCategory[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > GRANT_CATEGORIES.length) return null;
+  const out = new Set<GrantCategory>();
   for (const c of raw) {
-    if (typeof c !== 'string' || !(CATEGORIES as readonly string[]).includes(c)) return null;
-    out.add(c as Category);
+    if (typeof c !== 'string' || !(GRANT_CATEGORIES as readonly string[]).includes(c)) return null;
+    out.add(c as GrantCategory);
   }
   return [...out];
 }
 
-/** Granted categories for this caller's MCP session, or an empty set. */
-export async function activeGrant(q: Query, op: Operator): Promise<Set<Category>> {
+/** What an active grant gives this session: data categories in clear, and/or the write tools. */
+export interface SessionGrant { reveal: Set<Category>; changes: boolean }
+
+/** This caller's MCP session's active grants, split into data categories and the changes approval. */
+export async function sessionGrant(q: Query, op: Operator): Promise<SessionGrant> {
+  const all = await activeGrant(q, op);
+  const reveal = new Set<Category>();
+  for (const c of all) if (c !== CHANGES) reveal.add(c);
+  return { reveal, changes: all.has(CHANGES) };
+}
+
+/** Granted categories (and the changes approval) for this caller's MCP session, or an empty set. */
+export async function activeGrant(q: Query, op: Operator): Promise<Set<GrantCategory>> {
   try {
     const { rows } = await q(
       `SELECT categories FROM operator_mcp_review_grants
@@ -44,9 +64,9 @@ export async function activeGrant(q: Query, op: Operator): Promise<Set<Category>
           AND status = 'approved' AND expires_at > now()`,
       [op.workspaceId, op.mcpSessionId, op.mcpClientId],
     );
-    const set = new Set<Category>();
+    const set = new Set<GrantCategory>();
     for (const r of rows) for (const c of (r.categories || []) as string[]) {
-      if ((CATEGORIES as readonly string[]).includes(c)) set.add(c as Category);
+      if ((GRANT_CATEGORIES as readonly string[]).includes(c)) set.add(c as GrantCategory);
     }
     return set;
   } catch (e: any) {
@@ -55,12 +75,17 @@ export async function activeGrant(q: Query, op: Operator): Promise<Set<Category>
   }
 }
 
-/** A pending request from this session; an older pending one is replaced. */
-export async function requestGrant(q: Query, op: Operator, categories: Category[], hours: number) {
+/**
+ * A pending request from this session. An older pending request of the same kind is replaced:
+ * a request asking for file_changes replaces only another one that does, and a data request only
+ * a data request, so asking for one never silently cancels the other (#566 review).
+ */
+export async function requestGrant(q: Query, op: Operator, categories: GrantCategory[], hours: number) {
   await q(
     `UPDATE operator_mcp_review_grants SET status = 'denied', decided_at = now()
-      WHERE workspace_id = $1 AND mcp_session_id = $2 AND status = 'pending'`,
-    [op.workspaceId, op.mcpSessionId],
+      WHERE workspace_id = $1 AND mcp_session_id = $2 AND status = 'pending'
+        AND ($3::text = ANY(categories)) = $4::boolean`,
+    [op.workspaceId, op.mcpSessionId, CHANGES, categories.includes(CHANGES)],
   );
   const { rows } = await q(
     `INSERT INTO operator_mcp_review_grants

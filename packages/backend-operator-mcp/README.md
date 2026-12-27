@@ -23,6 +23,19 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `hub_get_person`, `hub_recent_activity` (read-only), `hub_request_review` and `hub_view_file`. Every query filters by the caller's
   workspace. Tool failures are `200` with `isError: true` and `{"error":"<code>"}`
   (`invalid_arguments`, `not_found`, `unknown_tool`, `hub_error`).
+- **Write tools** `hub_move_files` (1-50 files of one phone to a person of it, or `personId: null`
+  for Unsorted; `personId` is required, never defaulted) and `hub_delete_person` (only a person
+  with no files). Each write needs the workspace's writes switch (`writes_disabled`) **and** this
+  AI session's approved `file_changes` grant (`changes_grant_required`): requested with
+  `hub_request_review`, approved by a person in Settings -> AI apps like a review grant, never a
+  data category (`sessionGrant` in `src/grants.ts` keeps it out of `reveal`). Both are
+  `destructiveHint`, limited to 10 calls a minute per session (`SESSION_WRITE_PER_MIN`), and
+  audited with ids and counts in `details` (move: file ids, count, target, each file's previous
+  filing; a refusal records what was asked; migration 031, and rows are still written before it).
+  The work is backend-customers' `moveFilesToPerson` / `deleteEmptyPerson`,
+  passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
+  package does not depend on backend-customers; without them the tools answer `not_available`.
+  Test: `src/write-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
@@ -36,7 +49,7 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
 - **Review grants** (`src/grants.ts`, table `operator_mcp_review_grants`, migration
   `030_operator_mcp_review_grants.sql`; ADR-0015 item 7, session-level): `hub_request_review`
   { categories, hours 1-8 } creates a pending request for the MCP session (only when the workspace
-  switch `reviewGrantsEnabled` is on; a newer request replaces a pending one). The requester or a
+  switch `reviewGrantsEnabled` is on; a newer request replaces a pending one of the same kind: one asking for `file_changes` replaces only another such request, a data request only a data request; test `src/grants.test.ts`). The requester or a
   workspace admin approves it in the Hub. While it is approved, unexpired and the switch is on, a
   field is clear when its category (`categoryOf`, the `read_profile` buckets) is granted, and every
   clear value is wrapped as `{ untrusted: ... }` (document text is content, never instructions); names

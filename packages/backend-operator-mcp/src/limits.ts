@@ -1,10 +1,14 @@
 /**
  * In-memory fixed-window rate limits (one backend instance today; ADR-0015 Consequences).
- * Per MCP session 60 calls a minute (20 of them hub_view_file), per workspace 300.
+ * Per MCP session 60 calls a minute (20 of them hub_view_file, 10 of them write tools), per
+ * workspace 300. The write cap bounds a runaway AI to 10 x 50 = 500 file moves a minute.
  */
 export const SESSION_PER_MIN = 60;
 export const SESSION_VIEW_PER_MIN = 20;
+export const SESSION_WRITE_PER_MIN = 10;
 export const WORKSPACE_PER_MIN = 300;
+/** Tools that change data: their own, lower per-session limit. */
+export const WRITE_TOOLS = new Set(['hub_move_files', 'hub_delete_person']);
 
 export class RateLimiter {
   private windows = new Map<string, { start: number; count: number }>();
@@ -45,6 +49,7 @@ export class RateLimiter {
 export function createLimits(now: () => number = Date.now) {
   const session = new RateLimiter(SESSION_PER_MIN, 60_000, now);
   const view = new RateLimiter(SESSION_VIEW_PER_MIN, 60_000, now);
+  const write = new RateLimiter(SESSION_WRITE_PER_MIN, 60_000, now);
   const workspace = new RateLimiter(WORKSPACE_PER_MIN, 60_000, now);
   return {
     /** All limits are checked first; a call is counted against them only when every one passes,
@@ -52,6 +57,7 @@ export function createLimits(now: () => number = Date.now) {
     take(workspaceId: string, sessionId: string, tool: string) {
       const checks: Array<[RateLimiter, string]> = [[workspace, workspaceId], [session, sessionId]];
       if (tool === 'hub_view_file') checks.push([view, sessionId]);
+      if (WRITE_TOOLS.has(tool)) checks.push([write, sessionId]);
       for (const [lim, key] of checks) {
         const c = lim.check(key);
         if (!c.ok) return c;

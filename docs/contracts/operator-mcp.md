@@ -33,8 +33,10 @@ On every call the Hub also checks:
 ### `GET /api/operator-mcp/tools`
 
 `200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
-`inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint: false`,
-`idempotentHint`). Names start with `hub_`, so they cannot clash with browser tools.
+`inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint`,
+`idempotentHint`). Every read tool is `readOnlyHint: true, destructiveHint: false`; the write tools
+`hub_move_files` and `hub_delete_person` are `readOnlyHint: false, destructiveHint: true`, so MCP
+clients ask a person before calling them. Names start with `hub_`, so they cannot clash with browser tools.
 extension-service may cache the list for 5 minutes.
 
 ### `POST /api/operator-mcp/call`
@@ -49,7 +51,7 @@ Body: `{ name: string, arguments: object }`.
 - Transport and authorization failures use HTTP status codes: `401`, `403`, `429`.
 
 Error codes: `invalid_arguments`, `not_found`, `tools_disabled`, `writes_disabled`,
-`review_grant_required`, `rate_limited`, `unknown_tool`, `hub_error`.
+`review_grant_required`, `rate_limited`, `unknown_tool`, `hub_error`, `not_available`, and the write tools' own codes (below).
 
 ## Masking
 
@@ -72,7 +74,9 @@ An operator of the workspace approves the grant in Hub Settings → AI apps. It 
 - One MCP session (`mcpSessionId`), for the client shown by name.
 - Purpose `document_review`.
 - The data categories listed: `customer_identity`, `government_id`, `date_of_birth`, `address`,
-  `contact_details`, `education`, `financial`, `document_images`.
+  `contact_details`, `education`, `financial`, `document_images`, and/or `file_changes`: not data, but
+  approval for that session to use the write tools (ADR-0015 item 10). A write without it answers
+  `changes_grant_required`; requesting it while writes are off answers `writes_disabled`.
 - At most 8 hours.
 
 The grant can be revoked at any time. `hub_request_review` creates the pending request and
@@ -95,26 +99,31 @@ Read-only:
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
 
-Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`):
+Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). Built so far: `hub_move_files` and `hub_delete_person`; the others are planned:
 
 | Tool | Arguments | Same as |
 |---|---|---|
 | `hub_set_document_type` | `fileId`, `documentType` (seed key or a type learned in this workspace) | `POST /api/process/set-document-type`: the operator's type, re-extracts fields, tag |
 | `hub_reextract_file` | `fileId` | `POST /api/process/extract` with `force` |
-| `hub_move_file` | `fileIds[]` (1-50), `personId` or `null` (Unsorted) | `PATCH /api/customers/files/person` (`person_source = 'operator'`) |
+| `hub_move_files` (built) | `fileIds[]` (1-50, one customer phone), `personId` or `null` (Unsorted), both required | `PATCH /api/customers/files/person`: backend-customers `moveFilesToPerson` (`person_source = 'operator'`). Answers `{ moved, personId }`; errors `changes_grant_required`, `file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone` |
+| `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
 | `hub_tag_file` | `fileId`, `tag` (a seed label, or "Other") | `PATCH /api/drive/files/:id/tag` |
 
 The Hub runs the same service functions those routes use, with the same workspace checks. A
 change made through a tool is recorded as made by that operator.
 
-Not offered: delete, send WhatsApp messages, link or unlink WhatsApp or Drive, users, billing,
-Settings, sharing.
+Not offered: deleting anything other than an empty person (`hub_delete_person`), send WhatsApp
+messages, link or unlink WhatsApp or Drive, users, billing, Settings, sharing.
+
+Every write needs the workspace's writes switch **and** this session's approved `file_changes`
+grant (see Review grant).
 
 ## Limits
 
-- Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file`.
+- Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
+  can be write tools (`hub_move_files`, `hub_delete_person`).
 - Per workspace: 300 calls a minute.
-- `hub_move_file` takes at most 50 files per call.
+- `hub_move_files` takes at most 50 files per call (so at most 500 file moves a minute per session).
 
 These are in memory in the Hub for now (one backend instance).
 
@@ -122,8 +131,11 @@ These are in memory in the Hub for now (one backend instance).
 
 Hub table `operator_mcp_audit` (new migration). Each row records `workspace_id`, `user_id`,
 `mcp_client_id`, `mcp_session_id`, `tool`, `target_id` (file or person id, or null),
-`outcome` (`ok` or an error code), `duration_ms` and `created_at`. No arguments beyond the
-target id, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
+`outcome` (`ok` or an error code), `duration_ms`, `created_at` and `details` (migration 031): ids
+and counts from the write tools only. For `hub_move_files`: `fileIds`, `count`, `toPersonId` and, once
+moved, `previous` (each file's former `personId` / `personSource`), so a move can be traced and
+undone; for `hub_delete_person`: `personId` (and `files` when refused). A refusal still records what
+was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 
 ## Settings -> AI apps API (Hub web app, `/api/ai-apps`, normal Hub login)

@@ -17,6 +17,17 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 
 - **Logging:** log profile ids and `maskPhone(phone)` from backend-core (`***2901`). Never log
   customer names, raw phones or document field values.
+- **Move and delete as functions** (`src/personFolders.ts`, exported): `moveFilesToPerson(ws,
+  fileIds, personId)` is the body of `PATCH /files/person` (same checks, the per-phone lock,
+  `person_source = 'operator'`, pins re-run) and answers `{ ok, moved, previous }` (each file's
+  former `personId` / `personSource`, read under the lock, for the tool's audit) or a code
+  (`file_not_found`, `mixed_phones`, `no_phone`, `wrong_person`, `person_gone`); the route maps
+  the codes to its usual 404/400/409 (`MOVE_HTTP`, test `src/moveHttp.test.ts`). `deleteEmptyPerson(ws, personId)` soft-deletes a person only
+  when they have no files, counted under the same lock (`person_has_files` otherwise). Both back
+  the Hub tools `hub_move_files` / `hub_delete_person` (backend-operator-mcp). Against a real
+  Postgres (`src/personFolders.integration.test.ts`, the "Documents DB tests" workflow, skipped
+  without `CUSTOMERS_TEST_DATABASE_URL`): the SQL, workspace scoping, refusals, the previous
+  filing, and a delete waiting for automatic filing that holds the phone lock.
 - **Names are text** (`textOf`, `src/personName.ts`): a person's `name` or `displayLabel` from a
   request (`POST /persons`, `PATCH /persons/:id`, and the fields' `name` / `account_holder_name`)
   is used only as a string, a number, or a field object's text `value`; anything else counts as

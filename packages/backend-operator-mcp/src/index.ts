@@ -4,6 +4,7 @@ import { loadDocumentConflicts, renderPdfPages } from '@cybercontrol/backend-doc
 import { createAiAppsRouter } from './admin.js';
 import { toViewJpeg } from './image.js';
 import { createOperatorMcpRouter } from './routes.js';
+import type { ToolContext } from './tools.js';
 import { pruneAudit } from './store.js';
 
 export { createOperatorMcpRouter } from './routes.js';
@@ -45,8 +46,12 @@ async function viewFile(workspaceId: string, fileId: string, _mime: string | nul
 export function aiAppsRoutes() {
   return createAiAppsRouter({ q: (sql, params) => pool.query(sql, params), auth: authMiddleware as any });
 }
-/** The router mounted at /api/operator-mcp, wired to the Hub's pool and services. */
-export default function operatorMcpRoutes() {
+/**
+ * The router mounted at /api/operator-mcp, wired to the Hub's pool and services. The write
+ * tools' work comes from the app (apps/backend passes backend-customers' moveFilesToPerson and
+ * deleteEmptyPerson), so this package does not depend on backend-customers.
+ */
+export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['moveFiles']; deletePerson?: ToolContext['deletePerson'] } = {}) {
   const q = (sql: string, params?: any[]) => pool.query(sql, params);
   // Audit rows are kept 90 days: prune once a day (and shortly after boot).
   setTimeout(() => { void pruneAudit(q); }, 60_000).unref();
@@ -56,5 +61,7 @@ export default function operatorMcpRoutes() {
     driveStatus,
     viewFile,
     conflicts: (ws, personId, phone, personKey) => loadDocumentConflicts(ws, personId, phone, personKey) as any,
+    moveFiles: writes.moveFiles,
+    deletePerson: writes.deletePerson,
   });
 }

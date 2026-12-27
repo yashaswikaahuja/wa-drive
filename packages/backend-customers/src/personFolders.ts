@@ -10,7 +10,7 @@
  */
 import type { Router } from 'express';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
-import { refreshPins } from '@cybercontrol/backend-documents';
+import { householdChanged, refreshPins } from '@cybercontrol/backend-documents';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_MOVE_FILES = 500;
@@ -65,6 +65,91 @@ async function activePerson(workspaceId: string, id: string) {
   return rows[0] || null;
 }
 
+/** Where a file was filed before a move, so the move can be traced and undone. */
+export interface PreviousFiling { fileId: string; personId: string | null; personSource: string | null }
+
+export type MoveOutcome =
+  | { ok: true; moved: number; previous: PreviousFiling[] }
+  | { ok: false; code: 'file_not_found' | 'mixed_phones' | 'no_phone' | 'wrong_person' | 'person_gone' };
+
+/**
+ * Move files of ONE phone to a person of that phone, or to Unsorted (null), as an operator
+ * decision (person_source 'operator', which automatic filing never changes). Used by
+ * PATCH /files/person and the Hub tool hub_move_files (backend-operator-mcp). Afterwards the
+ * phone's time pins are re-run, since hand-moved files are anchors.
+ */
+export async function moveFilesToPerson(ws: string, fileIds: string[], personId: string | null): Promise<MoveOutcome> {
+  const { rows: files } = await pool.query(
+    'SELECT id, customer_id FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[])',
+    [ws, fileIds],
+  );
+  if (files.length !== fileIds.length) return { ok: false, code: 'file_not_found' };
+  const phones = new Set(files.map((f: any) => String(f.customer_id || '')));
+  if (phones.size !== 1) return { ok: false, code: 'mixed_phones' };
+  const phone = [...phones][0];
+  if (!phone) return { ok: false, code: 'no_phone' };
+  if (personId) {
+    const person = await activePerson(ws, personId);
+    if (!person || String(person.phone) !== phone) return { ok: false, code: 'wrong_person' };
+  }
+  let previous: PreviousFiling[] = [];
+  const moved = await withPhoneLock(ws, phone, async (q) => {
+    // Each file's filing as it is now, under the lock: what the move replaces.
+    previous = (await q(
+      'SELECT id, person_id, person_source FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[]) ORDER BY id FOR UPDATE',
+      [ws, fileIds],
+    )).rows.map((r: any) => ({ fileId: String(r.id), personId: r.person_id ?? null, personSource: r.person_source ?? null }));
+    // The target must still be an active person of this phone (a merge may have run since).
+    const r = await q(
+      `UPDATE drive_files SET person_id = $1, person_source = 'operator', person_checked_at = COALESCE(person_checked_at, now())
+       WHERE workspace_id = $2 AND id = ANY($3::text[])
+         AND ($1::uuid IS NULL OR EXISTS (
+           SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2 AND p.deleted_at IS NULL
+             AND p.primary_contact_phone = $4))`,
+      [personId, ws, fileIds, phone],
+    );
+    return r.rowCount as number;
+  });
+  if (personId && moved === 0) return { ok: false, code: 'person_gone' };
+  void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
+  return { ok: true, moved, previous };
+}
+
+/** PATCH /files/person's answer for each refusal (unchanged by the refactor into moveFilesToPerson). */
+export const MOVE_HTTP: Record<Exclude<MoveOutcome, { ok: true }>['code'], [number, string]> = {
+  file_not_found: [404, 'File not found'],
+  mixed_phones: [400, 'Files must belong to one customer phone'],
+  no_phone: [400, 'These files have no customer phone'],
+  wrong_person: [400, 'That person is not on this customer phone'],
+  person_gone: [409, 'That person was merged or removed. Reload and try again.'],
+};
+
+export type DeleteOutcome = { ok: true } | { ok: false; code: 'person_not_found' | 'person_has_files'; files?: number };
+
+/**
+ * Soft-delete a person who has no files (the Hub tool hub_delete_person). The file count is
+ * read under the per-phone filing lock, the same lock moves and automatic filing hold, so no
+ * file can be filed to the person between the check and the delete. A person with files is
+ * refused: move them first. Same soft delete as DELETE /persons/:id.
+ */
+export async function deleteEmptyPerson(ws: string, personId: string): Promise<DeleteOutcome> {
+  const person = await activePerson(ws, personId);
+  if (!person) return { ok: false, code: 'person_not_found' };
+  const phone = String(person.phone || '');
+  const out = await withPhoneLock(ws, phone, async (q): Promise<DeleteOutcome> => {
+    const n = Number((await q(
+      'SELECT count(*)::int AS n FROM drive_files WHERE workspace_id = $1 AND person_id = $2', [ws, personId],
+    )).rows[0]?.n || 0);
+    if (n > 0) return { ok: false, code: 'person_has_files', files: n };
+    const gone = await q(
+      'UPDATE profiles SET deleted_at = now() WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL', [personId, ws],
+    );
+    return gone.rowCount ? { ok: true } : { ok: false, code: 'person_not_found' };
+  });
+  if (out.ok) void householdChanged(ws, phone, [personId]);
+  return out;
+}
+
 export function registerPersonFolderRoutes(router: Router): void {
   // PATCH /api/customers/files/person  { fileIds: string[], personId: uuid | null }
   // Moves files of ONE phone to a person of that phone, or to Unsorted (null). Recorded as an
@@ -74,39 +159,12 @@ export function registerPersonFolderRoutes(router: Router): void {
     const parsed = parseMoveBody(req.body);
     if ('error' in parsed) return res.status(400).json({ error: parsed.error });
     try {
-      const { rows: files } = await pool.query(
-        'SELECT id, customer_id FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[])',
-        [ws, parsed.fileIds],
-      );
-      if (files.length !== parsed.fileIds.length) return res.status(404).json({ error: 'File not found' });
-      const phones = new Set(files.map((f: any) => String(f.customer_id || '')));
-      if (phones.size !== 1) return res.status(400).json({ error: 'Files must belong to one customer phone' });
-      const phone = [...phones][0];
-      if (!phone) return res.status(400).json({ error: 'These files have no customer phone' });
-      if (parsed.personId) {
-        const person = await activePerson(ws, parsed.personId);
-        if (!person || String(person.phone) !== phone) {
-          return res.status(400).json({ error: 'That person is not on this customer phone' });
-        }
+      const out = await moveFilesToPerson(ws, parsed.fileIds, parsed.personId);
+      if (!out.ok) {
+        const [status, error] = MOVE_HTTP[out.code];
+        return res.status(status).json({ error });
       }
-      const moved = await withPhoneLock(ws, phone, async (q) => {
-        // The target must still be an active person of this phone (a merge may have run since).
-        const r = await q(
-          `UPDATE drive_files SET person_id = $1, person_source = 'operator', person_checked_at = COALESCE(person_checked_at, now())
-           WHERE workspace_id = $2 AND id = ANY($3::text[])
-             AND ($1::uuid IS NULL OR EXISTS (
-               SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $2 AND p.deleted_at IS NULL
-                 AND p.primary_contact_phone = $4))`,
-          [parsed.personId, ws, parsed.fileIds, phone],
-        );
-        return r.rowCount as number;
-      });
-      if (parsed.personId && moved === 0) {
-        return res.status(409).json({ error: 'That person was merged or removed. Reload and try again.' });
-      }
-      res.json({ ok: true, moved });
-      // Hand-moved files are anchors: re-run the time pins for this phone.
-      void refreshPins(ws, phone).catch((e: any) => console.warn(`[PersonFolders] pins ${maskPhone(phone)}: ${e.message}`));
+      res.json({ ok: true, moved: out.moved });
     } catch (e: any) {
       console.error('[PersonFolders] move failed:', e.message);
       res.status(500).json({ error: 'Move failed' });
