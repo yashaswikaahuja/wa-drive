@@ -1,5 +1,6 @@
 import { pool, authMiddleware } from '@cybercontrol/backend-core';
-import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag } from '@cybercontrol/backend-drive';
+import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag, uploadFileToDrive } from '@cybercontrol/backend-drive';
+import { composePrintPdf } from './print-doc.js';
 import {
   loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
   cacheExtraction, DOC_TYPE_LABELS, deriveProfile,
@@ -81,6 +82,43 @@ export const documentServices: HubServices = {
     return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
   },
   setTag: (workspaceId, fileId, tag) => setOperatorTag(fileId, workspaceId, tag),
+  async makePrintDoc(workspaceId, fileIds, opts) {
+    const MAX_PAGES = 20;
+    const images: Buffer[] = [];
+    for (const id of fileIds) {
+      const f = await loadFile(workspaceId, id);
+      if (!f) return { ok: false, code: 'file_not_found' };
+      const { buffer } = await f.download();
+      if (buffer.subarray(0, 4).toString('latin1') === '%PDF') {
+        const pages = await renderPdfPages(buffer, { dpi: 150, maxPages: MAX_PAGES - images.length + 1 });
+        images.push(...pages);
+      } else {
+        images.push(buffer);
+      }
+      if (images.length > MAX_PAGES) return { ok: false, code: 'too_many_pages' };
+    }
+    try {
+      const out = await composePrintPdf(images, opts);
+      return { ok: true, pdf: out.pdf, pages: out.pages };
+    } catch (e: any) {
+      console.warn('[OperatorMcp] print doc not made:', e?.message);
+      return { ok: false, code: 'unreadable_file' };
+    }
+  },
+  async saveGeneratedFile(workspaceId, file) {
+    const drive = await getDriveForWorkspace(workspaceId);
+    if (!drive) throw new Error('drive not connected');
+    const { fileId } = await uploadFileToDrive(drive, file.buffer, file.fileName, file.mimeType, file.phone, 'Print Doc');
+    // As POST /api/customers/upload (provenance, never in WhatsApp received media), filed to the
+    // person as the operator's choice when the tool found one person.
+    await pool.query(
+      `INSERT INTO drive_files(id, workspace_id, file_name, customer_id, customer_name, file_url, uploaded_at, source, source_metadata, mime_type, drive_file_id, person_id, person_source)
+       VALUES($1,$2,$3,$4,'',$5,now(),$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING`,
+      [fileId, workspaceId, file.fileName, file.phone, `https://drive.google.com/thumbnail?id=${fileId}&sz=w200`, file.source,
+        JSON.stringify(file.metadata), file.mimeType, fileId, file.personId, file.personId ? 'operator' : null],
+    );
+    return { fileId: String(fileId) };
+  },
   async fileForSend(workspaceId, fileId) {
     const f = await loadFile(workspaceId, fileId);
     if (!f) return null;

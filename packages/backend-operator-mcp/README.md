@@ -70,6 +70,16 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   backend-jobs' `listServices`, `listJobs`, `createJob`, `updateJobStatus`, passed by apps/backend.
   Dispatch is not a tool (its answer carries the person's saved values in clear).
   Test: `src/jobs-tools.test.ts`.
+- **Print Doc** (`src/print-doc.ts`, `src/print-tools.ts`): `hub_make_print_doc` puts 1-10 files of
+  one customer phone on paper as one PDF, without hand edits: `fit` (one file or PDF page per A4
+  or 4x6 page, 10 mm margin) or `cards` (ID cards at 85.6 x 54 mm on A4, up to 4 per sheet), with
+  an optional `clean` (greyscale, normalised contrast). `composePrintPdf` uses sharp and pdf-lib
+  (added at the version backend-drive uses); PDF inputs are rendered with backend-documents'
+  `renderPdfPages`; at most 20 pages. The result is saved to Drive as a `printdoc` file of that
+  phone (`saveGeneratedFile`, as `POST /api/customers/upload` with `person_source = 'operator'`
+  when every input is one person's) and is not read again. Whiteout, text, drawing and hand
+  cropping stay in the Hub's Print Doc (packages/media-tools, unchanged). Write gate and limit.
+  Tests: `src/print-doc.test.ts` (real sharp + pdf-lib), `src/print-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

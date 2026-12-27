@@ -38,7 +38,7 @@ function requestText(categories: string[], pending: boolean): string {
   const parts: string[] = [];
   if (see.length) parts.push(`${pending ? 'asks to see' : 'can see'} ${see.map((c) => CATEGORY_LABELS[c] || c).join(', ')}`);
   if (categories.includes('file_changes')) {
-    parts.push(`${pending ? 'asks to make changes' : 'can make changes'}: set document types and tags, read files again, move files, add, edit, rename and merge people, delete an empty person, add jobs and change their status`);
+    parts.push(`${pending ? 'asks to make changes' : 'can make changes'}: set document types and tags, read files again, move files, add, edit, rename and merge people, delete an empty person, add jobs and change their status, make Print Doc PDFs`);
   }
   // customer_messages: the AI app sends WhatsApp messages from the cafe's number, which customers
   // receive at once and cannot be taken back, so it is its own approval and said plainly.
@@ -50,7 +50,7 @@ function requestText(categories: string[], pending: boolean): string {
 
 const SWITCHES: { key: keyof AiSettings; label: string; on: string; off: string }[] = [
   { key: 'toolsEnabled', label: 'Let AI apps use the Hub', on: 'AI apps can see files, types and status (masked)', off: 'Off: AI apps can only use the browser' },
-  { key: 'writesEnabled', label: 'Let AI apps make changes', on: 'Allowed when a person approves each AI session: set document types and tags, read files again, move files, add, edit, rename and merge people, delete an empty person, add jobs and change their status', off: 'Off: read only' },
+  { key: 'writesEnabled', label: 'Let AI apps make changes', on: 'Allowed when a person approves each AI session: set document types and tags, read files again, move files, add, edit, rename and merge people, delete an empty person, add jobs and change their status, make Print Doc PDFs', off: 'Off: read only' },
   { key: 'reviewGrantsEnabled', label: 'Allow review requests', on: 'An AI app can ask to see real values and images; you approve each request', off: 'Off (default): everything stays masked' },
 ];
 

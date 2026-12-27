@@ -124,6 +124,7 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_send_file` | `fileId`, `caption?` | Sends the stored file (from Drive) to **the file's own customer phone only**; there is no target argument. Images go as photos, other files as documents, at most 16 MB (whatsapp-service `POST /sessions/:id/send-file`). Answers `{ sent, fileId, to (masked) }`; errors `messages_grant_required`, `not_found`, `no_phone`, `too_large`, `not_connected`, `send_failed` |
 | `hub_create_job` | `personId`, `serviceType` (from `hub_list_services`), `notes?` (at most 2000 characters) | `POST /api/jobs`: backend-jobs `createJob` (the person must be this workspace's). Answers `{ jobId, status: queued }`; errors `person_not_found`, `unknown_service` |
 | `hub_update_job` | `jobId`, `status` (queued, in_progress, needs_review, completed, cancelled), `notes?` | `PATCH /api/jobs/:id`: backend-jobs `updateJobStatus`. Answers `{ jobId, status, previousStatus }`; errors `invalid_status`, `job_not_found` |
+| `hub_make_print_doc` | `fileIds[]` (1-10, one customer phone, page order; repeat an id for copies), `paper?` (`a4` default, `4x6`), `layout?` (`fit` default: one file or PDF page per page inside 10 mm; `cards`: ID cards at 85.6 x 54 mm on A4, up to 4 per sheet), `clean?` (greyscale, stronger contrast) | Print Doc without hand edits (`print-doc.ts`: sharp + pdf-lib, at most 20 pages). Saved as a new file of that phone (`source: printdoc`, `source_metadata` with the inputs, options, pages and `by: ai`), filed to the person when every input is theirs; not read again. Answers `{ fileId, pages, personId, paper, layout, clean }`; errors `file_not_found`, `mixed_phones`, `no_phone`, `cards_need_a4`, `too_many_pages`, `unreadable_file` |
 
 Not offered for jobs: dispatch (`POST /api/jobs/:id/dispatch` returns the person's saved values in
 clear for the extension; an AI fills forms with the browser tool `fill_pipeline`).
@@ -149,7 +150,8 @@ grant (see Review grant).
 ## Limits
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
-  can be write tools (`hub_move_files`, `hub_delete_person`, the document, people, send and job tools),
+  can be write tools (`hub_move_files`, `hub_delete_person`, the document, people, send and job tools,
+  `hub_make_print_doc`),
   and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
   `hub_send_file`).
 - Per workspace: 300 calls a minute.
@@ -170,7 +172,8 @@ is a seed label, else `otherTag: true`, since other tags can be model text); for
 person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
 `movedFiles`, never names, phones or values; for the send tools: `personId` or `fileId`, the
 phone's last 4 digits and the text or caption length, never the text; for the job tools: job and
-person ids, the service, the status and the previous one, the notes length. A refusal still records what
+person ids, the service, the status and the previous one, the notes length; for
+`hub_make_print_doc`: the input file ids, the options, the new file id and the page count. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

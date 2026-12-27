@@ -134,11 +134,11 @@ test('tools/list has hub_ tools only; only the write tools are destructive', asy
     'hub_list_document_types', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
     'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people',
     'hub_search_forms', 'hub_form_readiness', 'hub_list_chats', 'hub_send_whatsapp', 'hub_send_file',
-    'hub_list_services', 'hub_list_jobs', 'hub_create_job', 'hub_update_job']);
+    'hub_list_services', 'hub_list_jobs', 'hub_create_job', 'hub_update_job', 'hub_make_print_doc']);
   for (const t of tools) {
     // The two write tools and the review request change state; only the delete removes something.
     const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
-      'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file', 'hub_create_job', 'hub_update_job'];
+      'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file', 'hub_create_job', 'hub_update_job', 'hub_make_print_doc'];
     assert.equal(t.annotations.readOnlyHint, !writes.includes(t.name), t.name);
     // Writes that replace what is there (filing, a type, a tag) or remove something are destructive, so MCP clients confirm first.
     // A re-read only adds a fresh reading; an operator-set type is kept.

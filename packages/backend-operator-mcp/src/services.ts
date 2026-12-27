@@ -24,6 +24,10 @@ export interface HubServices {
   /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
   profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>) => Promise<string[]>;
 
+  // Print Doc (print-doc.ts): compose files into one PDF, and save a generated file to Drive.
+  makePrintDoc?: (workspaceId: string, fileIds: string[], opts: { paper: 'a4' | '4x6'; layout: 'fit' | 'cards'; clean: boolean }) => Promise<{ ok: true; pdf: Buffer; pages: number } | { ok: false; code: string }>;
+  saveGeneratedFile?: (workspaceId: string, file: { phone: string; personId: string | null; buffer: Buffer; fileName: string; mimeType: string; source: string; metadata: Record<string, unknown> }) => Promise<{ fileId: string }>;
+
   // Jobs (backend-jobs jobs.ts).
   listServices?: () => Promise<Array<{ id: string; label: string; executionType: string; requiresDocuments: boolean; requiresReview: boolean }>>;
   listJobs?: (workspaceId: string, opts: { status?: string | null; personId?: string | null; limit?: number }) => Promise<Array<{
