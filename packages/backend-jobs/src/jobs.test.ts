@@ -1,47 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import { CREATE_JOB_HTTP } from './routes.js';
-import { JOB_STATUSES } from './jobs.js';
+import { CREATE_JOB_HTTP, UPDATE_JOB_HTTP } from './routes.js';
+import { JOB_STATUSES, createJob } from './jobs.js';
 
-// The job routes and functions keep every person inside the caller's workspace. Before, POST /jobs
-// took any profile id and dispatch joined that profile without a workspace check, returning its
-// saved values to another cafe. Source checks (like backend-drive's isolation test): the SQL that
-// joins profiles must pin the person to the job's workspace.
-const here = dirname(fileURLToPath(import.meta.url));
-const src = (f: string) => readFileSync(join(here, '..', 'src', f), 'utf8');
-
-test('dispatch and the job list join the person only within the job workspace', () => {
-  const routes = src('routes.ts');
-  const joins = routes.match(/JOIN profiles p ON j\.profile_id = p\.id[^\n]*/g) || [];
-  assert.equal(joins.length, 2, 'the list and dispatch');
-  for (const j of joins) assert.match(j, /AND p\.workspace_id = j\.workspace_id/);
-});
-
-test('createJob checks the person is the workspace\'s before inserting', () => {
-  const jobs = src('jobs.ts');
-  const check = jobs.indexOf("SELECT 1 FROM profiles WHERE id = $1 AND workspace_id = $2 AND deleted_at IS NULL");
-  const insert = jobs.indexOf('INSERT INTO jobs');
-  assert.ok(check > 0 && insert > check);
-});
-
-test('every job query in jobs.ts is scoped to a workspace', () => {
-  const jobs = src('jobs.ts');
-  for (const m of jobs.matchAll(/FROM jobs[^`]*/g)) {
-    // listJobs builds its WHERE from an array that always starts with the workspace.
-    if (m[0].includes('${where.join')) continue;
-    assert.match(m[0], /workspace_id/, m[0].slice(0, 60));
-  }
-  assert.ok(jobs.includes("const where = ['j.workspace_id = $1'];"), 'listJobs always filters by workspace');
-});
+// The database paths (another cafe's person, dispatch, scoping) are in jobs.integration.test.ts.
 
 test('route answers and statuses', () => {
   assert.deepEqual(CREATE_JOB_HTTP, {
     invalid_arguments: [400, 'profileId and serviceType required'],
+    notes_too_long: [400, 'Notes are too long'],
     person_not_found: [404, 'Person not found'],
     unknown_service: [400, 'Unknown service'],
   });
+  assert.deepEqual(UPDATE_JOB_HTTP, {
+    transition_not_allowed: [409, 'That status change is not allowed'],
+    review_required: [409, 'A person must review this job first'],
+    invalid_status: [400, 'Invalid status'],
+    notes_too_long: [400, 'Notes are too long'],
+    session_not_found: [400, 'Session not found'],
+    job_not_found: [404, 'Job not found'],
+  });
   assert.deepEqual([...JOB_STATUSES], ['queued', 'in_progress', 'needs_review', 'completed', 'cancelled']);
+});
+
+test('createJob refuses a malformed person id before any query', async () => {
+  assert.deepEqual(await createJob('ws', 'u', 'not-a-uuid', 'form_filling'), { ok: false, code: 'invalid_arguments' });
+  assert.deepEqual(await createJob('ws', 'u', undefined, 'form_filling'), { ok: false, code: 'invalid_arguments' });
+  assert.deepEqual(await createJob('ws', 'u', '00000000-0000-4000-8000-000000000001', ''), { ok: false, code: 'invalid_arguments' });
 });

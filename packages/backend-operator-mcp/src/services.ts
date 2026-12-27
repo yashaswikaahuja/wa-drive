@@ -31,7 +31,7 @@ export interface HubServices {
     createdAt: unknown; updatedAt: unknown; startedAt: unknown; completedAt: unknown; hasNotes: boolean;
   }>>;
   createJob?: (workspaceId: string, userId: string, personId: string, serviceType: string, notes: string | null) => Promise<{ ok: true; job: { id: string; status: string } } | { ok: false; code: string }>;
-  updateJob?: (workspaceId: string, userId: string, jobId: string, status: string, notes: string | null) => Promise<{ ok: true; previousStatus: string } | { ok: false; code: string }>;
+  updateJob?: (workspaceId: string, userId: string, jobId: string, status: string, notes: string | null) => Promise<{ ok: true; previousStatus: string } | { ok: false; code: string; from?: string }>;
 
   // WhatsApp (backend-whatsapp send.ts), from the cafe's linked number.
   sendText?: (workspaceId: string, phone: string, message: string) => Promise<{ ok: true } | { ok: false; code: string }>;

@@ -4,12 +4,15 @@
  * statuses and services, never customer names, phones or the notes' text.
  *
  * Not offered: dispatch (POST /api/jobs/:id/dispatch returns the person's saved values in clear,
- * for the extension; an AI fills portal forms with fill_pipeline instead).
+ * for the extension; an AI fills portal forms with fill_pipeline instead). An AI does not start a
+ * job or put it back in the queue either (backend-jobs AI_TRANSITIONS): it can mark one for review,
+ * complete one whose service needs no review, or cancel one. Its notes are added to the job's.
  */
 import { ToolError, ok, argUuid, argLimit, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 
-const STATUSES = ['queued', 'in_progress', 'needs_review', 'completed', 'cancelled'];
-const LIST_STATUSES = [...STATUSES, 'failed'];
+/** The statuses an AI may set (backend-jobs AI_TRANSITIONS checks the step from the current one). */
+const STATUSES = ['needs_review', 'completed', 'cancelled'];
+const LIST_STATUSES = ['queued', 'in_progress', 'needs_review', 'completed', 'cancelled', 'failed'];
 const MAX_NOTES = 2000;
 const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : d ?? null);
 
@@ -66,7 +69,11 @@ async function updateJob(ctx: ToolContext, a: any): Promise<ToolResult> {
   const fn = ctx.services?.updateJob;
   if (!fn) throw new ToolError('not_available');
   const out = await fn(ctx.op.workspaceId, ctx.op.userId, jobId, status, notes);
-  if (!out.ok) throw new ToolError(out.code);
+  if (!out.ok) {
+    const from = (out as any).from;
+    if (ctx.auditDetails && from) ctx.auditDetails.previousStatus = from;
+    throw new ToolError(out.code, from ? { from } : undefined);
+  }
   if (ctx.auditDetails) ctx.auditDetails.previousStatus = out.previousStatus;
   return ok({ jobId, status, previousStatus: out.previousStatus });
 }
@@ -110,7 +117,7 @@ export const JOBS_TOOLS = [
   },
   {
     name: 'hub_update_job',
-    description: `Change a job's status (${STATUSES.join(', ')}), optionally with notes, as on the Jobs page: e.g. in_progress when you start the form, needs_review when a person must check it, completed when it is submitted. ${GATE} Errors: writes_disabled, changes_grant_required, invalid_status, job_not_found.`,
+    description: `Change a job's status, optionally adding notes (they are added to the job's notes, not replacing them). An AI can set: needs_review (a person must check the work; use it when a form is filled and waits for submission or checking), completed (only for a service without review, see hub_list_services; else review_required), cancelled. It cannot start a job (in_progress comes from dispatch) or put it back in the queue, and a completed or cancelled job stays so: transition_not_allowed, with from. ${GATE} Errors: writes_disabled, changes_grant_required, invalid_status, job_not_found, transition_not_allowed, review_required.`,
     inputSchema: {
       type: 'object',
       properties: { jobId: { type: 'string' }, status: { type: 'string', enum: STATUSES }, notes: { type: 'string', maxLength: MAX_NOTES } },

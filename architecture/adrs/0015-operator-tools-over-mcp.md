@@ -136,7 +136,11 @@ volume that could get the number banned.
 
 Jobs (Dec 2026): `hub_create_job` and `hub_update_job` use the `file_changes` gate; listing is
 read-only. Dispatch stays out: its answer carries the person's saved values in clear for the
-extension, and an AI fills forms through `fill_pipeline` instead.
+extension, and an AI fills forms through `fill_pipeline` instead. After the #577 review an AI
+may only mark a job for review, complete one whose service needs no review, or cancel one; it
+cannot start or re-queue a job (that would allow a second dispatch). Jobs share the `file_changes`
+grant with the other changes: accepted, since a job is bookkeeping and a second grant kind would
+add an approval step for little gain.
 
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
