@@ -51,6 +51,10 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   `renamePerson`, `mergePeople`, passed by apps/backend as `services`. A refusal that points at
   another person (`name_taken`) returns that `personId` (`ToolError.extra`). Deleting a person with
   files or a whole phone is not offered. Test: `src/people-tools.test.ts`.
+- **Forms tools** (`src/forms-tools.ts`, read-only): `hub_search_forms` (the catalogue, as
+  `GET /api/forms/search`) and `hub_form_readiness` (per person: missing profile fields from
+  `deriveProfile`, via `services.profileFieldKeys`, and missing required documents from the types
+  of the person's files; a tag counts only when it is a seed label). Test: `src/forms-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

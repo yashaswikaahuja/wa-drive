@@ -98,6 +98,8 @@ Read-only:
 | `hub_get_person` | `personId` | Documents (as in `hub_list_files`), the derived profile fields (masked per grant), and document conflicts (`/persons/:id/conflicts`) |
 | `hub_recent_activity` | `limit?` (1-50) | Activity events: action, time, file or person id. No property values. |
 | `hub_request_review` | `categories[]`, `hours` (1-8) | Pending request id (see Review grant) |
+| `hub_search_forms` | `query?` (name, short name, portal or keyword), `limit?` (1-50) | `{ forms: [{ formId, name, shortName, portal, url, requiredDocuments, requiredFields, fee, photoSpecs, signatureSpecs, photoCapture }] }`, most filled first (the match of `GET /api/forms/search`) |
+| `hub_form_readiness` | `personId`, `formId?`, `limit?` | For one person (not the whole phone, as `GET /api/forms/readiness/:phone`): `{ personId, documentTypes[], forms: [{ formId, shortName, portal, url, percent, missingFields[], missingDocuments[], photoSpecs, signatureSpecs, photoCapture }] }`. Fields from the derived profile; documents from the types of the person's files (a tag counts only when it is a seed label). Names and type keys only; errors `not_found`, `form_not_found` |
 | `hub_list_document_types` | none | `{ seedTypes: [{ type, label }], learnedTypes: [{ type: { untrusted }, files }], seedTags[], tagsInUse: [{ tag: { untrusted }, files }] }`: the only types and tags the write tools accept |
 
 Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`). All built:
