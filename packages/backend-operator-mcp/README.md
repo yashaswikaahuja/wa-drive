@@ -36,6 +36,11 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
   package does not depend on backend-customers; without them the tools answer `not_available`.
   Test: `src/write-tools.test.ts`.
+- **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
+  no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
+  file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
+  `needs_type`, so the filter returned untagged files (learned types) marked `needsType: false`.
+  Test: `src/needs-type.test.ts`.
 - **Masked results** (`src/mask.ts`): Aadhaar `XXXX XXXX 1234`, PAN `XXXXXX234F`, phones
   `******1234`, names as initials, every other value as its shape (`date`, `6 digits`,
   `text, 3 words`). Model-written text (learned type keys, titles, learned-title tags) is not

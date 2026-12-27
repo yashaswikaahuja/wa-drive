@@ -4,6 +4,7 @@ import { io, Socket } from 'socket.io-client'; // v2
 import api, { API_URL, SOCKET_URL } from '../../shared/api';
 import { isCardType as isCardTag } from '@cybercontrol/media-tools';
 import { DocTypePickerModal } from '../../shared/DocTypePicker';
+import { fieldText } from '../../shared/fieldText';
 import { ExtractProfileTarget, type ExtractSaveTarget } from '../../shared/ExtractProfileTarget';
 import { QrNote } from '../../shared/QrNote';
 import { toast } from '../../shared/toast';
@@ -1344,7 +1345,8 @@ export default function WhatsApp() {
       const phoneFromDocs = Array.from(selectedDocs.values()).map((d) => d.phone).find(Boolean)
         || selectedChat
         || '';
-      const nameFromFields = acceptedFields?.name?.value || acceptedFields?.name || '';
+      // Text only: the field object itself used to be sent, and saved as the name "[object Object]".
+      const nameFromFields = fieldText(acceptedFields?.name);
       const r = await api.patch(`/customers/persons/${pid}`, {
         fields: acceptedFields,
         phone: phoneFromDocs,

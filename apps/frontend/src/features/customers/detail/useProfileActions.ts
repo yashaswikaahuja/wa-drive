@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ExtractSaveTarget } from '../../../shared/ExtractProfileTarget';
+import { fieldText } from '../../../shared/fieldText';
 import { toast } from '../../../shared/toast';
 import { customersApi } from '../model/customersApi';
 import { errorText, type DriveFile } from '../model/types';
@@ -84,7 +85,7 @@ export function useProfileActions({ personId, personName, phone, afterProfileCha
         const base = v && typeof v === 'object' ? { ...v } : { value: v };
         fields[k] = { ...base, source: 'document_corrected', documentType: base.documentType || docType };
       }
-      const name = fields?.name?.value || fields?.account_holder_name?.value || '';
+      const name = fieldText(fields?.name) || fieldText(fields?.account_holder_name);
       // A person picked by hand gets exactly these values; otherwise the server may file them
       // under the family member whose name matches the document.
       const forceId = target.chooseProfile ? target.chosenPersonId! : ownerId;

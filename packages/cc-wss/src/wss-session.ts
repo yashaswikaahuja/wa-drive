@@ -1913,11 +1913,29 @@
     return { ok: true, tabId: id };
   }
 
+  // Browser tasks never open, read or act on the Hub Settings page, in the tab or in a frame
+  // (hub-settings.ts, #566 and #567 reviews). Checked just before each task runs.
+  var hubSettingsDeps = {
+    getTab: function (id) { return chrome.tabs.get(id); },
+    pickTaskTab: function () { return pickTaskTab(null); },
+    pickWebTab: function () { return pickWebTab(null); },
+    frameUrls: async function (tabId) {
+      var results = await chrome.scripting.executeScript({
+        target: { tabId: tabId, allFrames: true },
+        func: function () { return location.href; },
+      });
+      return (results || []).map(function (r) { return r && r.result; });
+    },
+  };
+
   function runBrowserTask(msg) {
     if (!msg || !msg.task) {
       replyBrowserTask(msg && msg.taskId, { ok: false, error: 'unknown task' });
       return;
     }
+    root.CcHubSettings.guardBrowserTask(msg, hubSettingsDeps, replyBrowserTask, dispatchBrowserTask);
+  }
+  function dispatchBrowserTask(msg) {
     if (msg.task === 'click') {
       runClickTask(msg.taskId, msg.tabId, { text: msg.text || '', control: msg.control || null });
       return;

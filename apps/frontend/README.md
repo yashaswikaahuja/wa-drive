@@ -14,8 +14,14 @@
 ## Purpose and rules
 
 - **Settings -> AI apps in the Hub** (`src/features/settings/AiAppsCard.tsx`, ADR-0015): the three workspace switches for the Hub tools AI apps use through the CyberControl MCP server (admins change them), review requests to approve, deny or end (the requester or an admin), and recent AI activity. A request with `file_changes` reads "asks to make changes: move files between people, delete an empty person" (`requestText`): it is approval to write, not data. API `/api/ai-apps` (`docs/contracts/operator-mcp.md`). Refreshes every 15 s while open; shows "Not available yet" when the server has no such API.
+- **No framing by other sites** (`vercel.json`, `nginx.conf`): every page is sent with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`. Another site can't embed the Hub, so it can't embed Settings, where the AI-app approvals are; the extension's browser tools also refuse Settings (`packages/cc-wss`, #567).
 
 Only parts documented so far:
+
+- **Field text** (`src/shared/fieldText.ts`): `fieldText(field)` gives an extracted field's text
+  (or a plain string or number), else ''. Use it for any value sent as a person's name: the
+  WhatsApp review sent the whole name field when its value was empty, and the server stored the
+  person as "[object Object]" (Dec 2026).
 
 - **Shared UI styles** (`src/shared/ui.css`, loaded once in `main.tsx` after `globals.css`): the one
   set of controls every page uses: `hub-card`, `hub-muted`, `hub-ink`, `hub-accent`, `hub-eyebrow`,

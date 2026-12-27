@@ -28,6 +28,11 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   Postgres (`src/personFolders.integration.test.ts`, the "Documents DB tests" workflow, skipped
   without `CUSTOMERS_TEST_DATABASE_URL`): the SQL, workspace scoping, refusals, the previous
   filing, and a delete waiting for automatic filing that holds the phone lock.
+- **Names are text** (`textOf`, `src/personName.ts`): a person's `name` or `displayLabel` from a
+  request (`POST /persons`, `PATCH /persons/:id`, and the fields' `name` / `account_holder_name`)
+  is used only as a string, a number, or a field object's text `value`; anything else counts as
+  no name. `String(object)` once created a person named "[object Object]" (Dec 2026). Test:
+  `src/personName.test.ts`.
 - **Document conflicts:** `GET /api/customers/persons/:id/conflicts` returns `{ conflicts, pending }` from
   backend-documents `loadDocumentConflicts` and `countPendingExtractions`: fields where the person's documents
   disagree, and how many of their uploads are still being extracted. `POST /upload` records an
