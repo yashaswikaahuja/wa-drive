@@ -61,7 +61,7 @@ Brings one of those tabs to the front. Pass the `tabId` from `list_tabs`.
 
 Other tools accept the same `tabId` when more than one web page is open. With no `tabId`, they use the most recently used web page. A `tabId` that is closed (or no longer a web page) answers `no_tab` instead of using another tab; run `list_tabs` again. `open_url` with such a `tabId` opens a new tab.
 
-**The Hub Settings page is off limits.** It holds the AI-app approvals. Every tool except `list_tabs`, `focus_tab`, `close_tab` and `list_files` answers `hub_settings_blocked` when its tab is on the Hub's `/app/settings` (on `app.cybercontrol.fun`, `frontend-*.vercel.app`, `localhost` or `127.0.0.1`), and `open_url` refuses that address. With no `tabId`, a tool is refused if the tab it would pick is on Settings. `open_url` with a `tabId` on Settings may still load another address in it. Ask the operator to approve requests there.
+**The Hub Settings page is off limits.** It holds the AI-app approvals. Every tool except `list_tabs`, `focus_tab`, `close_tab` and `list_files` answers `hub_settings_blocked` when its tab, or any frame in it, is on the Hub's `/app/settings` (on any `cybercontrol.fun` host, `frontend-*.vercel.app`, `localhost` or `127.0.0.1`), and `open_url` refuses that address. With no `tabId`, a tool is refused if the tab it would pick is on Settings. `open_url` with a `tabId` on Settings may still load another address in it. Ask the operator to approve requests there.
 
 ### `close_tab`
 

@@ -14,6 +14,7 @@
 ## Purpose and rules
 
 - **Settings -> AI apps in the Hub** (`src/features/settings/AiAppsCard.tsx`, ADR-0015): the three workspace switches for the Hub tools AI apps use through the CyberControl MCP server (admins change them), review requests to approve, deny or end (the requester or an admin), and recent AI activity. API `/api/ai-apps` (`docs/contracts/operator-mcp.md`). Refreshes every 15 s while open; shows "Not available yet" when the server has no such API.
+- **No framing by other sites** (`vercel.json`, `nginx.conf`): every page is sent with `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`. Another site can't embed the Hub, so it can't embed Settings, where the AI-app approvals are; the extension's browser tools also refuse Settings (`packages/cc-wss`, #567).
 
 Only parts documented so far:
 

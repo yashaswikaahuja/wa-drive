@@ -703,6 +703,79 @@ async function scrollPage(spec) {
 const scrollRoot = typeof globalThis !== "undefined" ? globalThis : this;
 scrollRoot.CcScrollPage = { scrollPage };
 
+/* ==== hub-settings.ts ==== */
+const HUB_DOMAIN = "cybercontrol.fun";
+const HUB_EXTRA_HOSTS = ["localhost", "127.0.0.1"];
+const HUB_PREVIEW_HOST = /^frontend(-[a-z0-9-]+)?\.vercel\.app$/;
+const SETTINGS_FREE_TASKS = { list_tabs: true, close_tab: true, focus_tab: true, list_files: true };
+const BLOCKED_REPLY = {
+  ok: false,
+  error: "hub_settings_blocked",
+  message: "The Hub Settings page is for the operator only. Ask the operator to approve requests there."
+};
+function isHubHost(host) {
+  const h = String(host || "").toLowerCase().replace(/\.$/, "");
+  return h === HUB_DOMAIN || h.endsWith("." + HUB_DOMAIN) || HUB_EXTRA_HOSTS.indexOf(h) >= 0 || HUB_PREVIEW_HOST.test(h);
+}
+function isHubSettingsUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url || ""));
+  } catch (e) {
+    return false;
+  }
+  if (!isHubHost(parsed.hostname)) return false;
+  let path = parsed.pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch (e2) {
+  }
+  return /^\/+app\/+settings(\/|$)/i.test(path);
+}
+function tabOnHubSettings(tab) {
+  return !!tab && (isHubSettingsUrl(tab.url) || isHubSettingsUrl(tab.pendingUrl));
+}
+function isWebTab(tab) {
+  return /^https?:/i.test(String(tab && (tab.pendingUrl || tab.url) || ""));
+}
+async function hubSettingsBlocked(msg, deps) {
+  if (msg.task === "open_url") return isHubSettingsUrl(msg.url);
+  if (SETTINGS_FREE_TASKS[msg.task]) return false;
+  const tabs = [];
+  if (msg.tabId) {
+    let tab = null;
+    try {
+      tab = await deps.getTab(Number(msg.tabId));
+    } catch (e) {
+      tab = null;
+    }
+    if (!tab) return false;
+    tabs.push(tab);
+  } else {
+    const picked = [await deps.pickTaskTab(), await deps.pickWebTab()];
+    for (const tab of picked) if (tab && tabs.every((t) => t.id !== tab.id)) tabs.push(tab);
+  }
+  for (const tab of tabs) {
+    if (tabOnHubSettings(tab)) return true;
+    if (isWebTab(tab) && tab.id) {
+      const urls = await deps.frameUrls(tab.id);
+      if ((urls || []).some(isHubSettingsUrl)) return true;
+    }
+  }
+  return false;
+}
+function guardBrowserTask(msg, deps, reply, run) {
+  return Promise.resolve().then(() => hubSettingsBlocked(msg, deps)).then(
+    (blocked) => {
+      if (blocked) reply(msg.taskId, Object.assign({}, BLOCKED_REPLY));
+      else run(msg);
+    },
+    () => reply(msg.taskId, { ok: false, error: "tab_check_failed" })
+  );
+}
+const hubSettingsRoot = typeof globalThis !== "undefined" ? globalThis : this;
+hubSettingsRoot.CcHubSettings = { isHubSettingsUrl, hubSettingsBlocked, guardBrowserTask };
+
 /* ==== wss-session.ts ==== */
 (function(root) {
   "use strict";
@@ -2705,55 +2778,34 @@ scrollRoot.CcScrollPage = { scrollPage };
     }
     return { ok: true, tabId: id };
   }
-  var HUB_HOSTS = ["app.cybercontrol.fun", "localhost", "127.0.0.1"];
-  var SETTINGS_FREE_TASKS = { list_tabs: true, close_tab: true, focus_tab: true, list_files: true };
-  function isHubSettingsUrl(url) {
-    var parsed;
-    try {
-      parsed = new URL(String(url || ""));
-    } catch (e) {
-      return false;
+  var hubSettingsDeps = {
+    getTab: function(id) {
+      return chrome.tabs.get(id);
+    },
+    pickTaskTab: function() {
+      return pickTaskTab(null);
+    },
+    pickWebTab: function() {
+      return pickWebTab(null);
+    },
+    frameUrls: async function(tabId) {
+      var results = await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        func: function() {
+          return location.href;
+        }
+      });
+      return (results || []).map(function(r) {
+        return r && r.result;
+      });
     }
-    var host = parsed.hostname.toLowerCase();
-    var hub = HUB_HOSTS.indexOf(host) >= 0 || /^frontend(-[a-z0-9-]+)?\.vercel\.app$/.test(host);
-    if (!hub) return false;
-    var path = parsed.pathname;
-    try {
-      path = decodeURIComponent(path);
-    } catch (e2) {
-    }
-    return /^\/+app\/+settings(\/|$)/i.test(path);
-  }
-  function tabOnHubSettings(tab) {
-    return !!tab && (isHubSettingsUrl(tab.url) || isHubSettingsUrl(tab.pendingUrl));
-  }
-  async function hubSettingsBlocked(msg) {
-    if (msg.task === "open_url") return isHubSettingsUrl(msg.url);
-    if (SETTINGS_FREE_TASKS[msg.task]) return false;
-    if (msg.tabId) {
-      try {
-        return tabOnHubSettings(await chrome.tabs.get(Number(msg.tabId)));
-      } catch (e) {
-        return false;
-      }
-    }
-    return tabOnHubSettings(await pickTaskTab(null)) || tabOnHubSettings(await pickWebTab(null));
-  }
+  };
   function runBrowserTask(msg) {
     if (!msg || !msg.task) {
       replyBrowserTask(msg && msg.taskId, { ok: false, error: "unknown task" });
       return;
     }
-    hubSettingsBlocked(msg).then(function(blocked) {
-      if (!blocked) return dispatchBrowserTask(msg);
-      replyBrowserTask(msg.taskId, {
-        ok: false,
-        error: "hub_settings_blocked",
-        message: "The Hub Settings page is for the operator only. Ask the operator to approve requests there."
-      });
-    }, function() {
-      replyBrowserTask(msg.taskId, { ok: false, error: "tab_check_failed" });
-    });
+    root.CcHubSettings.guardBrowserTask(msg, hubSettingsDeps, replyBrowserTask, dispatchBrowserTask);
   }
   function dispatchBrowserTask(msg) {
     if (msg.task === "click") {
