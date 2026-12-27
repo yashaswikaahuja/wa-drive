@@ -1,0 +1,127 @@
+name: AWS MVP nginx route
+
+# Add a missing extension-service route to the AWS MVP box's nginx config
+# (/opt/cybercontrol-docker/nginx-mvp.conf, kept only on the box, not in the repo).
+#
+# The new location is a copy of the box's own `location /api/mcp` block with the path changed,
+# so it uses the same upstream, headers and timeouts as a route that already works there.
+#
+#   apply=false (default): print the config's location lines and the diff. Changes nothing.
+#   apply=true: back up the file (nginx-mvp.conf.bak-<UTC time>), write the new one in place (the
+#               file is bind-mounted, so the inode must stay the same), run `nginx -t` and reload.
+#               If the test fails, the backup is written back and nginx is not reloaded.
+#
+# Dec 2026: /api/privacy was missing, so Settings -> "Let AI agents ask for customer profiles"
+# reached the backend and failed with 404 ("Could not update privacy policy").
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "SSH host"
+        type: string
+        default: "ubuntu@44.219.62.198"
+      path:
+        description: "Route to add, copied from location /api/mcp (e.g. /api/privacy)"
+        type: string
+        default: "/api/privacy"
+      apply:
+        description: "Write the file and reload nginx (false = diff only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  route:
+    runs-on: ${{ vars.CC_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - name: Write SSH key
+        env:
+          KEY: ${{ secrets.AWS_MVP_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aws.pem
+          chmod 600 ~/.ssh/aws.pem
+
+      - name: Diff and (if apply) add the route
+        env:
+          HOST: ${{ inputs.host }}
+          ROUTE: ${{ inputs.path }}
+          APPLY: ${{ inputs.apply && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          # ROUTE goes into a remote shell and a sed/awk pattern: allow only /api/<name>.
+          [[ "$ROUTE" =~ ^/api/[a-z][a-z0-9-]*$ ]] || { echo "::error::path must look like /api/name"; exit 1; }
+          SSH_OPTS=(-o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -i ~/.ssh/aws.pem)
+          ssh "${SSH_OPTS[@]}" "$HOST" "sudo APPLY='$APPLY' ROUTE='$ROUTE' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/cybercontrol-docker
+          CONF=nginx-mvp.conf
+          [ -f "$CONF" ] || { echo "::error::$CONF not found"; exit 1; }
+
+          echo "=== location lines now ==="
+          grep -n 'location' "$CONF" || true
+
+          if grep -Eq "location[^/{]*${ROUTE}([ /{]|$)" "$CONF"; then
+            echo "$ROUTE already has a location; nothing to do."
+            exit 0
+          fi
+          grep -Eq 'location[^/{]*/api/mcp([ /{]|$)' "$CONF" || { echo "::error::no location /api/mcp to copy"; exit 1; }
+
+          # Copy each /api/mcp block (one line or several, counted by braces) with the path changed,
+          # right after the original.
+          awk -v route="$ROUTE" '
+            function count(s, c,   t) { t = s; return gsub(c, "", t) }
+            {
+              print
+              if (!inblk && $0 ~ /location[^\/{]*\/api\/mcp([ \/{]|$)/) { inblk = 1; depth = 0; buf = "" }
+              if (inblk) {
+                line = $0
+                if (buf == "") sub(/\/api\/mcp/, route, line)
+                buf = buf line "\n"
+                depth += count($0, "{") - count($0, "}")
+                if (depth <= 0 && index(buf, "{") > 0) { printf "%s", buf; inblk = 0; done = 1 }
+              }
+            }
+            END { if (!done) exit 3 }
+          ' "$CONF" > /tmp/cc-nginx.new
+
+          echo "=== diff: box file -> with $ROUTE ==="
+          diff -u "$CONF" /tmp/cc-nginx.new || true
+
+          if [ "$APPLY" != "true" ]; then
+            echo "apply=false: nothing changed."
+            rm -f /tmp/cc-nginx.new
+            exit 0
+          fi
+
+          BAK="$CONF.bak-$(date -u +%Y%m%dT%H%M%SZ)"
+          cp -p "$CONF" "$BAK"
+          echo "backup: $BAK"
+          cat /tmp/cc-nginx.new > "$CONF"   # in place: the bind mount follows the inode
+          rm -f /tmp/cc-nginx.new
+          if ! docker compose exec -T nginx nginx -t; then
+            cat "$BAK" > "$CONF"
+            echo "::error::nginx -t failed; the backup was written back and nginx was not reloaded."
+            exit 1
+          fi
+          docker compose exec -T nginx nginx -s reload
+          echo "reloaded"
+          REMOTE
+
+      - name: Check the route answers from the extension-service
+        if: inputs.apply
+        env:
+          ROUTE: ${{ inputs.path }}
+        run: |
+          set -euo pipefail
+          sleep 3
+          # Unauthenticated: the extension-service answers 401 JSON; the backend would answer 404.
+          code=$(curl -s -o /tmp/body -w '%{http_code}' "https://api.cybercontrol.fun${ROUTE}" || true)
+          echo "status $code"; head -c 200 /tmp/body; echo
+          [ "$code" != "404" ] || { echo "::error::${ROUTE} still reaches the backend (404)"; exit 1; }
+
+      - name: Remove key
+        if: always()
+        run: rm -f ~/.ssh/aws.pem

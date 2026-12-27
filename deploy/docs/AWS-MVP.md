@@ -81,6 +81,8 @@ Inside compose, prefer Docker DNS (`postgres`, `backend`, `whatsapp-service`) â€
 | nginx+certbot on **lb** VMs | **Caddy** on this box (TLS) + internal nginx (routes) |
 | host `tailscaled` per VM | compose sidecars (host `tailscaled` **masked** â€” TUN conflict, see below) |
 
+**Internal nginx routes** live in `/opt/cybercontrol-docker/nginx-mvp.conf` on the box, not in the repo. To add a missing extension-service route, run the `AWS MVP nginx route` workflow (`aws-mvp-nginx-route.yml`): it copies the box's own `location /api/mcp` block with the new path, dry run by default; `apply=true` backs the file up, writes it in place, runs `nginx -t` (restoring the backup on failure) and reloads. Dec 2026: `/api/privacy` was missing, so the Settings switch for AI profile access failed with 404.
+
 ---
 
 ## Public edge
