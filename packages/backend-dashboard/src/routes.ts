@@ -10,7 +10,7 @@ router.get('/stats', authMiddleware, async (req: any, res) => {
       pool.query("SELECT COUNT(*) as total, COALESCE(SUM(total_filled), 0) as filled, COALESCE(SUM(total_failed), 0) as failed FROM sessions WHERE workspace_id = $1", [ws]),
       pool.query("SELECT COUNT(*) as total FROM corrections WHERE workspace_id = $1", [ws]),
       pool.query("SELECT COUNT(*) as total FROM profiles WHERE workspace_id = $1 AND deleted_at IS NULL", [ws]),
-      pool.query("SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status = 'queued') as queued, COUNT(*) FILTER (WHERE status = 'in_progress') as in_progress FROM jobs WHERE workspace_id = $1", [ws]),
+      pool.query("SELECT COUNT(*) as total, COUNT(*) FILTER (WHERE status = 'queued') as queued, COUNT(*) FILTER (WHERE status = 'in_progress') as in_progress FROM jobs j WHERE j.workspace_id = $1 AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = j.profile_id AND p.workspace_id = j.workspace_id)", [ws]),
     ]);
     res.json({
       sessions: parseInt(sessions.rows[0].total),

@@ -53,7 +53,10 @@ jobs:
           echo "=== extension-service privacy errors, last 24h ==="
           docker compose logs --timestamps --since 24h extension-service </dev/null 2>&1 | grep -Ei "\[privacy\]|PrivacySchema" | tail -n 30 | mask || true
           echo "=== privacy tables: owner and columns ==="
-          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT tablename, tableowner FROM pg_tables WHERE tablename LIKE 'privacy%' OR tablename IN ('workspace_privacy_policies','mcp_oauth_sessions') ORDER BY 1;\" -c \"SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name IN ('workspace_privacy_policies','privacy_audit_events') ORDER BY table_name, ordinal_position;\"" || true          echo "=== resolver log (last 40 lines) ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT tablename, tableowner FROM pg_tables WHERE tablename LIKE 'privacy%' OR tablename IN ('workspace_privacy_policies','mcp_oauth_sessions') ORDER BY 1;\" -c \"SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name IN ('workspace_privacy_policies','privacy_audit_events') ORDER BY table_name, ordinal_position;\"" || true
+          echo "=== jobs naming another workspace's person (count only; migration 032) ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT count(*) AS cross_workspace_jobs FROM jobs j JOIN profiles p ON p.id = j.profile_id WHERE p.workspace_id <> j.workspace_id;\"" || true
+          echo "=== resolver log (last 40 lines) ==="
           docker compose logs --timestamps --tail=40 whatsapp-resolver 2>&1 | mask || true
           echo "=== resolver /health ==="
           dcx whatsapp-resolver node -e "fetch('http://127.0.0.1:3200/health').then(r=>r.text()).then(t=>console.log(t)).catch(e=>console.log('error', e.message))" || true
