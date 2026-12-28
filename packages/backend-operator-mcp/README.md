@@ -43,9 +43,15 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   backend-documents' `applyConfirmedDocumentType` / `extractFromBuffer` + `cacheExtraction` and
   backend-drive's `setOperatorTag` (passed as `services`:
   `createDocumentServices` in `src/doc-services.ts`, wired as `documentServices` in `src/index.ts`).
-  - A re-read keeps an operator-set type and puts back a tag a person set by hand.
+  - A re-read keeps an operator-set type and a tag a person set by hand (`keepTag`: the tag is not
+    written, so nothing can be lost between two writes).
   - A type or tag a person chose is replaced only with `replaceOperatorChoice: true`
-    (`operator_choice`); the audit records `replace`.
+    (`operator_choice`); the audit records `replace`. Setting a type writes its label as the tag, so
+    a hand tag that isn't that label is refused too, even for the same type. A type the AI set
+    itself (`via: 'ai'`) can be corrected without the flag. The flag is the AI's to pass: a speed
+    bump against a careless call, not a barrier against a steered one.
+  - Masking: wider than `hub_list_files`, which never shows tags in clear (`safeTag`); here they
+    are shown with `customer_identity`, because the AI must name an existing tag to use it.
   - A type set by an AI is stored with `via: 'ai'` (still `source: 'operator'`), so accuracy data
     can tell it apart.
   - Learned types and custom tags are free text: listed and returned in clear only with the

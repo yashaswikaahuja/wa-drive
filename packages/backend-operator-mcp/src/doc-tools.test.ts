@@ -19,7 +19,7 @@ let writesEnabled = true;
 let grantCategories: string[] = ['file_changes'];
 const audits: any[][] = [];
 // This workspace: FILE tagged "Needs type" with an AI type; a learned type and an own tag in use.
-const files: Record<string, { tag: string | null; type: string | null; source: string | null; tagByOperator?: boolean }> = {
+const files: Record<string, { tag: string | null; type: string | null; source: string | null; tagByOperator?: boolean; via?: string }> = {
   [FILE]: { tag: 'Needs type', type: 'other', source: 'ai' },
 };
 const learned = [{ t: 'salary_slip', n: 3 }, { t: 'aadhaar', n: 9 }, { t: 'Bad Key!', n: 1 }];
@@ -38,7 +38,7 @@ async function q(sql: string, params: any[] = []) {
   if (/SELECT 1 FROM drive_files WHERE workspace_id = \$1 AND tag = \$2/.test(sql)) return { rows: tags.some((x) => x.t === params[1]) ? [{}] : [] };
   if (/SELECT f\.tag, c\.suggested/.test(sql)) {
     const f = files[params[1]];
-    return { rows: f ? [{ tag: f.tag, type: f.type, source: f.source, tag_by_operator: !!f.tagByOperator }] : [] };
+    return { rows: f ? [{ tag: f.tag, type: f.type, source: f.source, tag_by_operator: !!f.tagByOperator, via: f.via ?? null }] : [] };
   }
   throw new Error('unexpected SQL: ' + sql);
 }
@@ -232,10 +232,10 @@ test('a type or tag a person chose is replaced only with replaceOperatorChoice, 
     assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'pan' }), { error: 'operator_choice' });
     assert.deepEqual(await call('hub_set_tag', { fileId: FILE, tag: 'PAN' }), { error: 'operator_choice' });
     assert.equal(calls.length, 0);
-    // The same type or tag again is not a replacement.
-    await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' });
+    // The same tag again is not a replacement. The same type is, here: its label would overwrite the hand tag.
+    assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' }), { error: 'operator_choice' });
     await call('hub_set_tag', { fileId: FILE, tag: 'Salary Slip' });
-    assert.equal(calls.length, 2);
+    assert.deepEqual(calls.map((c) => c[0]), ['tag']);
     reset();
     await call('hub_set_document_type', { fileId: FILE, documentType: 'pan', replaceOperatorChoice: true });
     await call('hub_set_tag', { fileId: FILE, tag: 'PAN', replaceOperatorChoice: true });
@@ -259,4 +259,33 @@ test('hub_reread_file is marked destructive (the fields read before are replaced
   const { DOC_TOOLS } = await import('./doc-tools.js');
   const t = DOC_TOOLS.find((x) => x.name === 'hub_reread_file')!;
   assert.equal(t.annotations.destructiveHint, true);
+});
+
+test('hub_set_document_type: a tag a person typed is not overwritten by the type label, even for the same type', async () => {
+  reset();
+  files[FILE] = { tag: 'Salary Slip', type: 'pan', source: 'ai', tagByOperator: true };
+  try {
+    assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'pan' }), { error: 'operator_choice' });
+    assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' }), { error: 'operator_choice' });
+    assert.equal(calls.length, 0);
+    // A hand tag that is the new type's own label is not lost.
+    files[FILE] = { tag: 'Aadhaar', type: 'other', source: 'ai', tagByOperator: true };
+    await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' });
+    assert.equal(calls.length, 1);
+  } finally {
+    files[FILE] = { tag: 'Needs type', type: 'other', source: 'ai' };
+  }
+});
+
+test('hub_set_document_type: the AI can correct a type it set itself (via ai) without the flag', async () => {
+  reset();
+  files[FILE] = { tag: 'PAN', type: 'pan', source: 'operator', via: 'ai' };
+  try {
+    await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' });
+    assert.equal(calls.length, 1);
+    files[FILE] = { tag: 'PAN', type: 'pan', source: 'operator' };
+    assert.deepEqual(await call('hub_set_document_type', { fileId: FILE, documentType: 'aadhaar' }), { error: 'operator_choice' }, 'a person\'s type');
+  } finally {
+    files[FILE] = { tag: 'Needs type', type: 'other', source: 'ai' };
+  }
 });
