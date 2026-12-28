@@ -109,3 +109,4 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 - **Images and PDFs only** (`isImageOrPdfDocument` in `src/media.ts`): photos, and documents whose
   mimetype is PDF or an image (or, with no or a generic mimetype, a `.pdf`/`.jpg`/`.png`/`.webp`/
   `.heic` name). Word, Excel, zip, apk and other files are not downloaded.
+- **Send failures are logged** (`safeSendError`, `logSendFailure` in `src/routes.ts`): a failed `/send` or`n  `/send-file` logs `[WA:<ws8>] send failed to ***<last 4>@s.whatsapp.net: <reason>` and answers 500 with`n  the same masked reason (digit runs masked, WhatsApp's status code added). No session on this`n  instance is logged too (`no session on this instance`). Never the text or the file.

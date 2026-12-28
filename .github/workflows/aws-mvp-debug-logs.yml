@@ -48,6 +48,9 @@ jobs:
             | grep -E "Uploaded|Media download|Media error|delivered after|resolver failed|Undecryptable" | tail -n 60 | mask || true
           docker compose logs --timestamps --since 12h backend 2>&1 \
             | grep -E "\[Hub\] (Upload|Dedup|Drive)|Not connected to Drive" | tail -n 40 | mask || true
+          echo "=== WhatsApp send errors, last 24h (masked; why a hub_send_whatsapp / hub_send_file failed) ==="
+          docker compose logs --timestamps --since 24h backend </dev/null 2>&1 | grep -E "\[WhatsApp\] send to" | tail -n 30 | mask || true
+          docker compose logs --timestamps --since 24h whatsapp-service </dev/null 2>&1 | grep -E "send failed to" | tail -n 30 | mask || true
           echo "=== outbox: files waiting for the hub ==="
           dcx whatsapp-service sh -c 'find /app/upload_queue -type f -name "*.json" | wc -l' || true
           echo "=== extension-service privacy errors, last 24h ==="

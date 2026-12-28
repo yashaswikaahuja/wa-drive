@@ -29,7 +29,19 @@ export function waNumber(phone: string, opts: { exact?: boolean } = {}): string 
   return d.length >= 11 && d.length <= 13 ? d : null;
 }
 
-async function post(base: string, path: string, body: unknown, timeoutMs: number): Promise<SendOutcome> {
+/** The WhatsApp service's error text as it may be logged: digit runs masked, at most 160 characters. */
+export function safeDetail(v: unknown): string {
+  return String(v ?? '').replace(/\d{5,}/g, (d) => '***' + d.slice(-4)).slice(0, 160);
+}
+
+/** Why a send failed, for the log (never the text or the file): the instance host, HTTP status and reason. */
+function logFailure(base: string, number: string, code: string, detail: string) {
+  let host = base;
+  try { host = new URL(base).host; } catch {}
+  console.warn(`[WhatsApp] send to ${maskPhone(number)} via ${host} not sent: ${code}${detail ? ` (${detail})` : ''}`);
+}
+
+async function post(base: string, path: string, body: unknown, timeoutMs: number, number = ''): Promise<SendOutcome> {
   let r: Response;
   try {
     r = await fetch(base + path, {
@@ -40,12 +52,15 @@ async function post(base: string, path: string, body: unknown, timeoutMs: number
     });
   } catch (e: any) {
     // A timeout (or a dropped connection) after the request left: it may have been sent.
-    return { ok: false, code: e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'send_unknown' : 'send_failed' };
+    const code = e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'send_unknown' : 'send_failed';
+    logFailure(base, number, code, safeDetail(e?.cause?.code || e?.code || e?.message));
+    return { ok: false, code };
   }
   const out: any = await r.json().catch(() => ({}));
   if (r.ok && out?.ok) return { ok: true };
-  if (/not connected/i.test(String(out?.error || ''))) return { ok: false, code: 'not_connected' };
-  return { ok: false, code: 'send_failed' };
+  const code = /not connected/i.test(String(out?.error || '')) ? 'not_connected' : 'send_failed';
+  logFailure(base, number, code, `HTTP ${r.status}${out?.error ? ': ' + safeDetail(out.error) : ''}`);
+  return { ok: false, code };
 }
 
 /**
@@ -75,9 +90,8 @@ export function createSender(waBase: Base, opts: { exact?: boolean; guardDuplica
     if (!number || !text.trim() || text.length > MAX_TEXT_LENGTH) return { ok: false, code: 'invalid_arguments' };
     const key = keyOf(workspaceId, number, 'text:' + text);
     if (seen(key)) return { ok: false, code: 'duplicate' };
-    const out = await post(await waBase(workspaceId), `/sessions/${workspaceId}/send`, { phone: number, message: text }, timeoutMs);
+    const out = await post(await waBase(workspaceId), `/sessions/${workspaceId}/send`, { phone: number, message: text }, timeoutMs, number);
     remember(key, out);
-    if (!out.ok) console.warn(`[WhatsApp] text to ${maskPhone(number)} not sent: ${out.code}`);
     return out;
   }
 
@@ -98,9 +112,8 @@ export function createSender(waBase: Base, opts: { exact?: boolean; guardDuplica
       mimeType: String(file.mimeType || 'application/octet-stream').slice(0, 100),
       dataBase64: file.buffer.toString('base64'),
       ...(caption ? { caption } : {}),
-    }, timeoutMs);
+    }, timeoutMs, number);
     remember(key, out);
-    if (!out.ok) console.warn(`[WhatsApp] file to ${maskPhone(number)} not sent: ${out.code}`);
     return out;
   }
 
