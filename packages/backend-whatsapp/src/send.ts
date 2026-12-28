@@ -17,7 +17,7 @@ export const DUPLICATE_WINDOW_MS = 10 * 60_000;
 
 export type SendOutcome =
   | { ok: true }
-  | { ok: false; code: 'not_connected' | 'send_failed' | 'send_unknown' | 'duplicate' | 'too_large' | 'invalid_arguments' };
+  | { ok: false; code: 'not_connected' | 'not_on_whatsapp' | 'send_failed' | 'send_unknown' | 'duplicate' | 'too_large' | 'invalid_arguments' };
 
 type Base = (workspaceId: string) => Promise<string>;
 
@@ -58,7 +58,8 @@ async function post(base: string, path: string, body: unknown, timeoutMs: number
   }
   const out: any = await r.json().catch(() => ({}));
   if (r.ok && out?.ok) return { ok: true };
-  const code = /not connected/i.test(String(out?.error || '')) ? 'not_connected' : 'send_failed';
+  const err = String(out?.error || '');
+  const code = /not connected/i.test(err) ? 'not_connected' : /not on whatsapp/i.test(err) ? 'not_on_whatsapp' : 'send_failed';
   logFailure(base, number, code, `HTTP ${r.status}${out?.error ? ': ' + safeDetail(out.error) : ''}`);
   return { ok: false, code };
 }

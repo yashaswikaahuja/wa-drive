@@ -97,7 +97,7 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
     (`admin_only_for_messages` in `src/admin.ts`), even their own session's.
   - Audit: ids, the phone's last 4 digits, lengths and the SHA-256 of the text or caption
     (`textSha256`, `captionSha256`), never the text. Sender answers `send_unknown` (timed out,
-    may have gone) and `duplicate` pass through.
+    may have gone), `duplicate` and `not_on_whatsapp` pass through.
   Tests: `src/whatsapp-tools.test.ts`, `src/admin.test.ts`.
 - **Jobs tools** (`src/jobs-tools.ts`): `hub_list_services`, `hub_list_jobs` (read; ids and
   statuses, no names or notes) and the writes `hub_create_job`, `hub_update_job` (file_changes

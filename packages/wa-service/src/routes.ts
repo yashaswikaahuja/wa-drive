@@ -23,11 +23,15 @@ export function jsonExceptSendFile() {
   return (req: any, res: any, next: any) => (String(req.path || '').endsWith('/send-file') ? next() : json(req, res, next));
 }
 
+/** Default: the phone JID (the service's old behaviour); createApp passes the LID-aware resolveSendJid. */
+const phoneJid = async (_ws: string, _socket: unknown, phone: unknown) => ({ jid: String(phone ?? '').replace(/[^0-9]/g, '') + '@s.whatsapp.net', via: 'phone' });
+
 export function registerRoutes(app: any, {
   config,
   sessions,
   startSession,
-  stopSession
+  stopSession,
+  sendJid = phoneJid,
 }: any) {
   const { SERVICE_SECRET } = config;
 
@@ -95,10 +99,11 @@ export function registerRoutes(app: any, {
     const { phone, message } = req.body;
     if (!phone || !message) return res.status(400).json({ error: 'phone and message required' });
     try {
-      const jid = phone.replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+      const { jid } = await sendJid(req.params.workspaceId, session.socket, phone);
       await session.socket.sendMessage(jid, { text: message });
       res.json({ ok: true });
     } catch (e: any) {
+      if (e?.message === 'not_on_whatsapp') { logSendFailure(req.params.workspaceId, phone, 'not on WhatsApp'); return res.status(400).json({ error: 'Not on WhatsApp' }); }
       const why = safeSendError(e);
       logSendFailure(req.params.workspaceId, phone, why);
       res.status(500).json({ error: why });
@@ -117,13 +122,14 @@ export function registerRoutes(app: any, {
     const mime = String(mimeType || 'application/octet-stream');
     const text = caption ? String(caption).slice(0, 2000) : undefined;
     try {
-      const jid = String(phone).replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+      const { jid } = await sendJid(req.params.workspaceId, session.socket, phone);
       const content = /^image\/(jpeg|png|webp)$/.test(mime)
         ? { image: data, mimetype: mime, ...(text ? { caption: text } : {}) }
         : { document: data, mimetype: mime, fileName: String(fileName || 'document').slice(0, 120), ...(text ? { caption: text } : {}) };
       await session.socket.sendMessage(jid, content);
       res.json({ ok: true });
     } catch (e: any) {
+      if (e?.message === 'not_on_whatsapp') { logSendFailure(req.params.workspaceId, phone, 'not on WhatsApp'); return res.status(400).json({ error: 'Not on WhatsApp' }); }
       const why = safeSendError(e);
       logSendFailure(req.params.workspaceId, phone, why);
       res.status(500).json({ error: why });

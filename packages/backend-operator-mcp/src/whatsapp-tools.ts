@@ -178,7 +178,7 @@ export const WHATSAPP_TOOLS = [
   },
   {
     name: 'hub_send_whatsapp',
-    description: `Send a WhatsApp text from the cafe's number to a customer: personId or phone; either way the number must have sent this cafe files on WhatsApp (a chat exists), else no_whatsapp_chat. Use it to ask for a missing document, a detail or a payment, or to say the work is done. Write plainly and briefly; never include OTPs, passwords, or another customer's details. The message cannot be taken back. ${GATE} Errors: writes_disabled, messages_grant_required, person_not_found, no_whatsapp_chat, recipient_limit, duplicate, not_connected, send_failed, send_unknown.`,
+    description: `Send a WhatsApp text from the cafe's number to a customer: personId or phone; either way the number must have sent this cafe files on WhatsApp (a chat exists), else no_whatsapp_chat. Use it to ask for a missing document, a detail or a payment, or to say the work is done. Write plainly and briefly; never include OTPs, passwords, or another customer's details. The message cannot be taken back. ${GATE} Errors: writes_disabled, messages_grant_required, person_not_found, no_whatsapp_chat, recipient_limit, duplicate, not_connected, not_on_whatsapp, send_failed, send_unknown.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -194,7 +194,7 @@ export const WHATSAPP_TOOLS = [
   },
   {
     name: 'hub_send_file',
-    description: `Send one stored file (a filled form, a receipt, a document) on WhatsApp to the customer phone it belongs to, with an optional caption. It can go only to that file's own phone, and only if that phone has a WhatsApp chat with the cafe. Images go as photos, other files as documents, at most 16 MB. ${GATE} Errors: writes_disabled, messages_grant_required, not_found, no_phone, no_whatsapp_chat, too_large, drive_not_connected, recipient_limit, duplicate, not_connected, send_failed, send_unknown.`,
+    description: `Send one stored file (a filled form, a receipt, a document) on WhatsApp to the customer phone it belongs to, with an optional caption. It can go only to that file's own phone, and only if that phone has a WhatsApp chat with the cafe. Images go as photos, other files as documents, at most 16 MB. ${GATE} Errors: writes_disabled, messages_grant_required, not_found, no_phone, no_whatsapp_chat, too_large, drive_not_connected, recipient_limit, duplicate, not_connected, not_on_whatsapp, send_failed, send_unknown.`,
     inputSchema: {
       type: 'object',
       properties: { fileId: { type: 'string' }, caption: { type: 'string', maxLength: MAX_MESSAGE } },
