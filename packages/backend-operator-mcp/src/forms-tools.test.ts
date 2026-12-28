@@ -111,7 +111,7 @@ test('hub_search_forms: matches by text, escapes LIKE wildcards, returns the req
 
 test('hub_form_readiness: missing fields and documents for one person, closest to ready first', async () => {
   const d = await call('hub_form_readiness', { personId: P1 });
-  assert.deepEqual(keysCall, [WS, '9000000001', 'Test Person', {}], 'the person in the caller workspace');
+  assert.deepEqual(keysCall, [WS, '9000000001', 'Test Person', {}, P1], 'the person in the caller workspace, by id too');
   assert.deepEqual(d.documentTypes, ['aadhaar', 'marksheet_10th'], 'tag used when no type; other ignored');
   assert.deepEqual(d.forms.map((f: any) => [f.shortName, f.percent, f.documentsReady]), [['PAN', 100, true], ['SSC CHSL', 67, false]], 'percent counts fields only, as the Hub');
   const ssc = d.forms[1];

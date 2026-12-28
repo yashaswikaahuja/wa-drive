@@ -69,7 +69,7 @@ async function formReadiness(ctx: ToolContext, a: any): Promise<ToolResult> {
   const fn = ctx.services?.profileFieldKeys;
   if (!fn) throw new ToolError('not_available');
   const p = people[0];
-  const have = new Set(await fn(ctx.op.workspaceId, String(p.phone || ''), String(p.display_label || p.name || ''), p.data || {}));
+  const have = new Set(await fn(ctx.op.workspaceId, String(p.phone || ''), String(p.display_label || p.name || ''), p.data || {}, String(p.id)));
   // Document types of the person's files. A tag a person set (tagByOperator) that is a seed label
   // wins over the extracted type, as it does in the File Manager; else the extracted type, else
   // the tag's type.

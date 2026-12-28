@@ -51,6 +51,12 @@ jobs:
           echo "=== WhatsApp send errors, last 24h (masked; why a hub_send_whatsapp / hub_send_file failed) ==="
           docker compose logs --timestamps --since 24h backend </dev/null 2>&1 | grep -E "\[WhatsApp\] send to" | tail -n 30 | mask || true
           docker compose logs --timestamps --since 24h whatsapp-service </dev/null 2>&1 | grep -E "send failed to" | tail -n 30 | mask || true
+          echo "=== AI tool calls, last 2h (tool, outcome, ids and field names only) ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT to_char(created_at,'HH24:MI:SS') t, tool, outcome, left(coalesce(details::text,''),160) details FROM operator_mcp_audit WHERE workspace_id::text LIKE '${WS}%' AND created_at > now() - interval '2 hours' ORDER BY created_at;\"" | mask || true
+          echo "=== saved profile field names of people changed in the last 2h (no values) ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT left(id::text,8) id, to_char(updated_at,'HH24:MI:SS') t, deleted_at IS NOT NULL deleted, (SELECT string_agg(k || ':' || coalesce(data->k->>'source',''), ',') FROM jsonb_object_keys(coalesce(data,'{}'::jsonb)) k) saved_keys FROM profiles WHERE workspace_id::text LIKE '${WS}%' AND updated_at > now() - interval '2 hours';\"" || true
+          echo "=== filed files whose readings are not under their person (counts; readiness and profiles miss them) ==="
+          dcx postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"SELECT count(*) filed_with_readings, count(*) FILTER (WHERE c.phone IS DISTINCT FROM p.primary_contact_phone) phone_differs, count(*) FILTER (WHERE c.person_key IS DISTINCT FROM regexp_replace(lower(coalesce(p.display_label, p.name, '')), '[^a-z\\u0900-\\u097F]', '', 'g')) key_differs, count(*) FILTER (WHERE c.person_key IS NULL) key_missing FROM drive_files f JOIN profiles p ON p.id = f.person_id AND p.workspace_id = f.workspace_id JOIN extraction_cache c ON c.file_id = f.id AND c.workspace_id = f.workspace_id WHERE f.workspace_id::text LIKE '${WS}%' AND p.deleted_at IS NULL;\"" || true
           echo "=== outbox: files waiting for the hub ==="
           dcx whatsapp-service sh -c 'find /app/upload_queue -type f -name "*.json" | wc -l' || true
           echo "=== extension-service privacy errors, last 24h ==="

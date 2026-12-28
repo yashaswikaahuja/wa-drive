@@ -145,6 +145,15 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   phone is still an unresolved LID, or whose name lookup failed, stays unchecked and is retried,
   at most 5 times via `person_filing_attempts`, failing rows sorted last so they cannot stall it);
   `PERSON_BACKFILL=0` turns it off.
+- **A person's readings follow the filing** (`deriveProfile(..., { personId })`, `PERSON_READINGS_SQL`, Dec 2026):
+  with the person's id, the profile reads every extraction of a file filed under that person, plus a
+  phone + person-key match only for a file not filed under someone else. It used to match by key
+  alone, so readings of moved files, renamed people, or readings saved without a key or under
+  another phone spelling were missing (about half the filed files in one cafe). Without personId
+  the old rule applies. Callers: the person page and `PATCH /persons/:id` (backend-customers),
+  `/forms/readiness` (backend-forms), `hub_form_readiness` (backend-operator-mcp). The extension's
+  fill planner has its own copy (svc-fill-planner). DB tests in `src/rerun.integration.test.ts`.
+
 - **Reading keys follow the filing** (`syncReadingKeys`, `src/reading-keys.ts`, Dec 2026): readings are
   found by phone + person key, which had drifted from the filing (about half of one cafe's filed
   files). The filed person's phone and key are now written onto the readings of firmly filed files

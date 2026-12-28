@@ -24,6 +24,8 @@ let setOperatorTag: (f: string, w: string, t: string) => Promise<boolean>;
 let upsertProfileFromExtraction: (w: string, phone: string, s: any, f?: string) => Promise<string | null>;
 let OPERATOR_MARK_SQL: string;
 let OPERATOR_TAG_SQL: string;
+let deriveProfile: (w: string, phone: string, key: string, overrides?: any, opts?: { personId?: string | null }) => Promise<Record<string, any>>;
+
 let syncReadingKeys: (q: any, w: string, s: { fileIds?: string[]; personIds?: string[] }) => Promise<number>;
 let PERSON_KEY_SQL: (a: string) => string;
 
@@ -37,6 +39,7 @@ before(async () => {
   core.setPool(core.createPool());
   ({ saveRerunResult, upsertProfileFromExtraction, cacheExtraction } = await import('./extraction.js'));
   ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
+  ({ deriveProfile } = await import('./deriveProfile.js'));
   ({ syncReadingKeys, PERSON_KEY_SQL } = await import('./reading-keys.js'));
   await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles, extraction_jobs');
   // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
@@ -476,6 +479,48 @@ test('the re-queue write: new jobs inserted, finished ones reset, live ones and 
   assert.deepEqual([jobs.get('ap-pending').status, jobs.get('ap-pending').attempts, jobs.get('ap-pending').last_error], ['pending', 3, 'old error'], 'pending: untouched');
   assert.deepEqual([jobs.get('ap-live').status, jobs.get('ap-live').attempts], ['processing', 3], 'live worker: untouched');
   assert.equal(jobs.has('ap-drive-id'), false, 'other Google id: not inserted');
+});
+
+// deriveProfile with personId: the filing is the truth (PERSON_READINGS_SQL). Made-up values.
+const DP_PHONE = '919000000071';
+const A = '00000000-0000-4000-8000-00000000a001';
+const B = '00000000-0000-4000-8000-00000000b001';
+async function reading(id: string, opts: { person?: string | null; phone?: string | null; key?: string | null; ws?: string; fields: Record<string, string> }) {
+  const ws = opts.ws ?? WS;
+  await core.pool.query('INSERT INTO drive_files (id, workspace_id, person_id, customer_id) VALUES ($1, $2, $3, $4)', [id, ws, opts.person ?? null, DP_PHONE]);
+  const suggested: any = { document_type: { value: 'aadhaar' } };
+  for (const [k, v] of Object.entries(opts.fields)) suggested[k] = { value: v, confidence: 0.9, documentType: 'aadhaar', documentId: id };
+  await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested, person_key, phone) VALUES ($1, $2, $3, $4, $5)',
+    [id, ws, JSON.stringify(suggested), opts.key ?? null, opts.phone ?? null]);
+}
+const keysOf = (p: Record<string, any>) => Object.keys(p).filter((k) => k !== 'phone').sort();
+
+test('deriveProfile with personId: a filed reading without a key or under another phone spelling counts', { skip }, async () => {
+  await reading('dp-nokey', { person: A, phone: null, key: null, fields: { father_name: 'Test Father' } });
+  await reading('dp-phone', { person: A, phone: '9000000071', key: 'testa', fields: { address: 'Test Address' } });
+  const before = await deriveProfile(WS, DP_PHONE, 'testa', {});
+  assert.deepEqual(keysOf(before), [], 'by key alone both are missed (the old rule)');
+  const after = await deriveProfile(WS, DP_PHONE, 'testa', {}, { personId: A });
+  assert.deepEqual(keysOf(after), ['address', 'father_name']);
+});
+
+test('deriveProfile with personId: a reading moved to another person leaves this one', { skip }, async () => {
+  await reading('dp-moved', { person: B, phone: DP_PHONE, key: 'testa', fields: { dob: '01/01/2000' } });
+  await reading('dp-own', { person: null, phone: DP_PHONE, key: 'testa', fields: { gender: 'Female' } });
+  const a = await deriveProfile(WS, DP_PHONE, 'testa', {}, { personId: A });
+  assert.equal('dob' in a, false, 'filed under B now');
+  assert.equal(a.gender?.value, 'Female', 'an unfiled reading under the key still counts');
+  const b = await deriveProfile(WS, DP_PHONE, 'testb', {}, { personId: B });
+  assert.equal(b.dob?.value, '01/01/2000', 'B gets it through the filing, under any key');
+});
+
+test('deriveProfile with personId: another workspace is never read; saved values still win', { skip }, async () => {
+  await reading('dp-other-ws', { person: A, phone: DP_PHONE, key: 'testa', ws: OTHER_WS, fields: { pincode: '000001' } });
+  const a = await deriveProfile(WS, DP_PHONE, 'testa', { father_name: { value: 'Saved Father', source: 'manual' } }, { personId: A });
+  assert.equal('pincode' in a, false);
+  assert.equal(a.father_name.value, 'Saved Father');
+  const bad = await deriveProfile(WS, DP_PHONE, 'testa', {}, { personId: 'not-a-uuid' });
+  assert.equal('father_name' in bad, false, 'a bad id falls back to the old rule');
 });
 
 // Reading keys follow the filing (reading-keys.ts, migration 034). Made-up names and numbers.
