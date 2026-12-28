@@ -5,6 +5,7 @@
  */
 import { DOC_TYPE_LABELS } from '@cybercontrol/backend-documents';
 import type { DocumentResult, HubServices } from './services.js';
+import type { PrintOptions } from './print-doc.js';
 
 type Rows = { rows: any[] };
 export interface DocumentDeps {
@@ -21,7 +22,20 @@ export interface DocumentDeps {
   setTag: (fileId: string, workspaceId: string, tag: string) => Promise<boolean>;
   /** The file's size in Drive (bytes), read before downloading it; null when Drive doesn't say. */
   size?: (drive: any, googleId: string) => Promise<number | null>;
+  /** PDF pages as JPEGs (backend-documents renderPdfPages). */
+  renderPdf?: (buffer: Buffer, opts: { maxPages: number; maxPx: number }) => Promise<Buffer[]>;
+  /** Print Doc's composer (print-doc.ts composePrintPdf). */
+  compose?: (images: Buffer[], opts: PrintOptions) => Promise<{ pdf: Buffer; pages: number }>;
+  /** Upload a new file to the workspace's Drive (backend-drive uploadFileToDrive). */
+  upload?: (drive: any, buffer: Buffer, fileName: string, mimeType: string, phone: string, by: string) => Promise<{ fileId: string }>;
+  /** Remove a Drive file this code just uploaded (when its Hub row could not be written). */
+  removeUpload?: (drive: any, fileId: string) => Promise<unknown>;
 }
+
+/** Print Doc pages at most (PDF pages count one each). */
+export const MAX_PRINT_PAGES = 20;
+/** Longest side of a rendered PDF page for Print Doc (about 200 dpi on A4). */
+export const PRINT_PAGE_PX = 2400;
 
 /** WhatsApp's document limit as the sender enforces it (backend-whatsapp MAX_FILE_BYTES). */
 export const MAX_SEND_BYTES = 16 * 1024 * 1024;
@@ -31,7 +45,7 @@ const fieldCount = (s: any) => Object.keys(s || {}).filter((k) => !META_KEYS.has
 /** A tag that is a real choice (not empty, not the Hub's "Needs type"). */
 const realTag = (t: unknown): t is string => typeof t === 'string' && t.trim() !== '' && t !== 'Needs type';
 
-export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServices, 'setDocumentType' | 'setTag' | 'rereadFile' | 'fileForSend'>> {
+export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServices, 'setDocumentType' | 'setTag' | 'rereadFile' | 'fileForSend' | 'makePrintDoc' | 'saveGeneratedFile'>> {
   /** A workspace file's row and bytes (same lookup as POST /api/process/set-document-type). */
   async function loadFile(workspaceId: string, fileId: string) {
     const { rows } = await d.q(
@@ -66,6 +80,64 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
       return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
     },
     setTag: (workspaceId, fileId, tag) => d.setTag(fileId, workspaceId, tag),
+    /**
+     * Print Doc from stored files: each file read once (a repeated id is a copy of the same pages),
+     * a PDF rendered at most PRINT_PAGE_PX on its long side, at most MAX_PRINT_PAGES pages. Any
+     * failure to read or render an input is unreadable_file; Drive not connected is its own code.
+     */
+    async makePrintDoc(workspaceId, fileIds, opts) {
+      if (!d.renderPdf || !d.compose) return { ok: false, code: 'not_available' };
+      const pagesOf = new Map<string, Buffer[]>();
+      const images: Buffer[] = [];
+      try {
+        for (const id of fileIds) {
+          let pages = pagesOf.get(id);
+          if (!pages) {
+            const f = await loadFile(workspaceId, id);
+            if (!f) return { ok: false, code: 'file_not_found' };
+            const { buffer } = await f.download();
+            pages = buffer.subarray(0, 4).toString('latin1') === '%PDF'
+              ? await d.renderPdf(buffer, { maxPages: MAX_PRINT_PAGES - images.length + 1, maxPx: PRINT_PAGE_PX })
+              : [buffer];
+            pagesOf.set(id, pages);
+          }
+          images.push(...pages);
+          if (images.length > MAX_PRINT_PAGES) return { ok: false, code: 'too_many_pages' };
+        }
+        const out = await d.compose(images, opts);
+        return { ok: true, pdf: out.pdf, pages: out.pages };
+      } catch (e: any) {
+        if (e?.message === 'drive_not_connected') return { ok: false, code: 'drive_not_connected' };
+        console.warn('[OperatorMcp] print doc not made:', e?.message);
+        return { ok: false, code: 'unreadable_file' };
+      }
+    },
+
+    /**
+     * Save a generated file (Print Doc) as a new file of the phone, as POST /api/customers/upload
+     * does (provenance in source / source_metadata), filed to the person as the operator's choice
+     * when one was found. If the Hub row can't be written, the uploaded Drive file is removed, so
+     * no file with a shared link is left without a Hub row.
+     */
+    async saveGeneratedFile(workspaceId, file) {
+      if (!d.upload) throw new Error('not_available');
+      const drive = await d.drive(workspaceId);
+      if (!drive) throw new Error('drive_not_connected');
+      const { fileId } = await d.upload(drive, file.buffer, file.fileName, file.mimeType, file.phone, 'Print Doc');
+      try {
+        await d.q(
+          `INSERT INTO drive_files(id, workspace_id, file_name, customer_id, customer_name, file_url, uploaded_at, source, source_metadata, mime_type, drive_file_id, person_id, person_source)
+           VALUES($1,$2,$3,$4,'',$5,now(),$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING`,
+          [fileId, workspaceId, file.fileName, file.phone, `https://drive.google.com/thumbnail?id=${fileId}&sz=w200`, file.source,
+            JSON.stringify(file.metadata), file.mimeType, fileId, file.personId, file.personId ? 'operator' : null],
+        );
+      } catch (e) {
+        await Promise.resolve(d.removeUpload?.(drive, fileId)).catch((err: any) => console.warn('[OperatorMcp] print doc upload left in Drive:', err?.message));
+        throw e;
+      }
+      return { fileId: String(fileId) };
+    },
+
     /** The bytes to send on WhatsApp. The size is checked in Drive first, so a file over the limit
      *  is never downloaded (and checked again after, when Drive gave no size). */
     async fileForSend(workspaceId, fileId) {

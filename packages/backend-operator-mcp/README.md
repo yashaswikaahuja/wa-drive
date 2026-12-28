@@ -105,6 +105,26 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   backend-jobs' `listServices`, `listJobs`, `createJob`, `updateJobStatus`, passed by apps/backend.
   Dispatch is not a tool (its answer carries the person's saved values in clear).
   Test: `src/jobs-tools.test.ts`.
+- **Print Doc** (`src/print-doc.ts`, `src/print-tools.ts`): `hub_make_print_doc` puts 1-10 files of
+  one customer phone on paper as one PDF, without hand edits: `fit` (one file or PDF page per A4
+  or 4x6 page, 10 mm margin) or `cards` (ID cards at 85.6 x 54 mm on A4, up to 4 per sheet), with
+  an optional `clean` (greyscale, normalised contrast). `composePrintPdf` uses sharp and pdf-lib
+  (added at the version backend-drive uses); PDF inputs are rendered with backend-documents'
+  `renderPdfPages`; at most 20 pages. The result is saved to Drive as a `printdoc` file of that
+  phone (`saveGeneratedFile`, as `POST /api/customers/upload` with `person_source = 'operator'`
+  when every input is one person's) and is not read again. Whiteout, text, drawing and hand
+  cropping stay in the Hub's Print Doc (packages/media-tools, unchanged). Write gate and limit.
+  - The work is `makePrintDoc` / `saveGeneratedFile` in `src/doc-services.ts`: each input is read
+    once (a repeated id is a copy), a PDF page is rendered at most 2400 px on its long side, and any
+    read or render failure is `unreadable_file` (`drive_not_connected` apart). If the Hub row
+    can't be written after the upload, the Drive file is removed.
+  - Untrusted images (`preparePage`): only JPEG, PNG, WebP, HEIF, TIFF and GIF, at most 50 MP decoded.
+  - Not the Hub's output: A4 portrait or 4x6 landscape only, about 200 dpi, cards 12 mm apart with
+    no cut lines, `clean` is a contrast stretch. Real-size cards need an input cropped to the card.
+  - Every Drive upload gets an "anyone with the link" reader permission (backend-drive, existing
+    behaviour), so an AI-made ID-card sheet has a shared link too: a follow-up.
+  Tests: `src/print-doc.test.ts` (real sharp + pdf-lib), `src/print-tools.test.ts`,
+  `src/doc-services.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

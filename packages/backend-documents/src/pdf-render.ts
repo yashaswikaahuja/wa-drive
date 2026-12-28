@@ -33,6 +33,9 @@ export interface RenderOptions {
   dpi?: number;
   maxPages?: number;
   timeoutMs?: number;
+  /** Longest side of a rendered page in pixels (pdftoppm -scale-to): bounds a huge page, which at
+   *  the dpi alone could be any size. Unset: the dpi decides. */
+  maxPx?: number;
   /** Executable and leading args; tests swap in a fake renderer. */
   command?: { bin: string; prefixArgs?: string[] };
 }
@@ -59,7 +62,8 @@ export async function renderPdfPages(buffer: Buffer, opts: RenderOptions = {}): 
     const pdf = join(dir, 'in.pdf');
     await writeFile(pdf, buffer);
     const out = join(dir, 'page');
-    await run(bin, [...prefixArgs, '-jpeg', '-r', String(dpi), '-f', '1', '-l', String(maxPages), pdf, out], timeoutMs);
+    const size = opts.maxPx ? ['-scale-to', String(Math.floor(opts.maxPx))] : ['-r', String(dpi)];
+    await run(bin, [...prefixArgs, '-jpeg', ...size, '-f', '1', '-l', String(maxPages), pdf, out], timeoutMs);
     // pdftoppm writes page-1.jpg … or page-01.jpg when it zero-pads.
     const pages = (await readdir(dir))
       .map((f) => ({ f, n: Number(/^page-(\d+)\.jpg$/.exec(f)?.[1]) }))

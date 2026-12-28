@@ -146,6 +146,11 @@ cannot start or re-queue a job (that would allow a second dispatch). Jobs share 
 grant with the other changes: accepted, since a job is bookkeeping and a second grant kind would
 add an approval step for little gain.
 
+Print Doc (Dec 2026): `hub_make_print_doc` composes one customer's files into a PDF on the server
+(fit on A4 or 4x6, or ID cards at real size on A4, optional clean filter) and saves it as a new
+file of that customer, behind the `file_changes` gate. It never mixes two phones. Hand edits
+(whiteout, text, drawing, cropping) stay in the Hub screen; printing needs the cafe's printer.
+
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
 operator, who is also the person running the AI app. A `file_changes` request and a data request

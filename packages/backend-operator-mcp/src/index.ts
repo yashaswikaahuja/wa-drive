@@ -1,5 +1,6 @@
 import { pool, authMiddleware } from '@cybercontrol/backend-core';
-import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag } from '@cybercontrol/backend-drive';
+import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag, uploadFileToDrive } from '@cybercontrol/backend-drive';
+import { composePrintPdf } from './print-doc.js';
 import {
   loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
   cacheExtraction, deriveProfile,
@@ -58,6 +59,10 @@ const documentDeps: DocumentDeps = {
   extract: extractFromBuffer,
   cache: cacheExtraction,
   setTag: setOperatorTag,
+  renderPdf: (buffer, o) => renderPdfPages(buffer, { maxPages: o.maxPages, maxPx: o.maxPx }),
+  compose: composePrintPdf,
+  upload: (drive, buffer, fileName, mimeType, phone, by) => uploadFileToDrive(drive, buffer, fileName, mimeType, phone, by),
+  removeUpload: (drive, fileId) => drive.files.delete({ fileId, supportsAllDrives: true }),
   async size(drive, googleId) {
     const r = await drive.files.get({ fileId: googleId, fields: 'size', supportsAllDrives: true });
     const n = Number(r?.data?.size);
