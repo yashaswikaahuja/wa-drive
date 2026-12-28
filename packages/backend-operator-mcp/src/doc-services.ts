@@ -13,7 +13,7 @@ export interface DocumentDeps {
   download: (drive: any, googleId: string) => Promise<Buffer>;
   applyType: (opts: {
     fileId: string; workspaceId: string; documentType: string; phone?: string | null; operatorId?: string | null;
-    via?: 'ai'; download: () => Promise<{ buffer: Buffer }>;
+    via?: 'ai'; keepTag?: boolean; download: () => Promise<{ buffer: Buffer }>;
   }) => Promise<{ suggested: any; needsType: boolean }>;
   cached: (fileId: string, workspaceId: string) => Promise<any>;
   extract: (buffer: Buffer, fileId: string, opts: { workspaceId: string }) => Promise<{ suggested: any; needsType?: boolean }>;
@@ -85,13 +85,14 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
       const operatorType = dt?.source === 'operator' ? String(dt.value || '') : '';
       if (operatorType) {
         // Keep the operator's type: read again as that type, with the operator's marks and filing.
-        // applyType writes the type's label as the tag, so a tag a person set by hand is put back.
+        // applyType writes the type's label as the tag; a tag a person set by hand is kept instead
+        // (keepTag: the tag is not written at all, so nothing can be lost between two writes).
+        const label = DOC_TYPE_LABELS[operatorType] || operatorType;
+        const keepTag = realTag(f.tag) && f.tag !== label;
         const r = await d.applyType({
           fileId: f.id, workspaceId, documentType: operatorType, phone: f.phone, operatorId: dt.correctedBy ?? null,
-          ...(dt.via === 'ai' ? { via: 'ai' as const } : {}), download: f.download,
+          ...(dt.via === 'ai' ? { via: 'ai' as const } : {}), ...(keepTag ? { keepTag: true } : {}), download: f.download,
         });
-        const label = DOC_TYPE_LABELS[operatorType] || operatorType;
-        if (realTag(f.tag) && f.tag !== label) await d.setTag(f.id, workspaceId, f.tag);
         return { documentType: operatorType, tag: await tagOf(workspaceId, f.id), needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
       }
       // As POST /api/process/extract with force: classify and extract, then cache (the cache keeps operator tags).

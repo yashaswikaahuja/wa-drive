@@ -150,7 +150,9 @@ jobs:
           # applyConfirmedDocumentType, recorded from Dec 2026 on). Window: when the operator set it.
           key_of() { echo "CASE WHEN $1 IN (SELECT k FROM ${SEEDS} t(k,label)) THEN $1 ELSE 'learned: ' || ($(cat_of "$1")) END"; }
           AIG="c.suggested->'document_type'->'aiGuess'"
+          # A type an AI app set through the Hub tools (via 'ai') is not an operator's answer: left out.
           OPF="f.workspace_id::text LIKE '${WS}%' AND c.suggested->'document_type'->>'source'='operator' AND ${AIG} IS NOT NULL
+               AND coalesce(c.suggested->'document_type'->>'via', '') <> 'ai'
                AND (c.suggested->'document_type'->>'correctedAt')::timestamptz > now() - interval '${DAYS} days'"
           AI_UNSURE="coalesce((${AIG}->>'needsType')::boolean,false)"
 
