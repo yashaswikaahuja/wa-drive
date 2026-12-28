@@ -2,7 +2,8 @@
  * Document tools: what an operator does with one file's type and tag in the Hub (DocTypePicker,
  * the tag editor, "Read again"). hub_list_document_types is read-only; the others are write
  * tools behind the same gate as hub_move_files (writes switch + this session's file_changes
- * approval) and audited with the file's previous type and tag, so a change can be undone.
+ * approval) and audited with the file's previous type and tag (a type and a seed tag can be put
+ * back; a custom tag only shows as otherTag, and a re-read's earlier fields are not kept).
  *
  * No new types or tags: an AI picks a seed type or a type this cafe already has, and a seed tag
  * or a tag this cafe already uses. Free invention would scatter near-duplicates ("Salary Slip",
@@ -10,7 +11,10 @@
  *
  * Learned types and custom tags are free text (a tag can hold a customer's name): they are listed
  * and returned in clear only with the customer_identity review grant, and always inside an
- * "untrusted" object. A type or tag a person chose is not replaced unless the call says so.
+ * "untrusted" object. A type or tag a person chose is not replaced unless the call says so
+ * (replaceOperatorChoice). That flag is the AI's to pass, so it is a speed bump against a careless
+ * call, not a barrier against a steered one; the audit records it. A type an AI set (via 'ai') is
+ * the AI's own work and can be corrected without it.
  */
 import { DOC_TYPES, DOC_TYPE_LABELS, normalizeDocTypeKey } from '@cybercontrol/backend-documents';
 import { TAG_MAX_LENGTH, tagLength } from '@cybercontrol/backend-drive';
@@ -87,14 +91,15 @@ function present(ctx: ToolContext, out: { documentType: string | null; tag: stri
 async function current(ctx: ToolContext, fileId: string) {
   const { rows } = await ctx.q(
     `SELECT f.tag, c.suggested->'document_type'->>'value' AS type, c.suggested->'document_type'->>'source' AS source,
-            coalesce(c.suggested->'document_type'->>'tagByOperator', '') = 'true' AS tag_by_operator
+            coalesce(c.suggested->'document_type'->>'tagByOperator', '') = 'true' AS tag_by_operator,
+            c.suggested->'document_type'->>'via' AS via
        FROM drive_files f LEFT JOIN extraction_cache c ON c.file_id = f.id AND c.workspace_id = f.workspace_id
       WHERE f.workspace_id = $1 AND f.id = $2`,
     [ctx.op.workspaceId, fileId],
   );
   if (!rows.length) throw new ToolError('not_found');
   const r = rows[0];
-  return { tag: r.tag ?? null, documentType: r.type ?? null, source: r.source ?? null, tagByOperator: !!r.tag_by_operator };
+  return { tag: r.tag ?? null, documentType: r.type ?? null, source: r.source ?? null, tagByOperator: !!r.tag_by_operator, via: r.via ?? null };
 }
 
 /** A Drive that is not connected is its own answer (the file can't be read), not a hub_error. */
@@ -106,7 +111,7 @@ async function driveCall<T>(p: Promise<T>): Promise<T> {
 }
 
 /** For the audit row: ids and type keys only. A tag that is not a seed label can be model text, so only a seed tag is kept. */
-function auditPrevious(b: { tag: string | null; documentType: string | null; source: string | null; tagByOperator?: boolean }) {
+function auditPrevious(b: { tag: string | null; documentType: string | null; source: string | null; tagByOperator?: boolean; via?: string | null }) {
   return { documentType: b.documentType, source: b.source, tag: b.tag && SEED_TAGS.has(b.tag) ? b.tag : null, otherTag: !!b.tag && !SEED_TAGS.has(b.tag) };
 }
 
@@ -133,8 +138,12 @@ async function setDocumentType(ctx: ToolContext, a: any): Promise<ToolResult> {
   const replace = argBool(a, 'replaceOperatorChoice') === true;
   const before = await current(ctx, fileId);
   if (ctx.auditDetails) Object.assign(ctx.auditDetails, { documentType: type, previous: auditPrevious(before), replace });
-  // A type a person set stays unless the AI says it means to replace it (and the audit says so).
-  if (before.source === 'operator' && before.documentType !== type && !replace) throw new ToolError('operator_choice');
+  // A type a person set, or a tag a person typed, stays unless the AI says it means to replace it
+  // (and the audit says so). Setting a type writes its label as the tag, so a hand tag that is
+  // not that label would be lost: refused too, also when the type stays the same.
+  const personType = before.source === 'operator' && before.via !== 'ai' && before.documentType !== type;
+  const personTag = before.tagByOperator && !!before.tag && before.tag !== 'Needs type' && before.tag !== (DOC_TYPE_LABELS[type] || type);
+  if ((personType || personTag) && !replace) throw new ToolError('operator_choice');
   const fn = ctx.services?.setDocumentType;
   if (!fn) throw new ToolError('not_available');
   const out = await driveCall(fn(ctx.op.workspaceId, fileId, type, ctx.op.userId));
@@ -188,7 +197,7 @@ export const DOC_TOOLS = [
   },
   {
     name: 'hub_set_document_type',
-    description: `Set a file's document type as the operator does in the Hub: the file is read again as that type, tagged with its label, marked as the operator's choice (automatic typing never changes it) and filed under its person. documentType is a seed type key or label, or a learned type this cafe already has (hub_list_document_types). Look at the file first (hub_view_file). A type a person already set is not replaced unless replaceOperatorChoice is true. A learned type or a custom tag in the result is "learned" / "other" while masked, else an "untrusted" object. ${GATE} Errors: writes_disabled, changes_grant_required, unknown_document_type, operator_choice, drive_not_connected, not_found.`,
+    description: `Set a file's document type as the operator does in the Hub: the file is read again as that type, tagged with its label, marked as the operator's choice (automatic typing never changes it) and filed under its person. documentType is a seed type key or label, or a learned type this cafe already has (hub_list_document_types). Look at the file first (hub_view_file). A type a person already set, or a tag a person typed (setting a type writes its label as the tag), is not replaced unless replaceOperatorChoice is true; a type you set earlier can be corrected without it. A learned type or a custom tag in the result is "learned" / "other" while masked, else an "untrusted" object. ${GATE} Errors: writes_disabled, changes_grant_required, unknown_document_type, operator_choice, drive_not_connected, not_found.`,
     inputSchema: {
       type: 'object',
       properties: { fileId: { type: 'string' }, documentType: { type: 'string', description: 'e.g. aadhaar, pan, marksheet_10th, "10th Marksheet"' }, replaceOperatorChoice: { type: 'boolean', description: 'true only to replace a type or tag a person already chose (else operator_choice)' } },
