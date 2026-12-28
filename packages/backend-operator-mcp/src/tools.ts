@@ -13,6 +13,7 @@ import { ToolError, ok, FILE_ID, UUID, argFileId, argUuid, argLimit, argDate, ar
 import { maskField, maskPhone, initials } from './mask.js';
 import { DOC_TOOLS } from './doc-tools.js';
 import { PEOPLE_TOOLS } from './people-tools.js';
+import { FORMS_TOOLS } from './forms-tools.js';
 import { CATEGORIES, CHANGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
 
 const SEEDS = new Set<string>(DOC_TYPES as readonly string[]);
@@ -531,6 +532,7 @@ export const TOOLS = [
   },
   ...DOC_TOOLS,
   ...PEOPLE_TOOLS,
+  ...FORMS_TOOLS,
 ] as const;
 
 export type ToolName = typeof TOOLS[number]['name'];
