@@ -22,7 +22,7 @@ export interface HubServices {
   rereadFile?: (workspaceId: string, fileId: string) => Promise<DocumentResult | null>;
 
   /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
-  profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>) => Promise<string[]>;
+  profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>, personId?: string) => Promise<string[]>;
 
   // Print Doc (print-doc.ts): compose files into one PDF, and save a generated file to Drive.
   makePrintDoc?: (workspaceId: string, fileIds: string[], opts: { paper: 'a4' | '4x6'; layout: 'fit' | 'cards'; clean: boolean }) => Promise<{ ok: true; pdf: Buffer; pages: number } | { ok: false; code: string }>;

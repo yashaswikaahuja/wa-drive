@@ -77,7 +77,8 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   of the person's files; a seed-label tag a person set wins over the extracted type). `percent` is
   fields only and the "has a value" rule is the Hub's (`/forms/readiness`); the search order is the
   catalogue's `fill_count`, not the Hub's per-site stats. Learned type keys are model text: listed
-  only with `customer_identity`, as `{ untrusted }`. Test: `src/forms-tools.test.ts`.
+  only with `customer_identity`, as `{ untrusted }`. `profileFieldKeys` passes the person's id, so
+  readings of every file filed under them count. Test: `src/forms-tools.test.ts`.
 - **WhatsApp tools** (`src/whatsapp-tools.ts`): `hub_list_chats` (read: phones that sent files,
   masked) and the sends `hub_send_whatsapp` (to a person, or to a phone that is already the
   cafe's customer) and `hub_send_file` (only to the file's own phone; no target argument). Sends

@@ -20,15 +20,39 @@ export function isOperatorConfirmed(source: unknown): boolean {
 }
 
 /**
+ * Which extraction rows are a person's. Without personId: by phone and person key (the old rule).
+ * With personId the filing is the truth: every reading of a file filed under the person, plus a
+ * phone + key match only for a file that is not filed under someone else. Readings used to be
+ * found by key alone, so a moved file, a renamed person or a reading saved without a key or under
+ * another phone spelling was missing from the profile (about half the filed files in one cafe,
+ * Dec 2026). Exported for the DB tests.
+ */
+export const PERSON_READINGS_SQL = `SELECT c.suggested, c.created_at FROM extraction_cache c
+  WHERE c.workspace_id = $1 AND (
+    (c.phone = $2 AND c.person_key = $3 AND NOT EXISTS (
+       SELECT 1 FROM drive_files f WHERE f.id = c.file_id AND f.workspace_id = c.workspace_id
+          AND f.person_id IS NOT NULL AND f.person_id <> $4::uuid))
+    OR EXISTS (SELECT 1 FROM drive_files f WHERE f.id = c.file_id AND f.workspace_id = c.workspace_id AND f.person_id = $4::uuid))
+  ORDER BY c.created_at`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
  * Derive a person's profile from their per-document extractions (NO stored blob).
  * overrides = operator-confirmed fields (profiles.data) which always win.
+ * opts.personId: also read every file filed under this person (PERSON_READINGS_SQL). Pass it
+ * whenever the person is known.
  */
-export async function deriveProfile(workspaceId: string, phone: string, personKey: string, overrides: any = {}): Promise<Record<string, any>> {
-  const { rows } = await pool.query(
-    `SELECT suggested, created_at FROM extraction_cache
-     WHERE workspace_id = $1 AND phone = $2 AND person_key = $3 ORDER BY created_at`,
-    [workspaceId, phone, personKey]
-  );
+export async function deriveProfile(
+  workspaceId: string, phone: string, personKey: string, overrides: any = {}, opts: { personId?: string | null } = {},
+): Promise<Record<string, any>> {
+  const personId = opts.personId && UUID.test(String(opts.personId)) ? String(opts.personId) : null;
+  const { rows } = personId
+    ? await pool.query(PERSON_READINGS_SQL, [workspaceId, phone, personKey, personId])
+    : await pool.query(
+      `SELECT suggested, created_at FROM extraction_cache
+       WHERE workspace_id = $1 AND phone = $2 AND person_key = $3 ORDER BY created_at`,
+      [workspaceId, phone, personKey],
+    );
   const result: Record<string, any> = {};
   for (const row of rows) {
     const sugg = row.suggested || {};
