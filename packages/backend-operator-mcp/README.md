@@ -36,6 +36,31 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   passed in by the app (`operatorMcpRoutes({ moveFiles, deletePerson })` in apps/backend), so this
   package does not depend on backend-customers; without them the tools answer `not_available`.
   Test: `src/write-tools.test.ts`.
+- **Document tools** (`src/doc-tools.ts`): `hub_list_document_types` (read) and the writes
+  `hub_set_document_type`, `hub_set_tag`, `hub_reread_file`, behind the same gate, write limit and
+  audit as the move. They accept only a seed type or a learned type already on the workspace's
+  files, and a seed tag or a tag already in use: an AI never invents a type or tag. The work is
+  backend-documents' `applyConfirmedDocumentType` / `extractFromBuffer` + `cacheExtraction` and
+  backend-drive's `setOperatorTag` (passed as `services`:
+  `createDocumentServices` in `src/doc-services.ts`, wired as `documentServices` in `src/index.ts`).
+  - A re-read keeps an operator-set type and a tag a person set by hand (`keepTag`: the tag is not
+    written, so nothing can be lost between two writes).
+  - A type or tag a person chose is replaced only with `replaceOperatorChoice: true`
+    (`operator_choice`); the audit records `replace`. Setting a type writes its label as the tag, so
+    a hand tag that isn't that label is refused too, even for the same type. A type the AI set
+    itself (`via: 'ai'`) can be corrected without the flag. The flag is the AI's to pass: a speed
+    bump against a careless call, not a barrier against a steered one.
+  - Masking: wider than `hub_list_files`, which never shows tags in clear (`safeTag`); here they
+    are shown with `customer_identity`, because the AI must name an existing tag to use it.
+  - A type set by an AI is stored with `via: 'ai'` (still `source: 'operator'`), so accuracy data
+    can tell it apart.
+  - Learned types and custom tags are free text: listed and returned in clear only with the
+    `customer_identity` grant, always as `{ untrusted }`; masked, `"learned"` / `"other"` and counts.
+  - The AI reader tools (`hub_set_document_type`, `hub_reread_file`) have an hourly cap: 30 per
+    session, 120 per workspace (`READER_TOOLS` in `src/limits.ts`).
+  Shared pieces of all tools (context, errors, argument checks, `writesAllowed`) are in
+  `src/kit.ts`; the injected work's types in `src/services.ts`. Tests: `src/doc-tools.test.ts`,
+  `src/doc-services.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

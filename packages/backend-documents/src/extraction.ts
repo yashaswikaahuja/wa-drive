@@ -1054,6 +1054,26 @@ export function aiGuessOf(prev: any): { value: string; confidence: number | null
 }
 
 /**
+ * Marks a typed result as the operator's choice (applyConfirmedDocumentType): source 'operator',
+ * known, the operator and time, the AI's earlier answer, and via 'ai' when an AI app chose it.
+ */
+export function markOperatorType(
+  suggested: any,
+  opts: { operatorId?: string | null; aiGuess?: unknown; via?: 'ai'; now?: Date } = {},
+): void {
+  const dt = suggested?.document_type;
+  if (!dt || typeof dt !== 'object') return;
+  dt.source = 'operator';
+  dt.confidence = 1;
+  dt.needsReview = false;
+  dt.decision = 'known';
+  dt.correctedAt = (opts.now ?? new Date()).toISOString();
+  if (opts.operatorId) dt.correctedBy = opts.operatorId;
+  if (opts.aiGuess) dt.aiGuess = opts.aiGuess;
+  if (opts.via) dt.via = opts.via;
+}
+
+/**
  * Operator confirmed document type → typed field extract + profile upsert.
  * Downloads bytes from Drive via injected downloader callback.
  */
@@ -1063,6 +1083,11 @@ export async function applyConfirmedDocumentType(opts: {
   documentType: string;
   phone?: string | null;
   operatorId?: string | null;
+  /** 'ai': an AI app chose the type through the Hub tools (kept as document_type.via, so accuracy
+   *  data can tell AI-made choices from a person's). */
+  via?: 'ai';
+  /** Keep the file's tag (a re-read of a file whose tag a person typed): only the result is written. */
+  keepTag?: boolean;
   download: () => Promise<{ buffer: Buffer; mimetype?: string }>;
 }): Promise<{ suggested: any; needsType: boolean }> {
   const type = normalizeDocTypeKey(opts.documentType);
@@ -1073,20 +1098,14 @@ export async function applyConfirmedDocumentType(opts: {
     forcedType: type,
     workspaceId: opts.workspaceId,
   });
-  if (suggested?.document_type) {
-    suggested.document_type.source = 'operator';
-    suggested.document_type.confidence = 1;
-    suggested.document_type.needsReview = false;
-    suggested.document_type.decision = 'known';
-    suggested.document_type.correctedAt = new Date().toISOString();
-    if (opts.operatorId) suggested.document_type.correctedBy = opts.operatorId;
-    if (aiGuess) suggested.document_type.aiGuess = aiGuess;
-  }
+  markOperatorType(suggested, { operatorId: opts.operatorId, aiGuess, via: opts.via });
   delete suggested.needs_type;
   const label = DOC_TYPE_LABELS[type] || type;
   // The operator's result first, then the tag: a re-run checks the result before writing a tag.
   await cacheExtraction(opts.fileId, opts.workspaceId, suggested);
-  try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [label, opts.fileId, opts.workspaceId]); } catch {}
+  if (!opts.keepTag) {
+    try { await pool.query('UPDATE drive_files SET tag = $1 WHERE id = $2 AND workspace_id = $3', [label, opts.fileId, opts.workspaceId]); } catch {}
+  }
   if (opts.phone) {
     await fileIntoPersonFolder(opts.workspaceId, opts.phone, opts.fileId, needsType ? null : suggested);
   }

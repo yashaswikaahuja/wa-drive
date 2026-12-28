@@ -44,6 +44,11 @@
   operator's result stores `document_type.aiGuess` = `{ value, confidence, needsType }` from the
   cached AI result before it (a second correction keeps the first guess). The extraction inspect
   workflow counts AI type against operator type from it. Test: `src/ai-guess.test.ts`.
+  A type an AI app set through the Hub tools (`via: 'ai'` option) also stores
+  `document_type.via = 'ai'`: it is still `source: 'operator'` (automatic typing never changes it),
+  and the accuracy report (`aws-mvp-extract-inspect.yml`) leaves it out. The marks are set by
+  `markOperatorType` (exported, tested in `src/ai-guess.test.ts`). Option `keepTag`: the result is
+  written but not the tag (a re-read of a file whose tag a person typed).
 - **Re-runs** (`recoverStuckExtractions`, fed by the owner workflow `aws-mvp-extract-requeue.yml`,
   whose file selection is `sql/extract-requeue-pick.sql` and whose write is
   `sql/extract-requeue-apply.sql`: the workflow runs both as `WITH pick AS (\n<pick>\n)\n<body>;`

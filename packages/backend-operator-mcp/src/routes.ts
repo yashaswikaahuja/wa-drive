@@ -19,6 +19,8 @@ export interface OperatorMcpDeps {
   /** Write tools' work (backend-customers), injected by the app; without them the tools answer not_available. */
   moveFiles?: ToolContext['moveFiles'];
   deletePerson?: ToolContext['deletePerson'];
+  /** The other write tools' work (document type, tag, re-read), injected the same way (services.ts). */
+  services?: ToolContext['services'];
   /** Read on every request so a rotated secret applies without a restart. */
   secret?: () => string;
   jwtSecret?: string;
@@ -97,7 +99,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
     }
     const ctx: ToolContext = {
       q: deps.q, op, driveStatus: deps.driveStatus, conflicts: deps.conflicts, viewFile: deps.viewFile,
-      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, reveal, settings, changesApproved, auditDetails,
+      moveFiles: deps.moveFiles, deletePerson: deps.deletePerson, services: deps.services, reveal, settings, changesApproved, auditDetails,
     };
     try {
       const result = await tool.run(ctx, args);

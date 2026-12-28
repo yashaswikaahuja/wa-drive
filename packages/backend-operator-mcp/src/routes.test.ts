@@ -130,13 +130,16 @@ test('tools/list has hub_ tools only; only the write tools are destructive', asy
   const res = await fetch(`${base}/tools`, { headers: { authorization: `Bearer ${mcpToken()}`, 'x-operator-mcp-secret': SECRET } });
   const { tools } = await res.json() as any;
   const names = tools.map((t: any) => t.name);
-  assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity', 'hub_request_review', 'hub_view_file', 'hub_move_files', 'hub_delete_person']);
+  assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity', 'hub_request_review', 'hub_view_file', 'hub_move_files', 'hub_delete_person',
+    'hub_list_document_types', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file']);
   for (const t of tools) {
     // The two write tools and the review request change state; only the delete removes something.
-    const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person'];
+    const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file'];
     assert.equal(t.annotations.readOnlyHint, !writes.includes(t.name), t.name);
-    // Both write tools are destructive (a move replaces the filing), so MCP clients confirm first.
-    assert.equal(t.annotations.destructiveHint, t.name === 'hub_move_files' || t.name === 'hub_delete_person', t.name);
+    // Writes that replace what is there (filing, a type, a tag) or remove something are destructive, so MCP clients confirm first.
+    // A re-read replaces the fields read before (a person's type and tag are kept).
+    const destructive = ['hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file'];
+    assert.equal(t.annotations.destructiveHint, destructive.includes(t.name), t.name);
     assert.equal('run' in t, false);
   }
 });

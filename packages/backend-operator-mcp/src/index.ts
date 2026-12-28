@@ -1,6 +1,11 @@
 import { pool, authMiddleware } from '@cybercontrol/backend-core';
-import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive } from '@cybercontrol/backend-drive';
-import { loadDocumentConflicts, renderPdfPages } from '@cybercontrol/backend-documents';
+import { checkDriveGrant, getDriveForWorkspace, downloadFileFromDrive, setOperatorTag } from '@cybercontrol/backend-drive';
+import {
+  loadDocumentConflicts, renderPdfPages, applyConfirmedDocumentType, getCachedExtraction, extractFromBuffer,
+  cacheExtraction,
+} from '@cybercontrol/backend-documents';
+import type { HubServices } from './services.js';
+import { createDocumentServices, type DocumentDeps } from './doc-services.js';
 import { createAiAppsRouter } from './admin.js';
 import { toViewJpeg } from './image.js';
 import { createOperatorMcpRouter } from './routes.js';
@@ -42,6 +47,22 @@ async function viewFile(workspaceId: string, fileId: string, _mime: string | nul
   return { data: await toViewJpeg(bytes), page: 1, pages: 1 };
 }
 
+
+/** The real work behind the document tools (createDocumentServices). Tests pass fakes. */
+const documentDeps: DocumentDeps = {
+  q: (sql, params) => pool.query(sql, params as any[]),
+  drive: getDriveForWorkspace,
+  download: downloadFileFromDrive,
+  applyType: applyConfirmedDocumentType,
+  cached: getCachedExtraction,
+  extract: extractFromBuffer,
+  cache: cacheExtraction,
+  setTag: setOperatorTag,
+};
+
+/** The document tools' work: the same functions the Hub's own routes call. */
+export const documentServices: HubServices = createDocumentServices(documentDeps);
+
 /** Settings -> AI apps for the Hub web app, mounted at /api/ai-apps (normal Hub login). */
 export function aiAppsRoutes() {
   return createAiAppsRouter({ q: (sql, params) => pool.query(sql, params), auth: authMiddleware as any });
@@ -51,7 +72,7 @@ export function aiAppsRoutes() {
  * tools' work comes from the app (apps/backend passes backend-customers' moveFilesToPerson and
  * deleteEmptyPerson), so this package does not depend on backend-customers.
  */
-export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['moveFiles']; deletePerson?: ToolContext['deletePerson'] } = {}) {
+export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['moveFiles']; deletePerson?: ToolContext['deletePerson']; services?: HubServices } = {}) {
   const q = (sql: string, params?: any[]) => pool.query(sql, params);
   // Audit rows are kept 90 days: prune once a day (and shortly after boot).
   setTimeout(() => { void pruneAudit(q); }, 60_000).unref();
@@ -63,5 +84,6 @@ export default function operatorMcpRoutes(writes: { moveFiles?: ToolContext['mov
     conflicts: (ws, personId, phone, personKey) => loadDocumentConflicts(ws, personId, phone, personKey) as any,
     moveFiles: writes.moveFiles,
     deletePerson: writes.deletePerson,
+    services: { ...documentServices, ...writes.services },
   });
 }
