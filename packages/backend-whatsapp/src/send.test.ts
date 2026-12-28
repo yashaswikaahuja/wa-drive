@@ -2,7 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createSender, waNumber, MAX_FILE_BYTES } from './send.js';
+import { createSender, waNumber, MAX_FILE_BYTES, safeDetail } from './send.js';
 
 // The sender behind the Hub tools hub_send_whatsapp / hub_send_file, against a fake
 // whatsapp-service: numbers, the answers, the timeout and the duplicate guard. Made-up numbers.
@@ -87,4 +87,19 @@ test('sendFile: base64 body, caption, size limit before any request, duplicate g
   calls.length = 0;
   assert.deepEqual(await s.sendFile(WS, '919000000001', { ...file, buffer: Buffer.alloc(MAX_FILE_BYTES + 1) }), { ok: false, code: 'too_large' });
   assert.equal(calls.length, 0);
+});
+
+test('a failed send is logged with the instance, the HTTP status and the masked reason, never the text', async () => {
+  reset();
+  const logs: string[] = [];
+  const warn = console.warn;
+  console.warn = (...a: any[]) => { logs.push(a.join(' ')); };
+  try {
+    reply = { status: 500, body: { error: 'not-acceptable for 919000000001@s.whatsapp.net (status 406)' } };
+    const s = createSender(async () => base, { exact: true });
+    assert.deepEqual(await s.sendText(WS, '919000000001', 'secret words'), { ok: false, code: 'send_failed' });
+  } finally { console.warn = warn; }
+  const host = new URL(base).host;
+  assert.deepEqual(logs, [`[WhatsApp] send to ***0001 via ${host} not sent: send_failed (HTTP 500: not-acceptable for ***0001@s.whatsapp.net (status 406))`]);
+  assert.equal(safeDetail('a 9000000001 b'), 'a ***0001 b');
 });

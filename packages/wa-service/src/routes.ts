@@ -1,5 +1,22 @@
 import express from 'express';
 
+
+/** A send error as it may be logged or returned: digit runs masked (numbers, LIDs), at most 160 characters. */
+export function safeSendError(e: any): string {
+  const raw = String(e?.message || e?.output?.payload?.message || e || 'send failed');
+  const code = e?.output?.statusCode ?? e?.data?.statusCode;
+  const text = raw.replace(/\d{5,}/g, (d) => '***' + d.slice(-4)).slice(0, 160);
+  return code ? `${text} (status ${code})` : text;
+}
+
+/** "[WA:ws8] send failed to ***0001@s.whatsapp.net: why". Never the text or the file. */
+export function logSendFailure(workspaceId: string, phone: unknown, why: string): void {
+  // As log-safe.ts maskJid (not imported: the tests load this file as .ts).
+  const digits = String(phone ?? '').replace(/[^0-9]/g, '');
+  const masked = digits.length >= 4 ? `***${digits.slice(-4)}` : '***';
+  console.warn(`[WA:${String(workspaceId).slice(0, 8)}] send failed to ${masked}@s.whatsapp.net: ${why}`);
+}
+
 /** JSON bodies (100 kB) for every route except send-file, which parses its own larger body. */
 export function jsonExceptSendFile() {
   const json = express.json();
@@ -74,16 +91,17 @@ export function registerRoutes(app: any, {
 
   app.post('/sessions/:workspaceId/send', authMiddleware, async (req: any, res: any) => {
     const session = sessions.get(req.params.workspaceId);
-    if (!session?.socket) return res.status(400).json({ error: 'Not connected' });
+    if (!session?.socket) { logSendFailure(req.params.workspaceId, req.body?.phone, 'no session on this instance'); return res.status(400).json({ error: 'Not connected' }); }
     const { phone, message } = req.body;
     if (!phone || !message) return res.status(400).json({ error: 'phone and message required' });
     try {
       const jid = phone.replace(/[^0-9]/g, '') + '@s.whatsapp.net';
       await session.socket.sendMessage(jid, { text: message });
       res.json({ ok: true });
-    } catch (e) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      res.status(500).json({ error: e.message });
+    } catch (e: any) {
+      const why = safeSendError(e);
+      logSendFailure(req.params.workspaceId, phone, why);
+      res.status(500).json({ error: why });
     }
   });
 
@@ -91,7 +109,7 @@ export function registerRoutes(app: any, {
   // document. Base64 in JSON, at most 16 MB of file. Nothing is logged about the file or the text.
   app.post('/sessions/:workspaceId/send-file', authMiddleware, express.json({ limit: '24mb' }), async (req: any, res: any) => {
     const session = sessions.get(req.params.workspaceId);
-    if (!session?.socket) return res.status(400).json({ error: 'Not connected' });
+    if (!session?.socket) { logSendFailure(req.params.workspaceId, req.body?.phone, 'no session on this instance'); return res.status(400).json({ error: 'Not connected' }); }
     const { phone, fileName, mimeType, dataBase64, caption } = req.body || {};
     if (!phone || !dataBase64) return res.status(400).json({ error: 'phone and dataBase64 required' });
     const data = Buffer.from(String(dataBase64), 'base64');
@@ -106,7 +124,9 @@ export function registerRoutes(app: any, {
       await session.socket.sendMessage(jid, content);
       res.json({ ok: true });
     } catch (e: any) {
-      res.status(500).json({ error: e?.message || 'send failed' });
+      const why = safeSendError(e);
+      logSendFailure(req.params.workspaceId, phone, why);
+      res.status(500).json({ error: why });
     }
   });
 

@@ -39,3 +39,4 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   `send_unknown` does). Every send has a 20 s timeout: a timeout is `send_unknown` (it may have
   gone), not `send_failed`, so a caller does not retry blindly. Kept in memory by hash, never the
   text. Test: `src/send.test.ts` (fake whatsapp-service).
+- **Send failures are logged** (`src/send.ts`): `[WhatsApp] send to ***<last 4> via <instance host> not`n  sent: <code> (HTTP <status>: <masked reason>)`, or the network error code. The debug-logs workflow`n  (`aws-mvp-debug-logs.yml`) prints these lines and the whatsapp-service ones for the last 24 h.
