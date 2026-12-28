@@ -5,6 +5,7 @@ import { createParentBridge } from './parent.js';
 import { createSessionManager } from './session.js';
 import { createHeartbeat } from './heartbeat.js';
 import { registerRoutes, jsonExceptSendFile } from './routes.js';
+import { resolveSendJid } from './lid-store.js';
 import { drainAuthWrites } from '@cybercontrol/wa-auth';
 
 export interface WaServiceApp {
@@ -38,14 +39,20 @@ export function createApp(env: NodeJS.ProcessEnv = process.env): WaServiceApp {
 
   // No WebSocket endpoint: the old unauthenticated /ws streamed a cafe's live QR and phone to
   // anyone who knew its workspace id. Nothing used it; the hub gets both over HTTP.
-  const { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets } = createSessionManager({
+  const { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets, lidStore } = createSessionManager({
     config,
     parent,
   });
   // Boot resume cannot wait on each start; a failed one is retried instead of lost.
   const heartbeat = createHeartbeat({ config, sessions, parent, startSession: startSessionRetrying });
 
-  registerRoutes(app, { config, sessions, startSession, stopSession });
+  // Sends go to a contact's LID when known (WhatsApp refuses the phone JID for LID-only contacts).
+  const sendJid = async (workspaceId: string, socket: any, phone: unknown) => {
+    const out = await resolveSendJid(socket, lidStore, workspaceId, phone);
+    console.log(`[WA:${workspaceId.slice(0, 8)}] send to ***${String(phone ?? '').replace(/\D/g, '').slice(-4)} via ${out.via}`);
+    return out;
+  };
+  registerRoutes(app, { config, sessions, startSession, stopSession, sendJid });
 
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 

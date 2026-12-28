@@ -103,3 +103,13 @@ test('a failed send is logged with the instance, the HTTP status and the masked 
   assert.deepEqual(logs, [`[WhatsApp] send to ***0001 via ${host} not sent: send_failed (HTTP 500: not-acceptable for ***0001@s.whatsapp.net (status 406))`]);
   assert.equal(safeDetail('a 9000000001 b'), 'a ***0001 b');
 });
+
+test('"Not on WhatsApp" from the service is not_on_whatsapp', async () => {
+  reset();
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    reply = { status: 400, body: { error: 'Not on WhatsApp' } };
+    assert.deepEqual(await createSender(async () => base, { exact: true }).sendText(WS, '919000000001', 'hi'), { ok: false, code: 'not_on_whatsapp' });
+  } finally { console.warn = warn; }
+});

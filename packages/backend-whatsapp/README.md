@@ -40,3 +40,5 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   gone), not `send_failed`, so a caller does not retry blindly. Kept in memory by hash, never the
   text. Test: `src/send.test.ts` (fake whatsapp-service).
 - **Send failures are logged** (`src/send.ts`): `[WhatsApp] send to ***<last 4> via <instance host> not`n  sent: <code> (HTTP <status>: <masked reason>)`, or the network error code. The debug-logs workflow`n  (`aws-mvp-debug-logs.yml`) prints these lines and the whatsapp-service ones for the last 24 h.
+- **`not_on_whatsapp`** (`src/send.ts`): whatsapp-service's 400 `Not on WhatsApp` (the number has no
+  account) is its own code, passed on by `hub_send_whatsapp` / `hub_send_file`.

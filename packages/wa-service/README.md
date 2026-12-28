@@ -110,3 +110,12 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   mimetype is PDF or an image (or, with no or a generic mimetype, a `.pdf`/`.jpg`/`.png`/`.webp`/
   `.heic` name). Word, Excel, zip, apk and other files are not downloaded.
 - **Send failures are logged** (`safeSendError`, `logSendFailure` in `src/routes.ts`): a failed `/send` or`n  `/send-file` logs `[WA:<ws8>] send failed to ***<last 4>@s.whatsapp.net: <reason>` and answers 500 with`n  the same masked reason (digit runs masked, WhatsApp's status code added). No session on this`n  instance is logged too (`no session on this instance`). Never the text or the file.
+- **Sending to LID contacts** (`src/lid-store.ts`, Dec 2026): WhatsApp shows many contacts to a
+  linked device only by a LID, and refuses a message to `<phone>@s.whatsapp.net` for them
+  ("bad-request"). The service now keeps the phone -> LID link (table `workspace_wa_lids`, created
+  if missing, and in memory): from a LID message whose phone the metadata or the resolver gave, and
+  from contact sync. `/send` and `/send-file` use `resolveSendJid`: the saved LID, else the LID
+  Baileys' `onWhatsApp` reports (then saved), else the phone JID. A number with no WhatsApp
+  account answers 400 `Not on WhatsApp`; a failed or slow (8 s) lookup falls back to the phone JID.
+  Each send logs `send to ***<last 4> via lid-saved | lid-lookup | phone`. Tests:
+  `src/lid-store.test.ts`, `src/send-lid.test.ts`.

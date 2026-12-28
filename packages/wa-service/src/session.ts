@@ -25,6 +25,7 @@ import { HARD_DESYNC_RE, isHardDesync, shouldWipeAuthKeys } from './auth-wipe-po
 import { maskJid, maskPhone } from './log-safe.js';
 import { createOutbox } from './outbox.js';
 import { createStartRetrier } from './start-retry.js';
+import { createLidStore } from './lid-store.js';
 
 /** When the customer sent the message, in ms. Baileys gives seconds as a number or a protobuf Long. */
 function messageTimeMs(msg: any): number {
@@ -145,6 +146,8 @@ export function createSessionManager({
   /** startSession for callers that cannot wait (boot resume): a failure is retried, not lost. */
   const startSessionRetrying = (workspaceId: string) => retrier.startRetrying(workspaceId);
   const { AUTH_DIR, pgPool } = config;
+  // Phone -> LID links, so a message to a LID-only contact goes to the LID (lid-store.ts).
+  const lidStore = createLidStore(pgPool);
   const { uploadToParent, notifyParent, resolveLid, fetchContactName } = parent;
   // Files the hub did not take yet (hub down, 5xx, Drive not linked) wait here and are retried.
   const outbox = createOutbox({
@@ -249,6 +252,7 @@ export function createSessionManager({
     };
     if (phone) session.contacts.set(`pn:${phone}`, entry);
     if (lid) session.contacts.set(`lid:${lid}`, entry);
+    if (phone && lid) void lidStore.remember(workspaceId, phone, lid);
     session.contacts.set(`id:${id}`, entry);
     if (savedName && phone) persistContactName(workspaceId, phone, savedName);
   }
@@ -624,6 +628,8 @@ export function createSessionManager({
           try {
             const data = await resolveLid(lidNum);
             phone = data.phone || phone || lidNum;
+            // Message metadata or the resolver gave the phone: keep the link for sending back.
+            if (data.phone || altPn) void lidStore.remember(workspaceId, data.phone || altPn, lidNum);
             profilePicUrl = data.dpUrl || null;
             // Name comes from cafe address book only (looked up below) — not resolver.
             console.log(`[WA] LID ${maskPhone(lidNum)} → ${data.phone ? maskPhone(phone) : 'unresolved'}`);
@@ -793,5 +799,5 @@ export function createSessionManager({
     }
   }
 
-  return { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets };
+  return { sessions, startSession, startSessionRetrying, stopSession, closeAllSockets, lidStore };
 }
