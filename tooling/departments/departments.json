@@ -121,7 +121,8 @@
     },
     "migrationOwners": {
       "apps/backend/migrations/wa_auth.sql": "whatsapp",
-      "apps/backend/migrations/017_workspace_wa_contacts.sql": "whatsapp"
+      "apps/backend/migrations/017_workspace_wa_contacts.sql": "whatsapp",
+      "apps/backend/migrations/033_workspace_wa_lids.sql": "whatsapp"
     },
     "migrationDestinations": {
       "whatsapp": "apps/whatsapp-service/migrations"
