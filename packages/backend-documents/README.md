@@ -146,11 +146,13 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   at most 5 times via `person_filing_attempts`, failing rows sorted last so they cannot stall it);
   `PERSON_BACKFILL=0` turns it off.
 - **A person's readings follow the filing** (`deriveProfile(..., { personId })`, `PERSON_READINGS_SQL`, Dec 2026):
-  with the person's id, the profile reads every extraction of a file filed under that person, plus a
-  phone + person-key match only for a file not filed under someone else. It used to match by key
+  with the person's id, the profile reads every extraction of a file firmly filed under that person
+  (`person_source` operator or name, `FIRM_FILING_SOURCES_SQL`), plus a phone + person-key match
+  for a file not firmly filed under anyone. A time pin is a guess and counts by key, the same rule
+  as `syncReadingKeys` and the extension, so the two agree on every reading. It used to match by key
   alone, so readings of moved files, renamed people, or readings saved without a key or under
   another phone spelling were missing (about half the filed files in one cafe). Without personId
-  the old rule applies. Callers: the person page and `PATCH /persons/:id` (backend-customers),
+  the old rule applies. Callers: `GET /persons/:id` and `POST /share/:personId` (backend-customers),
   `/forms/readiness` (backend-forms), `hub_form_readiness` (backend-operator-mcp). The extension's
   fill planner has its own copy (svc-fill-planner). DB tests in `src/rerun.integration.test.ts`.
 
@@ -161,5 +163,8 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   (`upsertProfileFromExtraction`, `linkByName`: the filing wins over the name match), and by
   backend-customers on move, rename, merge and upload into a person's folder. `PERSON_KEY_SQL` is
   the Hub's person key in SQL. Migration 034 fixed existing rows once; the old values are in
-  `extraction_cache_keys_before_034` (undo statement in the migration). DB tests in
+  `extraction_cache_keys_before_034` with the values 034 wrote; the undo statement in the migration
+  restores only rows still holding those, and the table is to be dropped 30 days after the deploy.
+  `src/reading-keys.test.ts` fails when a new `UPDATE drive_files ... SET person_id` in a
+  backend package has no `syncReadingKeys` call after it. DB tests in
   `src/rerun.integration.test.ts`.
