@@ -107,6 +107,10 @@ an AI sets is stored with `via: 'ai'` so accuracy data keeps AI choices apart fr
 Learned types and custom tags are free text that can hold names, so they are masked like other
 values without the `customer_identity` grant. Old `file_changes` grants (at most 8 hours) also cover
 these tools once deployed; accepted, since a grant already allows moving and deleting.
+`replaceOperatorChoice` is an argument the AI passes itself, so it stops a careless call, not a
+steered one; the audit records it. Also accepted: without `customer_identity` a session can learn
+whether a guessed tag exists (`unknown_tag` or success); the write limit bounds the guessing, and
+hiding it would make `hub_set_tag` unusable without the grant.
 
 Any operator, not only an admin, can approve their own AI session's `file_changes` request (the
 same rule as review grants: the requester or an admin). This is on purpose: most cafes have one
