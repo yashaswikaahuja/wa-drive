@@ -107,6 +107,10 @@ an AI sets is stored with `via: 'ai'` so accuracy data keeps AI choices apart fr
 Learned types and custom tags are free text that can hold names, so they are masked like other
 values without the `customer_identity` grant. Old `file_changes` grants (at most 8 hours) also cover
 these tools once deployed; accepted, since a grant already allows moving and deleting.
+`replaceOperatorChoice` is an argument the AI passes itself, so it stops a careless call, not a
+steered one; the audit records it. Also accepted: without `customer_identity` a session can learn
+whether a guessed tag exists (`unknown_tag` or success); the write limit bounds the guessing, and
+hiding it would make `hub_set_tag` unusable without the grant.
 
 People tools (Dec 2026): `hub_create_person`, `hub_update_person`, `hub_rename_person` and
 `hub_merge_people`, the same gate again. Creating refuses a second person with the same name on a

@@ -22,9 +22,9 @@ function setup(file: { tag: string | null; cached: any; drive?: boolean }) {
     drive: async () => (file.drive === false ? null : { drive: true }),
     download: async (_d, id) => { calls.push(['download', id]); return Buffer.from('x'); },
     async applyType(o) {
-      calls.push(['applyType', o.documentType, o.operatorId ?? null, o.via ?? null]);
+      calls.push(['applyType', o.documentType, o.operatorId ?? null, o.via ?? null, !!o.keepTag]);
       await o.download();
-      tag = o.documentType === 'pan' ? 'PAN' : o.documentType; // as applyConfirmedDocumentType: the label
+      if (!o.keepTag) tag = o.documentType === 'pan' ? 'PAN' : o.documentType; // as applyConfirmedDocumentType: the label
       return { suggested: { document_type: { value: o.documentType }, name: {}, number: {} }, needsType: false };
     },
     cached: async () => file.cached,
@@ -38,15 +38,15 @@ function setup(file: { tag: string | null; cached: any; drive?: boolean }) {
 test('setDocumentType: reads as that type, marked as an AI choice; another workspace\'s file is null', async () => {
   const { svc, calls } = setup({ tag: 'Needs type', cached: null });
   assert.deepEqual(await svc.setDocumentType(WS, FILE, 'pan', 'user-1'), { documentType: 'pan', tag: 'PAN', needsType: false, fieldCount: 2 });
-  assert.deepEqual(calls[0], ['applyType', 'pan', 'user-1', 'ai']);
+  assert.deepEqual(calls[0], ['applyType', 'pan', 'user-1', 'ai', false]);
   assert.deepEqual(calls[1], ['download', FILE], 'the Google id falls back to the row id');
   assert.equal(await svc.setDocumentType(WS, 'drivefile_other00000', 'pan', 'user-1'), null);
 });
 
-test('rereadFile with an operator type: read as that type, and a hand-set tag is put back', async () => {
+test('rereadFile with an operator type: read as that type, and a hand-set tag is kept (not written)', async () => {
   const { svc, calls } = setup({ tag: 'Salary Slip', cached: { document_type: { value: 'pan', source: 'operator', correctedBy: 'user-0' } } });
   const out = await svc.rereadFile(WS, FILE);
-  assert.deepEqual(calls.filter((c) => c[0] !== 'download'), [['applyType', 'pan', 'user-0', null], ['setTag', 'Salary Slip']]);
+  assert.deepEqual(calls.filter((c) => c[0] !== 'download'), [['applyType', 'pan', 'user-0', null, true]], 'one write: no tag write to fail after it');
   assert.equal(out!.tag, 'Salary Slip');
   assert.equal(out!.documentType, 'pan');
 });
@@ -54,7 +54,7 @@ test('rereadFile with an operator type: read as that type, and a hand-set tag is
 test('rereadFile with an operator type and its own label as the tag: no extra tag write; an AI-set type stays marked', async () => {
   const { svc, calls } = setup({ tag: 'PAN', cached: { document_type: { value: 'pan', source: 'operator', via: 'ai' } } });
   await svc.rereadFile(WS, FILE);
-  assert.deepEqual(calls.filter((c) => c[0] !== 'download'), [['applyType', 'pan', null, 'ai']]);
+  assert.deepEqual(calls.filter((c) => c[0] !== 'download'), [['applyType', 'pan', null, 'ai', false]]);
 });
 
 test('rereadFile with "Needs type" as the tag does not put it back', async () => {
