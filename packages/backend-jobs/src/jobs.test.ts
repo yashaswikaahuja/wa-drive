@@ -13,6 +13,8 @@ test('route answers and statuses', () => {
     unknown_service: [400, 'Unknown service'],
   });
   assert.deepEqual(UPDATE_JOB_HTTP, {
+    transition_not_allowed: [409, 'That status change is not allowed'],
+    review_required: [409, 'A person must review this job first'],
     invalid_status: [400, 'Invalid status'],
     notes_too_long: [400, 'Notes are too long'],
     session_not_found: [400, 'Session not found'],

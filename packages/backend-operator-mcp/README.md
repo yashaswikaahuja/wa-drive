@@ -99,6 +99,12 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
     (`textSha256`, `captionSha256`), never the text. Sender answers `send_unknown` (timed out,
     may have gone) and `duplicate` pass through.
   Tests: `src/whatsapp-tools.test.ts`, `src/admin.test.ts`.
+- **Jobs tools** (`src/jobs-tools.ts`): `hub_list_services`, `hub_list_jobs` (read; ids and
+  statuses, no names or notes) and the writes `hub_create_job`, `hub_update_job` (file_changes
+  gate, write limit; audit keeps the previous status and the notes length). The work is
+  backend-jobs' `listServices`, `listJobs`, `createJob`, `updateJobStatus`, passed by apps/backend.
+  Dispatch is not a tool (its answer carries the person's saved values in clear).
+  Test: `src/jobs-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

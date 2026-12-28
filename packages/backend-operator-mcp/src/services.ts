@@ -24,6 +24,15 @@ export interface HubServices {
   /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
   profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>) => Promise<string[]>;
 
+  // Jobs (backend-jobs jobs.ts).
+  listServices?: () => Promise<Array<{ id: string; label: string; executionType: string; requiresDocuments: boolean; requiresReview: boolean }>>;
+  listJobs?: (workspaceId: string, opts: { status?: string | null; personId?: string | null; limit?: number }) => Promise<Array<{
+    id: string; status: string; serviceType: string; serviceLabel: string; personId: string;
+    createdAt: unknown; updatedAt: unknown; startedAt: unknown; completedAt: unknown; hasNotes: boolean;
+  }>>;
+  createJob?: (workspaceId: string, userId: string, personId: string, serviceType: string, notes: string | null) => Promise<{ ok: true; job: { id: string; status: string } } | { ok: false; code: string }>;
+  updateJob?: (workspaceId: string, userId: string, jobId: string, status: string, notes: string | null) => Promise<{ ok: true; previousStatus: string } | { ok: false; code: string; from?: string }>;
+
   // WhatsApp (backend-whatsapp send.ts), from the cafe's linked number.
   sendText?: (workspaceId: string, phone: string, message: string) => Promise<{ ok: true } | { ok: false; code: string }>;
   sendFile?: (workspaceId: string, phone: string, file: { buffer: Buffer; fileName: string; mimeType: string; caption?: string | null }) => Promise<{ ok: true } | { ok: false; code: string }>;

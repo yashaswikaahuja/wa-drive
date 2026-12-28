@@ -31,3 +31,15 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
     Old rows: `aws-mvp-debug-logs.yml` prints their count; validate the key once it is 0.
   - Tests: `src/jobs.integration.test.ts` against Postgres (`JOBS_TEST_DATABASE_URL`, run by the
     "Documents DB tests" workflow): another cafe's person, dispatch of an old bad row, scoping.
+- **For the Hub tools** (`hub_list_services`, `hub_list_jobs`, `hub_create_job`, `hub_update_job` in
+  backend-operator-mcp, wired by apps/backend): `listServices`, `listJobs` (ids, statuses and
+  services only; the person joined within the job's workspace, so old bad rows are left out), and
+  `updateJobStatus` with `byAi`:
+  - Only `AI_TRANSITIONS`, under the job's row lock: an AI never sets `in_progress` (dispatch does,
+    with the run's session, so a hand-set start can't block dispatch) or `queued` (no second
+    dispatch); it completes only a service without `requires_review` (`review_required`) and not
+    from `needs_review`; completed and cancelled stay (`transition_not_allowed` with `from`).
+  - Its notes are appended to the job's (last `MAX_KEPT_NOTES` characters kept), and the Hub
+    audit entry has `viaAi: true`.
+  - The Hub route (a person) keeps choosing any status; `started_at` is now set on the first start
+    only. DB tests in `src/jobs.integration.test.ts`.

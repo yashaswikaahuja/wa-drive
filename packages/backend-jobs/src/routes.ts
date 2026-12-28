@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, auditLog, authMiddleware } from '@cybercontrol/backend-core';
 import { getIO } from '@cybercontrol/backend-realtime';
-import { createJob, updateJobStatus, listHubJobs, loadJobForDispatch } from './jobs.js';
+import { createJob, updateJobStatus, listHubJobs, loadJobForDispatch, type UpdateJobOutcome } from './jobs.js';
 
 const router: ExpressRouter = Router();
 
@@ -27,7 +27,10 @@ export const CREATE_JOB_HTTP: Record<'person_not_found' | 'unknown_service' | 'i
 };
 
 /** PATCH /api/jobs/:id refusals. session_not_found is new: the session id used to be written unchecked. */
-export const UPDATE_JOB_HTTP: Record<'job_not_found' | 'invalid_status' | 'notes_too_long' | 'session_not_found', [number, string]> = {
+export const UPDATE_JOB_HTTP: Record<Exclude<UpdateJobOutcome, { ok: true }>['code'], [number, string]> = {
+  // Only the AI path (byAi) answers these two; listed so the table covers every code.
+  transition_not_allowed: [409, 'That status change is not allowed'],
+  review_required: [409, 'A person must review this job first'],
   invalid_status: [400, 'Invalid status'],
   notes_too_long: [400, 'Notes are too long'],
   session_not_found: [400, 'Session not found'],

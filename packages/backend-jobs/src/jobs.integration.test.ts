@@ -32,7 +32,8 @@ before(async () => {
   await q(`CREATE TABLE profiles (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL,
     primary_contact_phone VARCHAR(20), name VARCHAR(255), data JSONB NOT NULL DEFAULT '{}', deleted_at TIMESTAMPTZ)`);
   await q(`CREATE TABLE service_types (id VARCHAR(50) PRIMARY KEY, label VARCHAR(100) NOT NULL, icon VARCHAR(10) NOT NULL DEFAULT '',
-    execution_type VARCHAR(50) NOT NULL, requires_extension BOOLEAN DEFAULT false, config JSONB, active BOOLEAN DEFAULT true)`);
+    execution_type VARCHAR(50) NOT NULL, requires_extension BOOLEAN DEFAULT false, requires_documents BOOLEAN DEFAULT false,
+    requires_review BOOLEAN DEFAULT true, config JSONB, sort_order INTEGER DEFAULT 0, active BOOLEAN DEFAULT true)`);
   await q(`CREATE TABLE sessions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL)`);
   await q(`CREATE TABLE jobs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id UUID NOT NULL, user_id UUID NOT NULL,
     profile_id UUID NOT NULL REFERENCES profiles(id), service_type VARCHAR(50) NOT NULL REFERENCES service_types(id),
@@ -40,6 +41,7 @@ before(async () => {
     started_at TIMESTAMPTZ, completed_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now(), updated_at TIMESTAMPTZ DEFAULT now())`);
   await q(`INSERT INTO service_types (id, label, execution_type) VALUES ('form_filling', 'Form filling', 'form_filling')`);
   await q(`INSERT INTO service_types (id, label, execution_type, active) VALUES ('old_service', 'Old', 'manual', false)`);
+  await q(`INSERT INTO service_types (id, label, execution_type, requires_review, sort_order) VALUES ('xerox_print', 'Xerox', 'manual', false, 4)`);
 });
 
 after(async () => {
@@ -112,6 +114,55 @@ test('updateJobStatus is scoped to the workspace, returns the previous status an
   assert.deepEqual(await jobs.updateJobStatus(WS, USER, id, 'in_progress', { sessionId: own }), { ok: true, previousStatus: 'queued' });
   const row = (await core.pool.query('SELECT status, session_id FROM jobs WHERE id = $1', [id])).rows[0];
   assert.deepEqual(row, { status: 'in_progress', session_id: own });
+});
+
+async function job(service = 'form_filling', status = 'queued'): Promise<string> {
+  const out: any = await jobs.createJob(WS, USER, await person(WS), service);
+  if (status !== 'queued') await core.pool.query('UPDATE jobs SET status = $1 WHERE id = $2', [status, out.job.id]);
+  return out.job.id;
+}
+const statusOf = async (id: string) => (await core.pool.query('SELECT status, notes FROM jobs WHERE id = $1', [id])).rows[0];
+
+test('AI status changes: no start, no re-queue, no completing a reviewed service, terminal stays', { skip }, async () => {
+  const q1 = await job();
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, q1, 'in_progress', { byAi: true }), { ok: false, code: 'transition_not_allowed', from: 'queued' });
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, q1, 'completed', { byAi: true }), { ok: false, code: 'review_required', from: 'queued' });
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, q1, 'needs_review', { byAi: true, notes: 'filled, check photo' }), { ok: true, previousStatus: 'queued' });
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, q1, 'completed', { byAi: true }), { ok: false, code: 'transition_not_allowed', from: 'needs_review' }, 'a person completes a reviewed job');
+  const done = await job('form_filling', 'completed');
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, done, 'queued', { byAi: true }), { ok: false, code: 'transition_not_allowed', from: 'completed' }, 'no second dispatch');
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, done, 'cancelled', { byAi: true }), { ok: false, code: 'transition_not_allowed', from: 'completed' });
+  const x = await job('xerox_print');
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, x, 'completed', { byAi: true }), { ok: true, previousStatus: 'queued' }, 'no review needed');
+  assert.deepEqual(await jobs.updateJobStatus(OTHER_WS, USER, x, 'cancelled', { byAi: true }), { ok: false, code: 'job_not_found' });
+  // A person (the Hub route) still decides freely.
+  assert.deepEqual(await jobs.updateJobStatus(WS, USER, q1, 'completed'), { ok: true, previousStatus: 'needs_review' });
+});
+
+test('AI notes are added to the job\'s notes, not replacing them', { skip }, async () => {
+  const id: string = ((await jobs.createJob(WS, USER, await person(WS), 'form_filling', { notes: 'from the counter' })) as any).job.id;
+  await jobs.updateJobStatus(WS, USER, id, 'needs_review', { byAi: true, notes: 'from the AI' });
+  assert.equal((await statusOf(id)).notes, 'from the counter\n---\nfrom the AI');
+});
+
+test('started_at is kept from the first start', { skip }, async () => {
+  const id = await job();
+  await jobs.updateJobStatus(WS, USER, id, 'in_progress');
+  const first = (await core.pool.query('SELECT started_at FROM jobs WHERE id = $1', [id])).rows[0].started_at;
+  await new Promise((r) => setTimeout(r, 20));
+  await jobs.updateJobStatus(WS, USER, id, 'needs_review');
+  await jobs.updateJobStatus(WS, USER, id, 'in_progress');
+  const again = (await core.pool.query('SELECT started_at FROM jobs WHERE id = $1', [id])).rows[0].started_at;
+  assert.equal(again.toISOString(), first.toISOString());
+});
+
+test('listJobs (the AI list) leaves out an old row naming another cafe\'s person', { skip }, async () => {
+  const bad = await oldBadJob();
+  const good = await job();
+  const list = await jobs.listJobs(WS, { limit: 100 });
+  assert.equal(list.some((j) => j.id === bad), false);
+  assert.equal(list.some((j) => j.id === good), true);
+  assert.deepEqual((await jobs.listServices()).map((s) => s.id), ['form_filling', 'xerox_print']);
 });
 
 test('migration 032: the database refuses a new row naming another cafe\'s person, old rows stay', { skip }, async () => {
