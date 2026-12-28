@@ -15,6 +15,7 @@ import {
 import { renderPdfPages } from './pdf-render.js';
 import { callVision, llmKeys, mistralKey, VisionUnavailableError } from './vision.js';
 import { backfillPersonLinks, fileDocument, resolveMergedPerson } from './person-filing.js';
+import { syncReadingKeys } from './reading-keys.js';
 
 function buildClassifyPrompt(): string {
   return `You are classifying an Indian document image for a cyber-cafe. Choose the SINGLE best matching type.
@@ -945,6 +946,8 @@ export async function upsertProfileFromExtraction(workspaceId: string, phone: st
         `UPDATE extraction_cache SET person_key = $1, phone = $2 WHERE file_id = $3 AND workspace_id = $4`,
         [personKey, phone, fileId, workspaceId]
       );
+      // An operator may have filed it under someone else: the filing wins over the name match.
+      await syncReadingKeys((t, p) => client.query(t, p), workspaceId, { fileIds: [fileId] });
     }
     await client.query('COMMIT');
     return personId || null;

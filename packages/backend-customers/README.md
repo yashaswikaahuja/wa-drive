@@ -74,3 +74,7 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   Settings.` when Google refuses the sign-in (`invalid_grant`), and marks Drive revoked
   (`markDriveRevoked` from backend-drive). Later uploads, and a workspace with no Drive linked, get the
   same 409 (they used to get a 500 "Drive not connected").
+- **Readings follow the filing:** `moveFilesToPerson`, `renamePerson`, `mergePeople` and
+  `linkUploadToPerson` call backend-documents' `syncReadingKeys` inside the phone lock, so the readings
+  of the person's files carry their phone and key (what the profile and the extension read). DB test
+  in `src/personFolders.integration.test.ts`.

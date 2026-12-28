@@ -256,3 +256,20 @@ test('a merge and a rename of the same person at once: one wins, nothing is lost
     assert.equal(await keyOf('mr-race-x'), 'testraceinto');
   }
 });
+
+// Reading keys follow the filing (backend-documents syncReadingKeys).
+test('move, rename and merge put the person\'s key on the readings of their files', { skip }, async () => {
+  const a = await person('Test Key A');
+  const b = await person('Test Key B');
+  await file('rk-1', a, { source: 'operator' });
+  await core.pool.query("INSERT INTO extraction_cache (file_id, workspace_id, phone, person_key) VALUES ('rk-1', $1, NULL, NULL)", [WS]);
+  await pf.moveFilesToPerson(WS, ['rk-1'], b);
+  assert.equal(await keyOf('rk-1'), 'testkeyb', 'moved: the target person\'s key');
+  await pf.renamePerson(WS, b, 'Test Key Bee', USER);
+  assert.equal(await keyOf('rk-1'), 'testkeybee', 'renamed');
+  const c = await person('Test Key C');
+  await pf.mergePeople(WS, b, c, USER);
+  assert.equal(await keyOf('rk-1'), 'testkeyc', 'merged into C');
+  const phone = (await core.pool.query('SELECT phone FROM extraction_cache WHERE file_id = $1', ['rk-1'])).rows[0].phone;
+  assert.equal(phone, PHONE, 'and the person\'s phone');
+});

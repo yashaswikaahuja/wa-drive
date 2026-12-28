@@ -145,3 +145,12 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   phone is still an unresolved LID, or whose name lookup failed, stays unchecked and is retried,
   at most 5 times via `person_filing_attempts`, failing rows sorted last so they cannot stall it);
   `PERSON_BACKFILL=0` turns it off.
+- **Reading keys follow the filing** (`syncReadingKeys`, `src/reading-keys.ts`, Dec 2026): readings are
+  found by phone + person key, which had drifted from the filing (about half of one cafe's filed
+  files). The filed person's phone and key are now written onto the readings of firmly filed files
+  (`person_source` operator or name; time pins keep theirs) when a document is filed by name
+  (`upsertProfileFromExtraction`, `linkByName`: the filing wins over the name match), and by
+  backend-customers on move, rename, merge and upload into a person's folder. `PERSON_KEY_SQL` is
+  the Hub's person key in SQL. Migration 034 fixed existing rows once; the old values are in
+  `extraction_cache_keys_before_034` (undo statement in the migration). DB tests in
+  `src/rerun.integration.test.ts`.

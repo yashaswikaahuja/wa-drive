@@ -10,7 +10,7 @@
  */
 import type { Router } from 'express';
 import { pool, authMiddleware, maskPhone } from '@cybercontrol/backend-core';
-import { householdChanged, refreshPins } from '@cybercontrol/backend-documents';
+import { householdChanged, refreshPins, syncReadingKeys } from '@cybercontrol/backend-documents';
 import { learnFromProfile } from '@cybercontrol/backend-address';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,6 +109,8 @@ export async function moveFilesToPerson(ws: string, fileIds: string[], personId:
              AND p.primary_contact_phone = $4))`,
       [personId, ws, fileIds, phone],
     );
+    // The moved files' readings now belong to the target person (keys follow the filing).
+    if (personId) await syncReadingKeys(q, ws, { fileIds });
     return r.rowCount as number;
   });
   if (personId && moved === 0) return { ok: false, code: 'person_gone' };
@@ -190,6 +192,8 @@ export async function renamePerson(ws: string, personId: string, rawName: unknow
       'UPDATE profiles SET display_label = $1, updated_by = $2, updated_at = now() WHERE id = $3 AND workspace_id = $4',
       [name, userId, person.id, ws],
     );
+    // Readings of files filed under them that the old-key re-key above missed.
+    await syncReadingKeys(q, ws, { personIds: [person.id as string] });
     return { ok: true, id: person.id as string, name };
   });
 }
@@ -266,6 +270,7 @@ export async function mergePeople(ws: string, fromId: string, intoId: string, us
       [JSON.stringify(f.data || {}), userId, into.id, ws],
     );
     await q('UPDATE profiles SET deleted_at = now(), merged_into = $3 WHERE id = $1 AND workspace_id = $2', [from.id, ws, into.id]);
+    await syncReadingKeys(q, ws, { personIds: [into.id as string] });
     const record: MergeRecord = {
       previous: r.rows.map((x: any) => ({ fileId: String(x.id), personSource: x.person_source ?? null })),
       rekeyed: fromKey !== intoKey,
@@ -494,7 +499,7 @@ export async function linkUploadToPerson(workspaceId: string, phone: string, fil
          SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $3 AND p.deleted_at IS NULL
            AND p.primary_contact_phone = drive_files.customer_id)`,
       [personId, fileId, workspaceId],
-    ));
+    ).then(() => syncReadingKeys(q, workspaceId, { fileIds: [fileId] })));
   } catch (e: any) {
     console.warn(`[PersonFolders] upload link ${maskPhone(phone)}: ${e.message}`);
   }
