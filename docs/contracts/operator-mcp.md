@@ -35,7 +35,7 @@ On every call the Hub also checks:
 `200 { tools: Tool[] }`. Each `Tool` is an MCP tool definition: `name`, `description`,
 `inputSchema` (JSON Schema) and `annotations` (`readOnlyHint`, `destructiveHint`,
 `idempotentHint`). Every read tool is `readOnlyHint: true, destructiveHint: false`; the write tools
-`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag` and `hub_reread_file` are `readOnlyHint: false, destructiveHint: true` (a re-read replaces the fields read before), so MCP
+`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`, `hub_reread_file`, `hub_update_person`, `hub_rename_person` and `hub_merge_people` are `readOnlyHint: false, destructiveHint: true` (a re-read replaces the fields read before; `hub_create_person` adds only), so MCP
 clients ask a person before calling them. Names start with `hub_`, so they cannot clash with browser tools.
 extension-service may cache the list for 5 minutes.
 
@@ -110,6 +110,13 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_delete_person` (built) | `personId` | Soft delete, as `DELETE /api/customers/persons/:id`, but only for a person with no files: backend-customers `deleteEmptyPerson` counts the files under the per-phone filing lock. Answers `{ deleted: true, personId }`; errors `changes_grant_required`, `person_not_found`, `person_has_files` (move the files first) |
 | `hub_set_tag` | `fileId`, `tag` (a seed label, "Needs type", or a tag already on this workspace's files) | `PATCH /api/drive/files/:id/tag`: backend-drive `setOperatorTag` (marked as the operator's). Answers `{ fileId, tagged: true }`; errors `unknown_tag`, `operator_choice` (a person already set another tag; `replaceOperatorChoice: true` replaces it), `not_found` |
 
+| `hub_create_person` | `phone` (one the cafe already has: a file or a person; with or without 91), `name`, `relationship?` (self, father, mother, spouse, husband, wife, son, daughter, brother, sister, grandfather, grandmother, other) | `POST /api/customers/persons`: backend-customers `createPerson`, under the phone lock, stored under the spelling the cafe already has. Answers `{ personId, created }`; errors `invalid_phone`, `not_a_customer` (a new number), `invalid_name`, `invalid_relationship`, `name_taken` (with the existing `personId`) |
+| `hub_update_person` | `personId`, `fields` (1-40 snake_case keys to a text value, or `null` to remove) | `PATCH /api/customers/persons/:id` with `fields`: backend-customers `setPersonFields`. Values are the operator's (`source: manual`, `confirmedBy`, plus `viaAi: true` and `replaced`: the value it replaced, kept on the row for an undo); never creates or redirects to another person. The key and value rules are backend-customers'. Answers `{ personId, saved[], hadValue }`; errors `invalid_fields`, `person_not_found` |
+| `hub_rename_person` | `personId`, `name` | `POST /api/customers/persons/:id/rename`: backend-customers `renamePerson`. Answers `{ personId, renamed }`; errors `invalid_name`, `person_not_found`, `name_taken` (with `personId`) |
+| `hub_merge_people` | `personId` (merged away), `intoPersonId` (kept) | `POST /api/customers/persons/:id/merge`: backend-customers `mergePeople`. The audit row records each moved file with its previous `personSource`, `rekeyed` and `addedFields`; the merged person keeps `merged_into`. Answers `{ personId, mergedPersonId, movedFiles }`; errors `same_person`, `person_not_found`, `different_phones` |
+
+An error that points at another person (`name_taken`) carries that `personId` next to `error`.
+
 No new types or tags: the AI chooses from `hub_list_document_types`. Letting it invent them would
 scatter near-duplicates across files (owner, Dec 2026). In the document tools' answers a seed type
 key or seed tag is plain; a learned type or other tag is `{ untrusted }` with the `customer_identity`
@@ -127,8 +134,7 @@ grant (see Review grant).
 ## Limits
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
-  can be write tools (`hub_move_files`, `hub_delete_person`, `hub_set_document_type`, `hub_set_tag`,
-  `hub_reread_file`).
+  can be write tools (`hub_move_files`, `hub_delete_person`, the document tools and the people tools).
 - Per workspace: 300 calls a minute.
 - The tools that send a file to the paid AI reader (`hub_set_document_type`, `hub_reread_file`):
   30 an hour per MCP session and 120 an hour per workspace.
@@ -146,7 +152,9 @@ moved, `previous` (each file's former `personId` / `personSource`), so a move ca
 undone; for `hub_delete_person`: `personId` (and `files` when refused); for the document tools:
 `fileId`, the type key asked and set, `replace` (whether `replaceOperatorChoice` was passed), and
 `previous` (`documentType`, `source`, and `tag` only when it is a seed label, else `otherTag: true`,
-since other tags can be model text). The fields read before a re-read are not kept: they are values. A refusal still records what
+since other tags can be model text). The fields read before a re-read are not kept: they are values.
+For the people tools: person ids, the relationship, field names (`fields`, `removed`, `previous`: which had a value) and
+`movedFiles`, and for a merge `previous` (file ids and their former `personSource`), `rekeyed`, `addedFields`; never names, phones or values. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

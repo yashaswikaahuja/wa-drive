@@ -27,8 +27,8 @@ export interface OperatorMcpDeps {
   now?: () => number;
 }
 
-const toolError = (code: string): ToolResult => ({
-  content: [{ type: 'text', text: JSON.stringify({ error: code }) }],
+const toolError = (code: string, extra?: Record<string, string>): ToolResult => ({
+  content: [{ type: 'text', text: JSON.stringify({ error: code, ...extra }) }],
   isError: true,
 });
 
@@ -106,7 +106,7 @@ export function createOperatorMcpRouter(deps: OperatorMcpDeps): Router {
       await audit('ok');
       res.json(result);
     } catch (e: any) {
-      if (e instanceof ToolError) { await audit(e.code); return res.json(toolError(e.code)); }
+      if (e instanceof ToolError) { await audit(e.code); return res.json(toolError(e.code, e.extra)); }
       console.warn(`[OperatorMcp] ${tool.name} failed:`, e?.code || e?.message);
       await audit('hub_error');
       res.json(toolError('hub_error'));

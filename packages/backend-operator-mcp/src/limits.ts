@@ -16,6 +16,7 @@ export const READER_TOOLS = new Set(['hub_set_document_type', 'hub_reread_file']
 /** Tools that change data: their own, lower per-session limit. */
 export const WRITE_TOOLS = new Set([
   'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
+  'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people',
 ]);
 
 export class RateLimiter {

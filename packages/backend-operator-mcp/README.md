@@ -61,6 +61,16 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   Shared pieces of all tools (context, errors, argument checks, `writesAllowed`) are in
   `src/kit.ts`; the injected work's types in `src/services.ts`. Tests: `src/doc-tools.test.ts`,
   `src/doc-services.test.ts`.
+- **People tools** (`src/people-tools.ts`): `hub_create_person`, `hub_update_person` (values as the
+  operator's, `null` removes), `hub_rename_person`, `hub_merge_people`; same gate, limit and audit
+  (ids and field names only). The work is backend-customers' `createPerson`, `setPersonFields`,
+  `renamePerson`, `mergePeople`, passed by apps/backend as `services`. A refusal that points at
+  another person (`name_taken`) returns that `personId` (`ToolError.extra`). The key, value,
+  relationship and phone rules are backend-customers' (the tools pass `invalid_fields`,
+  `invalid_relationship`, `not_a_customer` on); a person is created only on a phone the cafe
+  already has. A merge's audit row has what an undo needs (moved file ids with their previous
+  filing source, `rekeyed`, `addedFields`). Deleting a person with files or a whole phone is not
+  offered. Test: `src/people-tools.test.ts`.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
