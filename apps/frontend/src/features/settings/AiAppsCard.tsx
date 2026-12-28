@@ -28,16 +28,22 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 /**
- * What a request lets the AI app do, in words: the data it may see, and/or (file_changes) changes.
+ * What a request lets the AI app do, in words: the data it may see, and/or (file_changes) changes,
+ * and/or (customer_messages) WhatsApp messages to customers.
  * file_changes is not data: it lets that AI session move files between people and delete an
  * empty person (ADR-0015 item 10), so it is said plainly before anyone approves it.
  */
 function requestText(categories: string[], pending: boolean): string {
-  const see = categories.filter((c) => c !== 'file_changes');
+  const see = categories.filter((c) => c !== 'file_changes' && c !== 'customer_messages');
   const parts: string[] = [];
   if (see.length) parts.push(`${pending ? 'asks to see' : 'can see'} ${see.map((c) => CATEGORY_LABELS[c] || c).join(', ')}`);
   if (categories.includes('file_changes')) {
     parts.push(`${pending ? 'asks to make changes' : 'can make changes'}: set document types and tags, read files again, move files, add, edit, rename and merge people, delete an empty person`);
+  }
+  // customer_messages: the AI app sends WhatsApp messages from the cafe's number, which customers
+  // receive at once and cannot be taken back, so it is its own approval and said plainly.
+  if (categories.includes('customer_messages')) {
+    parts.push(`: send texts to the cafe's customers and send each customer their own files`);
   }
   return parts.join(', and ');
 }
@@ -93,7 +99,7 @@ export default function AiAppsCard({ isAdmin, userId, style }: { isAdmin: boolea
       load();
     } catch (e: any) {
       const code = e.response?.data?.error;
-      toast.error(code === 'review_grants_disabled' ? 'Turn on review requests first' : code === 'requester_or_admin_only' ? 'Only the person who asked, or an admin, can decide' : 'Could not update the request');
+      toast.error(code === 'review_grants_disabled' ? 'Turn on review requests first' : code === 'requester_or_admin_only' ? 'Only the person who asked, or an admin, can decide' : code === 'admin_only_for_messages' ? 'Only an admin can allow messages to customers' : 'Could not update the request');
     } finally {
       setSaving(null);
     }

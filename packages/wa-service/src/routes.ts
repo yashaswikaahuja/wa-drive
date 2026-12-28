@@ -1,3 +1,11 @@
+import express from 'express';
+
+/** JSON bodies (100 kB) for every route except send-file, which parses its own larger body. */
+export function jsonExceptSendFile() {
+  const json = express.json();
+  return (req: any, res: any, next: any) => (String(req.path || '').endsWith('/send-file') ? next() : json(req, res, next));
+}
+
 export function registerRoutes(app: any, {
   config,
   sessions,
@@ -76,6 +84,29 @@ export function registerRoutes(app: any, {
     } catch (e) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       res.status(500).json({ error: e.message });
+    }
+  });
+
+  // Send a stored file (the hub downloads it from Drive): an image as a photo, anything else as a
+  // document. Base64 in JSON, at most 16 MB of file. Nothing is logged about the file or the text.
+  app.post('/sessions/:workspaceId/send-file', authMiddleware, express.json({ limit: '24mb' }), async (req: any, res: any) => {
+    const session = sessions.get(req.params.workspaceId);
+    if (!session?.socket) return res.status(400).json({ error: 'Not connected' });
+    const { phone, fileName, mimeType, dataBase64, caption } = req.body || {};
+    if (!phone || !dataBase64) return res.status(400).json({ error: 'phone and dataBase64 required' });
+    const data = Buffer.from(String(dataBase64), 'base64');
+    if (!data.length || data.length > 16 * 1024 * 1024) return res.status(400).json({ error: 'file empty or larger than 16 MB' });
+    const mime = String(mimeType || 'application/octet-stream');
+    const text = caption ? String(caption).slice(0, 2000) : undefined;
+    try {
+      const jid = String(phone).replace(/[^0-9]/g, '') + '@s.whatsapp.net';
+      const content = /^image\/(jpeg|png|webp)$/.test(mime)
+        ? { image: data, mimetype: mime, ...(text ? { caption: text } : {}) }
+        : { document: data, mimetype: mime, fileName: String(fileName || 'document').slice(0, 120), ...(text ? { caption: text } : {}) };
+      await session.socket.sendMessage(jid, content);
+      res.json({ ok: true });
+    } catch (e: any) {
+      res.status(500).json({ error: e?.message || 'send failed' });
     }
   });
 

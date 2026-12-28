@@ -58,6 +58,11 @@ const documentDeps: DocumentDeps = {
   extract: extractFromBuffer,
   cache: cacheExtraction,
   setTag: setOperatorTag,
+  async size(drive, googleId) {
+    const r = await drive.files.get({ fileId: googleId, fields: 'size', supportsAllDrives: true });
+    const n = Number(r?.data?.size);
+    return Number.isFinite(n) ? n : null;
+  },
 };
 
 /** The document tools' work: the same functions the Hub's own routes call. */

@@ -13,6 +13,7 @@ Baileys multi-tenant WhatsApp service runtime (sessions, media, parent bridge, H
 
 ## Purpose and rules
 
+- **Send a file** (`POST /sessions/:workspaceId/send-file`, `routes.ts`): `{ phone, fileName, mimeType, dataBase64, caption? }` from the hub (the Hub tool `hub_send_file`). An image (jpeg, png, webp) goes as a photo, anything else as a document with its name; at most 16 MB of file. This route parses its own 24 MB JSON body; every other route keeps the 100 kB parser (`jsonExceptSendFile` in `createApp.ts`). Nothing about the file or caption is logged. Test: `src/send-file.test.ts`.
 _Not written yet. Describe what this package owns, what it must not do, and how it talks to its neighbours. Update this file in the same change as the code._
 
 - **Process lifecycle** (`src/lifecycle.ts`, `installProcessHandlers({ stop })`, called by the

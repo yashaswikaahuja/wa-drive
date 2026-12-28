@@ -19,30 +19,41 @@ export interface DocumentDeps {
   extract: (buffer: Buffer, fileId: string, opts: { workspaceId: string }) => Promise<{ suggested: any; needsType?: boolean }>;
   cache: (fileId: string, workspaceId: string, suggested: any) => Promise<unknown>;
   setTag: (fileId: string, workspaceId: string, tag: string) => Promise<boolean>;
+  /** The file's size in Drive (bytes), read before downloading it; null when Drive doesn't say. */
+  size?: (drive: any, googleId: string) => Promise<number | null>;
 }
+
+/** WhatsApp's document limit as the sender enforces it (backend-whatsapp MAX_FILE_BYTES). */
+export const MAX_SEND_BYTES = 16 * 1024 * 1024;
 
 const META_KEYS = new Set(['document_type', 'document_label', 'needs_type', 'qr']);
 const fieldCount = (s: any) => Object.keys(s || {}).filter((k) => !META_KEYS.has(k)).length;
 /** A tag that is a real choice (not empty, not the Hub's "Needs type"). */
 const realTag = (t: unknown): t is string => typeof t === 'string' && t.trim() !== '' && t !== 'Needs type';
 
-export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServices, 'setDocumentType' | 'setTag' | 'rereadFile'>> {
+export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServices, 'setDocumentType' | 'setTag' | 'rereadFile' | 'fileForSend'>> {
   /** A workspace file's row and bytes (same lookup as POST /api/process/set-document-type). */
   async function loadFile(workspaceId: string, fileId: string) {
     const { rows } = await d.q(
-      'SELECT id, drive_file_id, customer_id, tag FROM drive_files WHERE id = $1 AND workspace_id = $2',
+      'SELECT id, drive_file_id, customer_id, tag, file_name, mime_type FROM drive_files WHERE id = $1 AND workspace_id = $2',
       [fileId, workspaceId],
     );
     const row = rows[0];
     if (!row) return null;
     // Some rows store the Google id in \`id\` and leave drive_file_id empty.
     const googleId = String(row.drive_file_id || row.id || '').trim();
+    const meta = { fileName: String(row.file_name || 'document'), mimeType: String(row.mime_type || 'application/octet-stream') };
     const download = async () => {
       const drive = await d.drive(workspaceId);
       if (!drive) throw new Error('drive_not_connected');
       return { buffer: await d.download(drive, googleId) };
     };
-    return { id: String(row.id), phone: (row.customer_id as string | null) ?? null, tag: (row.tag as string | null) ?? null, download };
+    const size = async () => {
+      const drive = await d.drive(workspaceId);
+      if (!drive) throw new Error('drive_not_connected');
+      return d.size ? d.size(drive, googleId) : null;
+    };
+    return { ...meta, id: String(row.id), phone: (row.customer_id as string | null) ?? null, tag: (row.tag as string | null) ?? null, download, size };
   }
   const tagOf = async (workspaceId: string, fileId: string): Promise<string | null> =>
     (await d.q('SELECT tag FROM drive_files WHERE id = $1 AND workspace_id = $2', [fileId, workspaceId])).rows[0]?.tag ?? null;
@@ -55,6 +66,17 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
       return { documentType, tag: DOC_TYPE_LABELS[documentType] || documentType, needsType: r.needsType, fieldCount: fieldCount(r.suggested) };
     },
     setTag: (workspaceId, fileId, tag) => d.setTag(fileId, workspaceId, tag),
+    /** The bytes to send on WhatsApp. The size is checked in Drive first, so a file over the limit
+     *  is never downloaded (and checked again after, when Drive gave no size). */
+    async fileForSend(workspaceId, fileId) {
+      const f = await loadFile(workspaceId, fileId);
+      if (!f) return null;
+      const size = await f.size();
+      if (size != null && size > MAX_SEND_BYTES) throw new Error('too_large');
+      const { buffer } = await f.download();
+      if (buffer.length > MAX_SEND_BYTES) throw new Error('too_large');
+      return { buffer, fileName: f.fileName, mimeType: f.mimeType };
+    },
     async rereadFile(workspaceId, fileId): Promise<DocumentResult | null> {
       const f = await loadFile(workspaceId, fileId);
       if (!f) return null;

@@ -14,7 +14,8 @@ import { maskField, maskPhone, initials } from './mask.js';
 import { DOC_TOOLS } from './doc-tools.js';
 import { PEOPLE_TOOLS } from './people-tools.js';
 import { FORMS_TOOLS } from './forms-tools.js';
-import { CATEGORIES, CHANGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
+import { WHATSAPP_TOOLS } from './whatsapp-tools.js';
+import { CATEGORIES, CHANGES, MESSAGES, GRANT_CATEGORIES, MAX_GRANT_HOURS, categoryOf, parseCategories, requestGrant, type Category } from './grants.js';
 
 const SEEDS = new Set<string>(DOC_TYPES as readonly string[]);
 const SEED_LABELS = new Set<string>(Object.values(DOC_TYPE_LABELS));
@@ -148,6 +149,7 @@ async function hubStatus(ctx: ToolContext): Promise<ToolResult> {
     extractionQueue7d: queue,
     reviewGrant: { enabledByWorkspace: ctx.settings.reviewGrantsEnabled, categories: [...ctx.reveal] },
     changes: { enabledByWorkspace: ctx.settings.writesEnabled, approvedForThisSession: ctx.changesApproved === true },
+    messages: { enabledByWorkspace: ctx.settings.writesEnabled, approvedForThisSession: ctx.messagesApproved === true },
     masked: true,
   });
 }
@@ -339,7 +341,7 @@ async function requestReview(ctx: ToolContext, a: any): Promise<ToolResult> {
   const hours = Number(a?.hours);
   if (!categories || !Number.isInteger(hours) || hours < 1 || hours > MAX_GRANT_HOURS) throw new ToolError('invalid_arguments');
   // The changes approval is pointless while the workspace does not allow AI changes.
-  if (categories.includes(CHANGES) && !ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
+  if ((categories.includes(CHANGES) || categories.includes(MESSAGES)) && !ctx.settings.writesEnabled) throw new ToolError('writes_disabled');
   const requestId = await requestGrant(ctx.q, ctx.op, categories, hours);
   return ok({
     requestId,
@@ -481,7 +483,7 @@ export const TOOLS = [
   },
   {
     name: 'hub_request_review',
-    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person, hub_set_document_type, hub_set_tag, hub_reread_file, hub_create_person, hub_update_person, hub_rename_person, hub_merge_people). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
+    description: `Ask the operator for a review grant for this AI session: clear values for the listed categories (and, with document_images, hub_view_file images) for 1-8 hours, and/or ${CHANGES} to use the write tools (hub_move_files, hub_delete_person, hub_set_document_type, hub_set_tag, hub_reread_file, hub_create_person, hub_update_person, hub_rename_person, hub_merge_people), and/or customer_messages to message customers on WhatsApp (hub_send_whatsapp, hub_send_file). The operator approves it in the Hub (Settings -> AI apps). Categories: ${GRANT_CATEGORIES.join(', ')}. Ask only for what the task needs.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -533,6 +535,7 @@ export const TOOLS = [
   ...DOC_TOOLS,
   ...PEOPLE_TOOLS,
   ...FORMS_TOOLS,
+  ...WHATSAPP_TOOLS,
 ] as const;
 
 export type ToolName = typeof TOOLS[number]['name'];

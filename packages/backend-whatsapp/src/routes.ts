@@ -1,6 +1,7 @@
 import { Router, type Router as ExpressRouter } from 'express';
 import { pool, logActivity, authMiddleware, maskPhone, WA_SERVICE, WA_SECRET, WA_DEAD_AFTER_MS } from '@cybercontrol/backend-core';
 import { getIO, getWorkspaceQR, setWorkspaceQR, getWorkspaceQRWithAge } from '@cybercontrol/backend-realtime';
+import { createSender } from './send.js';
 
 const router: ExpressRouter = Router();
 
@@ -179,6 +180,10 @@ router.get('/qr', authMiddleware, async (req: any, res) => {
     res.json({ qrCode: data.qr || null, qr: data.qr || null });
   } catch { res.json({ qrCode: null, qr: null }); }
 });
+
+/** Text and file sending through this workspace's instance, for the Hub tools (send.ts): the
+ *  number exactly as stored (no 91 guessing), a 20 s timeout and the duplicate guard. */
+export const whatsappSender = createSender(waBase, { exact: true, guardDuplicates: true });
 
 router.post('/connect', authMiddleware, async (req: any, res) => {
   try {

@@ -133,15 +133,15 @@ test('tools/list has hub_ tools only; only the write tools are destructive', asy
   assert.deepEqual(names, ['hub_status', 'hub_list_files', 'hub_get_file', 'hub_list_people', 'hub_get_person', 'hub_recent_activity', 'hub_request_review', 'hub_view_file', 'hub_move_files', 'hub_delete_person',
     'hub_list_document_types', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
     'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people',
-    'hub_search_forms', 'hub_form_readiness']);
+    'hub_search_forms', 'hub_form_readiness', 'hub_list_chats', 'hub_send_whatsapp', 'hub_send_file']);
   for (const t of tools) {
     // The two write tools and the review request change state; only the delete removes something.
     const writes = ['hub_request_review', 'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
-      'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people'];
+      'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file'];
     assert.equal(t.annotations.readOnlyHint, !writes.includes(t.name), t.name);
     // Writes that replace what is there (filing, a type, a tag) or remove something are destructive, so MCP clients confirm first.
     // A re-read replaces the fields read before (a person's type and tag are kept).
-    const destructive = ['hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file', 'hub_update_person', 'hub_rename_person', 'hub_merge_people'];
+    const destructive = ['hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file', 'hub_update_person', 'hub_rename_person', 'hub_merge_people', 'hub_send_whatsapp', 'hub_send_file'];
     assert.equal(t.annotations.destructiveHint, destructive.includes(t.name), t.name);
     assert.equal('run' in t, false);
   }

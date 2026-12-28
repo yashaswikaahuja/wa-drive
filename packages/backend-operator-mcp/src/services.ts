@@ -24,6 +24,12 @@ export interface HubServices {
   /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
   profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>) => Promise<string[]>;
 
+  // WhatsApp (backend-whatsapp send.ts), from the cafe's linked number.
+  sendText?: (workspaceId: string, phone: string, message: string) => Promise<{ ok: true } | { ok: false; code: string }>;
+  sendFile?: (workspaceId: string, phone: string, file: { buffer: Buffer; fileName: string; mimeType: string; caption?: string | null }) => Promise<{ ok: true } | { ok: false; code: string }>;
+  /** A workspace file's bytes, name and type for sending (Drive). null when it is not the workspace's. */
+  fileForSend?: (workspaceId: string, fileId: string) => Promise<{ buffer: Buffer; fileName: string; mimeType: string } | null>;
+
   // People (backend-customers personFolders.ts). A refusal is { ok: false, code } (personId when
   // the refusal points at another person, e.g. name_taken).
   /** "Add person" (POST /persons), refusing a second person with the same name on the phone. */
