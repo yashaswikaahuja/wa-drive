@@ -153,3 +153,13 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   the old rule applies. Callers: the person page and `PATCH /persons/:id` (backend-customers),
   `/forms/readiness` (backend-forms), `hub_form_readiness` (backend-operator-mcp). The extension's
   fill planner has its own copy (svc-fill-planner). DB tests in `src/rerun.integration.test.ts`.
+
+- **Reading keys follow the filing** (`syncReadingKeys`, `src/reading-keys.ts`, Dec 2026): readings are
+  found by phone + person key, which had drifted from the filing (about half of one cafe's filed
+  files). The filed person's phone and key are now written onto the readings of firmly filed files
+  (`person_source` operator or name; time pins keep theirs) when a document is filed by name
+  (`upsertProfileFromExtraction`, `linkByName`: the filing wins over the name match), and by
+  backend-customers on move, rename, merge and upload into a person's folder. `PERSON_KEY_SQL` is
+  the Hub's person key in SQL. Migration 034 fixed existing rows once; the old values are in
+  `extraction_cache_keys_before_034` (undo statement in the migration). DB tests in
+  `src/rerun.integration.test.ts`.

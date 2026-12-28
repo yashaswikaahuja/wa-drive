@@ -12,6 +12,7 @@
  * Logs carry file ids and masked phones only, never names.
  */
 import { pool, maskPhone } from '@cybercontrol/backend-core';
+import { syncReadingKeys } from './reading-keys.js';
 
 export type PersonSource = 'name' | 'nearby' | 'only_person' | 'operator';
 
@@ -166,6 +167,7 @@ async function linkByName(workspaceId: string, fileId: string, personId: string)
        AND EXISTS (SELECT 1 FROM profiles p WHERE p.id = $1 AND p.workspace_id = $3 AND p.deleted_at IS NULL)`,
     [personId, fileId, workspaceId],
   );
+  await syncReadingKeys((t, p) => pool.query(t, p), workspaceId, { fileIds: [fileId] });
 }
 
 /**

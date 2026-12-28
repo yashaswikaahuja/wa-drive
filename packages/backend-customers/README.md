@@ -76,3 +76,8 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   same 409 (they used to get a 500 "Drive not connected").
 - **Profiles read the person's filed files:** `GET /persons/:id` and `PATCH /persons/:id` pass the
   person's id to backend-documents' `deriveProfile`, so readings of every file filed under them count.
+
+- **Readings follow the filing:** `moveFilesToPerson`, `renamePerson`, `mergePeople` and
+  `linkUploadToPerson` call backend-documents' `syncReadingKeys` inside the phone lock, so the readings
+  of the person's files carry their phone and key (what the profile and the extension read). DB test
+  in `src/personFolders.integration.test.ts`.

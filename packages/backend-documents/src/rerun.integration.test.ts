@@ -26,6 +26,9 @@ let OPERATOR_MARK_SQL: string;
 let OPERATOR_TAG_SQL: string;
 let deriveProfile: (w: string, phone: string, key: string, overrides?: any, opts?: { personId?: string | null }) => Promise<Record<string, any>>;
 
+let syncReadingKeys: (q: any, w: string, s: { fileIds?: string[]; personIds?: string[] }) => Promise<number>;
+let PERSON_KEY_SQL: (a: string) => string;
+
 before(async () => {
   if (skip) return;
   // The tables below are dropped: only a database named *_test is accepted.
@@ -37,6 +40,7 @@ before(async () => {
   ({ saveRerunResult, upsertProfileFromExtraction, cacheExtraction } = await import('./extraction.js'));
   ({ setOperatorTag, OPERATOR_MARK_SQL, OPERATOR_TAG_SQL } = await import('@cybercontrol/backend-drive'));
   ({ deriveProfile } = await import('./deriveProfile.js'));
+  ({ syncReadingKeys, PERSON_KEY_SQL } = await import('./reading-keys.js'));
   await core.pool.query('DROP TABLE IF EXISTS drive_files, extraction_cache, profiles, extraction_jobs');
   // The columns these two paths use, with the production types (migrations 016, 020, extraction_cache).
   await core.pool.query(`CREATE TABLE drive_files (
@@ -517,4 +521,54 @@ test('deriveProfile with personId: another workspace is never read; saved values
   assert.equal(a.father_name.value, 'Saved Father');
   const bad = await deriveProfile(WS, DP_PHONE, 'testa', {}, { personId: 'not-a-uuid' });
   assert.equal('father_name' in bad, false, 'a bad id falls back to the old rule');
+});
+
+// Reading keys follow the filing (reading-keys.ts, migration 034). Made-up names and numbers.
+const K_PHONE = '919000000081';
+const jsKey = (x: string) => (x || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
+async function kperson(label: string): Promise<string> {
+  return (await core.pool.query(
+    `INSERT INTO profiles (workspace_id, primary_contact_phone, name, display_label, relationship, data) VALUES ($1, $2, $3, $3, 'self', '{}') RETURNING id`,
+    [WS, K_PHONE, label],
+  )).rows[0].id;
+}
+async function kfile(id: string, personId: string | null, source: string | null, key: string | null, phone: string | null) {
+  await core.pool.query('INSERT INTO drive_files (id, workspace_id, person_id, person_source, customer_id) VALUES ($1, $2, $3, $4, $5)', [id, WS, personId, source, K_PHONE]);
+  await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested, person_key, phone) VALUES ($1, $2, $3, $4, $5)', [id, WS, '{}', key, phone]);
+}
+const keyOfFile = async (id: string) => (await core.pool.query('SELECT person_key, phone FROM extraction_cache WHERE file_id = $1', [id])).rows[0];
+
+test('the SQL person key equals the Hub\'s (Latin with spaces, digits and dots; Devanagari)', { skip }, async () => {
+  for (const name of ['Test K. Name 2', 'टेस्ट नाम', 'MiXeD-Case Name']) {
+    const sql = (await core.pool.query(`SELECT ${PERSON_KEY_SQL('x')} AS k FROM (SELECT $1::text AS display_label, NULL::text AS name) x`, [name])).rows[0].k;
+    assert.equal(sql, jsKey(name), name);
+  }
+});
+
+test('syncReadingKeys: firm filings get the person\'s phone and key; pins and unfiled readings keep theirs', { skip }, async () => {
+  const p = await kperson('Test Keys One');
+  await kfile('rk-op', p, 'operator', 'someoneelse', K_PHONE);
+  await kfile('rk-nokey', p, 'name', null, null);
+  await kfile('rk-pin', p, 'only_person', 'pinnedkey', K_PHONE);
+  await kfile('rk-free', null, null, 'freekey', K_PHONE);
+  const n = await syncReadingKeys((t: string, v: any[]) => core.pool.query(t, v), WS, { personIds: [p] });
+  assert.equal(n, 2);
+  assert.deepEqual(await keyOfFile('rk-op'), { person_key: 'testkeysone', phone: K_PHONE });
+  assert.deepEqual(await keyOfFile('rk-nokey'), { person_key: 'testkeysone', phone: K_PHONE });
+  assert.equal((await keyOfFile('rk-pin')).person_key, 'pinnedkey');
+  assert.equal((await keyOfFile('rk-free')).person_key, 'freekey');
+  assert.equal(await syncReadingKeys((t: string, v: any[]) => core.pool.query(t, v), WS, { personIds: [p] }), 0, 'nothing left to change');
+  assert.equal(await syncReadingKeys((t: string, v: any[]) => core.pool.query(t, v), OTHER_WS, { personIds: [p] }), 0, 'another workspace changes nothing');
+});
+
+test('migration 034 fixes existing rows, keeps the old values, and runs twice without harm', { skip }, async () => {
+  const p = await kperson('Test Keys Two');
+  await kfile('rk-mig', p, 'operator', 'wrongkey', '9000000081');
+  const sql = readFileSync(new URL('../../../apps/backend/migrations/034_reading_keys_follow_filing.sql', import.meta.url), 'utf8');
+  await core.pool.query(sql);
+  await core.pool.query(sql);
+  assert.deepEqual(await keyOfFile('rk-mig'), { person_key: 'testkeystwo', phone: K_PHONE });
+  const b = (await core.pool.query('SELECT phone, person_key FROM extraction_cache_keys_before_034 WHERE file_id = $1', ['rk-mig'])).rows[0];
+  assert.deepEqual(b, { phone: '9000000081', person_key: 'wrongkey' }, 'the old values, for an undo');
+  await core.pool.query('DROP TABLE extraction_cache_keys_before_034');
 });
