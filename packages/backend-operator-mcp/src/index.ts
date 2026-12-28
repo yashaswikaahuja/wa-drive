@@ -73,11 +73,11 @@ const documentDeps: DocumentDeps = {
 /** The document tools' work: the same functions the Hub's own routes call. */
 export const documentServices: HubServices = {
   ...createDocumentServices(documentDeps),
-  async profileFieldKeys(workspaceId, phone, personName, savedData) {
+  async profileFieldKeys(workspaceId, phone, personName, savedData, personId) {
     // Same person key and "has a value" rule as GET /persons/:id and GET /forms/readiness/:phone
     // (a value counts when it is truthy, so 0 and '' count as missing there and here).
     const personKey = personName.toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
-    const data = await deriveProfile(workspaceId, phone, personKey, savedData || {});
+    const data = await deriveProfile(workspaceId, phone, personKey, savedData || {}, { personId });
     return Object.entries(data).filter(([, v]) => !!(v && typeof v === 'object' ? (v as any).value : v)).map(([k]) => k);
   },
 };

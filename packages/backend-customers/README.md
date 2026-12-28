@@ -74,3 +74,5 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
   Settings.` when Google refuses the sign-in (`invalid_grant`), and marks Drive revoked
   (`markDriveRevoked` from backend-drive). Later uploads, and a workspace with no Drive linked, get the
   same 409 (they used to get a 500 "Drive not connected").
+- **Profiles read the person's filed files:** `GET /persons/:id` and `PATCH /persons/:id` pass the
+  person's id to backend-documents' `deriveProfile`, so readings of every file filed under them count.

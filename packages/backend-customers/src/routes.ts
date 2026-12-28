@@ -67,7 +67,7 @@ router.get('/persons/:id', authMiddleware, async (req: any, res) => {
     // Document-centric: derive fields from per-document extractions; operator edits (in data) win.
     try {
       const personKey = (person.displayLabel || person.name || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
-      const derived = await deriveProfile(req.user.workspaceId, person.phone, personKey, person.data || {});
+      const derived = await deriveProfile(req.user.workspaceId, person.phone, personKey, person.data || {}, { personId: person.id });
       if (Object.keys(derived).length > 0) person.data = derived;
     } catch (e: any) { console.warn('[deriveProfile]', e.message); }
     res.json(person);
@@ -458,7 +458,7 @@ router.post('/share/:personId', authMiddleware, async (req: any, res) => {
     let fullData = profile.data || {};
     try {
       const personKey = (profile.display_label || profile.name || '').toLowerCase().replace(/[^a-z\u0900-\u097F]/g, '').trim();
-      const derived = await deriveProfile(wsId, profile.primary_contact_phone, personKey, fullData);
+      const derived = await deriveProfile(wsId, profile.primary_contact_phone, personKey, fullData, { personId: profile.id });
       if (Object.keys(derived).length > 0) fullData = derived;
     } catch {}
 
