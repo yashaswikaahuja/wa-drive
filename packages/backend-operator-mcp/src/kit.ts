@@ -2,6 +2,7 @@
  * Shared pieces of the Hub tools: the call context, results and errors, argument checks and the
  * write gate. Every tool module (tools.ts, doc-tools.ts, ...) builds on these.
  */
+import { APP_ORIGIN } from '@cybercontrol/backend-core';
 import type { Operator, Query } from './auth.js';
 import type { Category } from './grants.js';
 import type { OperatorMcpSettings } from './store.js';
@@ -54,9 +55,34 @@ export const ok = (data: Record<string, unknown>): ToolResult => ({
 export const FILE_ID = /^[A-Za-z0-9_-]{10,128}$/;
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * The Hub link to a file, the same link as "Copy link" in the File Manager
+ * (/app/files?file=<id>). The operator and the AI use it to point at the same file.
+ */
+export function fileLink(id: string, origin: string = APP_ORIGIN): string {
+  return `${origin}/app/files?file=${encodeURIComponent(id)}`;
+}
+
+/**
+ * A file id, or a Hub file link the operator pasted (any Hub host, path /app/files, ?file=<id>).
+ * Only the id is used, and it is still looked up in this workspace only. Anything else is null.
+ */
+export function fileIdFrom(v: unknown): string | null {
+  const s = String(v ?? '').trim();
+  if (FILE_ID.test(s)) return s;
+  if (s.length > 600 || !/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    const id = u.pathname.replace(/\/+$/, '') === '/app/files' ? u.searchParams.get('file') ?? '' : '';
+    return FILE_ID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 export function argFileId(a: any): string {
-  const v = String(a?.fileId ?? '');
-  if (!FILE_ID.test(v)) throw new ToolError('invalid_arguments');
+  const v = fileIdFrom(a?.fileId);
+  if (!v) throw new ToolError('invalid_arguments');
   return v;
 }
 export function argUuid(a: any, key: string, required = true): string | null {

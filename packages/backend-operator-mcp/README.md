@@ -126,6 +126,12 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
     behaviour), so an AI-made ID-card sheet has a shared link too: a follow-up.
   Tests: `src/print-doc.test.ts` (real sharp + pdf-lib), `src/print-tools.test.ts`,
   `src/doc-services.test.ts`.
+- **File links** (`fileLink`, `fileIdFrom` in `src/kit.ts`): every file in `hub_list_files`,
+  `hub_get_file` and `hub_recent_activity`, and the file `hub_make_print_doc` makes, has `link`. It is
+  the Hub's shared link to that file (`APP_ORIGIN/app/files?file=<id>`), the same as "Copy link" in
+  the File Manager, so the operator and the AI point at one file the same way. Every `fileId` /
+  `fileIds` argument also takes such a link pasted by the operator (any Hub host, path `/app/files`);
+  only the id is used, still looked up in the operator's workspace only.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only
