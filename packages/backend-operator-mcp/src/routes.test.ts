@@ -178,6 +178,15 @@ test('hub_get_file masks every value and hides model-written text', async () => 
   assert.equal(f.masked, true);
 });
 
+test('hub_get_file gives the Hub link to the file, and takes that link as the fileId', async () => {
+  const first = (await (await call('hub_get_file', { fileId: FILE })).json() as any).structuredContent;
+  assert.match(first.link, new RegExp(`/app/files\\?file=${FILE}$`));
+  const again = (await (await call('hub_get_file', { fileId: first.link })).json() as any).structuredContent;
+  assert.equal(again.fileId, FILE, 'a pasted link names the same file');
+  const other = await (await call('hub_get_file', { fileId: 'https://example.test/app/jobs?file=' + FILE })).json() as any;
+  assert.equal(other.isError, true, 'only a File Manager link counts');
+});
+
 test('queries are scoped to the token workspace and arguments are checked', async () => {
   calls.length = 0;
   await call('hub_list_files', { needsType: true, limit: 5 });

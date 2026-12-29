@@ -82,6 +82,8 @@ const lastDetails = () => { const row = [...audits].reverse().find((a) => a[4] =
 test('a card sheet of one person: saved as printdoc for that phone, filed to them, audited', async () => {
   reset();
   const d = await call({ fileIds: [A, B, A], layout: 'cards', clean: true });
+  assert.match(d.link, /\/app\/files\?file=drivefile_newprintdoc$/, 'the new file\'s Hub link');
+  delete d.link;
   assert.deepEqual(d, { fileId: 'drivefile_newprintdoc', pages: 3, personId: P1, paper: 'a4', layout: 'cards', clean: true });
   assert.deepEqual(made, [[WS, [A, B, A], { paper: 'a4', layout: 'cards', clean: true }]], 'order and copies kept');
   const s = saved[0];

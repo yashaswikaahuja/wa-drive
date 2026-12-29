@@ -5,7 +5,7 @@
  * hub_send_file or printed from the Hub. A write tool: the file_changes gate, the write limit,
  * and an audit row with the input file ids, the options and the new file id.
  */
-import { ToolError, ok, FILE_ID, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
+import { ToolError, ok, fileIdFrom, fileLink, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 
 export const MAX_PRINT_FILES = 10;
 const PAPERS = ['a4', '4x6'];
@@ -15,8 +15,9 @@ async function makePrintDoc(ctx: ToolContext, a: any): Promise<ToolResult> {
   const raw = a?.fileIds;
   if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_PRINT_FILES) throw new ToolError('invalid_arguments');
   // Order matters (it is the page order), so duplicates are kept: two copies of a card on a sheet.
-  const fileIds = raw.map((x: unknown) => String(x));
-  if (fileIds.some((id) => !FILE_ID.test(id))) throw new ToolError('invalid_arguments');
+  const parsed = raw.map((x: unknown) => fileIdFrom(x));
+  if (parsed.some((id: string | null) => !id)) throw new ToolError('invalid_arguments');
+  const fileIds = parsed as string[];
   const paper = a?.paper == null ? 'a4' : String(a.paper);
   const layout = a?.layout == null ? 'fit' : String(a.layout);
   if (!PAPERS.includes(paper) || !LAYOUTS.includes(layout)) throw new ToolError('invalid_arguments');
@@ -54,7 +55,7 @@ async function makePrintDoc(ctx: ToolContext, a: any): Promise<ToolResult> {
     throw e;
   }
   if (ctx.auditDetails) Object.assign(ctx.auditDetails, { newFileId: saved.fileId, pages: out.pages });
-  return ok({ fileId: saved.fileId, pages: out.pages, personId, paper, layout, clean });
+  return ok({ fileId: saved.fileId, link: fileLink(saved.fileId), pages: out.pages, personId, paper, layout, clean });
 }
 
 export const PRINT_TOOLS = [
