@@ -166,7 +166,8 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
   backend-customers on move, rename, merge and upload into a person's folder. `PERSON_KEY_SQL` is
   the Hub's person key in SQL. Migration 034 fixed existing rows once; the old values are in
   `extraction_cache_keys_before_034` with the values 034 wrote; the undo statement in the migration
-  restores only rows still holding those, and the table is to be dropped 30 days after the deploy.
+  restores only rows still holding those. Migration 035 drops the table 30 days after the deploy
+  (2027-01-28, #588).
   `src/reading-keys.test.ts` fails when a new `UPDATE drive_files ... SET person_id` in a
   backend package has no `syncReadingKeys` call after it. DB tests in
   `src/rerun.integration.test.ts`.
