@@ -9,7 +9,7 @@ import {
   File as FileIcon, Image as ImageIcon, FilePdf, CaretRight, CaretLeft, SquaresFour,
   ListBullets, DownloadSimple, Trash, Camera, SpinnerGap, CheckSquare,
   List, X, Clock, FolderSimpleDashed, PencilSimple, ArrowsMerge, ArrowBendUpRight,
-  Check, DotsThree, Printer,
+  Check, DotsThree, Printer, LinkSimple,
 } from '@phosphor-icons/react';
 import {
   MediaViewer,
@@ -154,6 +154,14 @@ function authFileUrl(fileId: string) {
   return `${API_URL}/drive/download/${fileId}?token=${encodeURIComponent(token)}`;
 }
 
+/**
+ * The shared link to one file: /app/files?file=<id> opens it in its folder. The AI's hub_* tools
+ * give the same link (and take it as a fileId), so the operator and the AI name a file the same way.
+ */
+function fileLink(f: Pick<DriveFile, 'id'>, origin = window.location.origin) {
+  return `${origin}/app/files?file=${encodeURIComponent(f.id)}`;
+}
+
 function driveIdOf(f: DriveFile) {
   return f.driveFileId || f.id;
 }
@@ -208,6 +216,7 @@ export default function FileManager() {
   const [openedIds, setOpenedIds] = useState<string[]>(() => readOpenedIds(useAuthStore.getState().user?.workspaceId));
   const deepPhoneAppliedRef = useRef<string | null>(null);
   const deepRecentAppliedRef = useRef(false);
+  const deepFileAppliedRef = useRef<string | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
   /** Type filter for folder / Recent file lists. */
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
@@ -323,6 +332,23 @@ export default function FileManager() {
     setRecentMode(false);
     setFolderPhone(match.phone);
   }, [searchParams, folders]);
+
+  // Shared file link (fileLink): /app/files?file=� opens the file's folder and the file.
+  useEffect(() => {
+    const want = searchParams.get('file');
+    if (!want || loading) return;
+    if (deepFileAppliedRef.current === want) return;
+    deepFileAppliedRef.current = want;
+    const match = files.find((x) => x.id === want || driveIdOf(x) === want);
+    if (!match) {
+      toast.error('This file is not in your files. It may have been deleted.');
+      return;
+    }
+    setRecentMode(false);
+    setFolderPhone((match.customerId || '').trim() || '__unassigned__');
+    setFolderPerson(null);
+    void openFile(match);
+  }, [searchParams, files, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // /app/files?view=recent
   useEffect(() => {
@@ -1809,6 +1835,19 @@ export default function FileManager() {
           )}
           <button type="button" onClick={() => downloadFile(ctx.file)}>
             <DownloadSimple size={16} aria-hidden /> Download
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const link = fileLink(ctx.file);
+              setCtx(null);
+              navigator.clipboard.writeText(link).then(
+                () => toast.success('Link copied'),
+                () => toast.error('Could not copy the link'),
+              );
+            }}
+          >
+            <LinkSimple size={16} aria-hidden /> Copy link
           </button>
           {isImage(ctx.file) && (
             <button
