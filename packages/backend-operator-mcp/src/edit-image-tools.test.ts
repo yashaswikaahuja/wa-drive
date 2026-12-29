@@ -5,7 +5,7 @@ import express from 'express';
 import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 import { createOperatorMcpRouter } from './routes.js';
-import { parseEdits } from './edit-image-tools.js';
+import { parseEdits, runLimited, editSlots, EDIT_CONCURRENCY } from './edit-image-tools.js';
 
 // hub_edit_image: the gate, arguments, the workspace's file only, the saved new file (same phone
 // and person, provenance) and the audit row. Made-up ids and numbers.
@@ -38,7 +38,7 @@ async function q(sql: string, params: any[] = []) {
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: [{ tools_enabled: true, writes_enabled: writesEnabled, review_grants_enabled: true }] };
   if (/FROM operator_mcp_review_grants/.test(sql)) return { rows: grantCategories.length ? [{ categories: grantCategories }] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
-  if (/SELECT id, source_metadata FROM drive_files/.test(sql)) { dupQueries.push(params); return { rows: earlierCopy ? [earlierCopy] : [] }; }
+  if (/SELECT id, person_id, source_metadata FROM drive_files/.test(sql)) { dupQueries.push(params); return { rows: earlierCopy ? [earlierCopy] : [] }; }
   if (/SELECT id, customer_id, person_id, person_source FROM drive_files/.test(sql)) {
     assert.equal(params[0], WS);
     const f = files[params[1]];
@@ -137,9 +137,10 @@ test('a time-pinned original gives an Unsorted copy (a pin is not made firm)', a
 
 test('the same edit of the same file again within minutes returns the earlier copy, and makes no file', async () => {
   reset();
-  earlierCopy = { id: 'drivefile_earliercopy', source_metadata: { width: 213, height: 213, sizeKB: 12.5, quality: 90 } };
+  earlierCopy = { id: 'drivefile_earliercopy', person_id: null, source_metadata: { width: 213, height: 213, sizeKB: 12.5, quality: 90 } };
   const r = await call({ fileId: IMG, width: 213, height: 213, fit: 'cover' });
   assert.equal(r.duplicate, true);
+  assert.equal(r.personId, null, 'where the earlier copy is filed now (moved to Unsorted), not the original');
   assert.equal(r.fileId, 'drivefile_earliercopy');
   assert.match(r.link, /file=drivefile_earliercopy$/);
   assert.equal(saved.length, 0);
@@ -184,4 +185,26 @@ test('refusals: no edits, bad arguments, unknown file, no phone, a PDF', async (
 test('parseEdits defaults', () => {
   assert.deepEqual(parseEdits({ width: 300 }), { crop: null, rotate: 0, width: 300, height: null, fit: 'inside', format: 'jpeg', maxKB: null });
   assert.equal(parseEdits({ format: 'png' }).format, 'png', 'a format change alone is an edit');
+});
+
+test('the edit limiter never runs more than its slots, even when a call arrives as one finishes', async () => {
+  let peak = 0;
+  let live = 0;
+  const releases: Array<() => void> = [];
+  const job = () => runLimited(async () => {
+    live++; peak = Math.max(peak, live);
+    await new Promise<void>((r) => releases.push(r));
+    live--;
+  });
+  const first = [job(), job(), job()];
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(editSlots(), { running: EDIT_CONCURRENCY, waiting: 1 });
+  releases.shift()!();
+  const late = job(); // arrives right as a slot is handed over
+  await new Promise((r) => setImmediate(r));
+  assert.equal(live, EDIT_CONCURRENCY, 'the waiter took the slot; the newcomer waits');
+  while (releases.length || live) { releases.shift()?.(); await new Promise((r) => setImmediate(r)); }
+  await Promise.all([...first, late]);
+  assert.equal(peak, EDIT_CONCURRENCY);
+  assert.deepEqual(editSlots(), { running: 0, waiting: 0 });
 });

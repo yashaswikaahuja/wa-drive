@@ -25,11 +25,21 @@ const waiting: Array<() => void> = [];
 async function limited<T>(fn: () => Promise<T>): Promise<T> {
   if (running >= EDIT_CONCURRENCY) {
     if (waiting.length >= EDIT_QUEUE) throw new ToolError('busy');
+    // The finishing call hands its slot over (running stays counted), so no newcomer slips in.
     await new Promise<void>((resolve) => waiting.push(resolve));
+  } else {
+    running++;
   }
-  running++;
-  try { return await fn(); } finally { running--; waiting.shift()?.(); }
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); else running--;
+  }
 }
+/** For tests: how many edits hold a slot and how many wait. */
+export const editSlots = () => ({ running, waiting: waiting.length });
+export const runLimited = limited;
 export const MIN_KB = 5;
 
 function argCrop(v: any): Crop | null {
@@ -86,7 +96,7 @@ async function editImageTool(ctx: ToolContext, a: any): Promise<ToolResult> {
   const { personId, personSource } = firmFiling([row]);
   // A retry of the same edit within a few minutes gets the copy already made.
   const earlier = (await ctx.q(
-    `SELECT id, source_metadata FROM drive_files
+    `SELECT id, person_id, source_metadata FROM drive_files
       WHERE workspace_id = $1 AND source = 'photo-editor' AND source_metadata->>'fromFileId' = $2
         AND source_metadata->'edits' = $3::jsonb AND uploaded_at > now() - make_interval(mins => $4)
       ORDER BY uploaded_at DESC LIMIT 1`,
@@ -96,7 +106,8 @@ async function editImageTool(ctx: ToolContext, a: any): Promise<ToolResult> {
     const m = earlier.source_metadata || {};
     if (ctx.auditDetails) Object.assign(ctx.auditDetails, { newFileId: earlier.id, duplicate: true });
     return ok({
-      fileId: earlier.id, link: fileLink(earlier.id), fromFileId: fileId, fromLink: fileLink(fileId), personId,
+      // Where the earlier copy is filed now (the operator may have moved it).
+      fileId: earlier.id, link: fileLink(earlier.id), fromFileId: fileId, fromLink: fileLink(fileId), personId: earlier.person_id ?? null,
       width: m.width ?? null, height: m.height ?? null, format: edits.format, sizeKB: m.sizeKB ?? null, quality: m.quality ?? null, duplicate: true,
     });
   }
