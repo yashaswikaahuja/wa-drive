@@ -132,6 +132,13 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
   the File Manager, so the operator and the AI point at one file the same way. Every `fileId` /
   `fileIds` argument also takes such a link pasted by the operator (any Hub host, path `/app/files`);
   only the id is used, still looked up in the operator's workspace only.
+- **Edit an image** (`src/edit-image.ts`, `src/edit-image-tools.ts`): `hub_edit_image` crops (a box in
+  fractions of the image as `hub_view_file` shows it), rotates, resizes (`inside` / `cover` / `fill`) and
+  shrinks (`maxKB`, by JPEG quality) one image, and saves the result as a **new** file of the same
+  phone and person (`source: photo-editor`, `source_metadata.fromFileId`, `by: ai`; Drive uploader
+  "Photo Editor"). The original is never changed. A write tool (file_changes grant, write limit,
+  audit with the input id, the edits and the new id). PDFs are refused (`not_an_image`); background
+  removal, whiteout and drawing stay in the Hub's Photo Editor.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):
   no tag (blank included), the "Needs type" tag, or a result marked `needs_type`. It drives both a
   file's `needsType` and the `hub_list_files` `needsType` filter. Items used to report only

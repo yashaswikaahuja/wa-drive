@@ -125,6 +125,7 @@ Changes (blocked when "Allow AI apps to make changes" is off, `writes_disabled`)
 | `hub_create_job` | `personId`, `serviceType` (from `hub_list_services`), `notes?` (at most 2000 characters) | `POST /api/jobs`: backend-jobs `createJob` (the person must be this workspace's). Answers `{ jobId, status: queued }`; errors `person_not_found`, `unknown_service` |
 | `hub_update_job` | `jobId`, `status` (needs_review, completed, cancelled), `notes?` (added to the job's notes) | `PATCH /api/jobs/:id`'s work: backend-jobs `updateJobStatus` with `byAi`, which allows only `AI_TRANSITIONS` under the row lock: never in_progress (dispatch starts a job) or queued (no second dispatch); completed only for a service without `requires_review` and not from needs_review; completed and cancelled stay. Answers `{ jobId, status, previousStatus }`; errors `invalid_status`, `job_not_found`, `transition_not_allowed` and `review_required` (both with `from`, the current status) |
 | `hub_make_print_doc` | `fileIds[]` (1-10, one customer phone, page order; repeat an id for copies), `paper?` (`a4` default, `4x6`), `layout?` (`fit` default: one file or PDF page per page inside 10 mm; `cards`: ID cards at 85.6 x 54 mm on A4, up to 4 per sheet), `clean?` (greyscale, stronger contrast) | Print Doc without hand edits (`print-doc.ts`: sharp + pdf-lib, at most 20 pages). Saved as a new file of that phone (`source: printdoc`, `source_metadata` with the inputs, options, pages and `by: ai`), filed to the person when every input is theirs; not read again. Answers `{ fileId, pages, personId, paper, layout, clean }`; errors `file_not_found`, `mixed_phones`, `no_phone`, `cards_need_a4`, `too_many_pages`, `unreadable_file` (any input that can't be read or rendered: images only JPEG, PNG, WebP, HEIF, TIFF, GIF up to 50 MP; PDF pages at most 2400 px), `drive_not_connected`. Each input is read once. Not the Hub's output: no A5 or other orientations, about 200 dpi, no cut lines |
+| `hub_edit_image` | `fileId` (or its Hub link), and at least one of: `crop?` `{ left, top, width, height }` (fractions 0-1 of the image as `hub_view_file` shows it), `rotate?` (0, 90, 180, 270 clockwise, after the crop), `width?` / `height?` (16-4000 px), `fit?` (`inside` default, never enlarges; `cover`: exact size, trimmed from the centre; `fill`: stretched; cover and fill need both sides), `format?` (`jpeg` default, `png`), `maxKB?` (5-5000; JPEG quality lowered until it fits) | Edits one image (`edit-image.ts`: sharp; EXIF orientation first, transparency to white, inputs JPEG, PNG, WebP, HEIF, TIFF, GIF up to 50 MP and 16 MB). Saved as a **new** file of the same phone and person (`source: photo-editor`, `source_metadata` with `fromFileId`, the edits, the size and `by: ai`); the original is not changed. Answers `{ fileId, link, fromFileId, fromLink, personId, width, height, format, sizeKB, quality }`; errors `no_edits`, `file_not_found`, `no_phone`, `not_an_image` (PDFs too), `crop_too_small`, `cannot_meet_size`, `too_large`, `unreadable_file`, `drive_not_connected`. Background removal, whiteout and drawing stay in the Hub's Photo Editor |
 
 Not offered for jobs: dispatch (`POST /api/jobs/:id/dispatch` returns the person's saved values in
 clear for the extension; an AI fills forms with the browser tool `fill_pipeline`).
@@ -154,7 +155,7 @@ grant (see Review grant).
 
 - Per MCP session: 60 calls a minute, of which at most 20 can be `hub_view_file` and at most 10
   can be write tools (`hub_move_files`, `hub_delete_person`, the document, people, send and job tools,
-  `hub_make_print_doc`),
+  `hub_make_print_doc`, `hub_edit_image`),
   and of those at most 5 a minute and 30 an hour can be messages to customers (`hub_send_whatsapp`,
   `hub_send_file`).
 - Per workspace: 300 calls a minute, and at most 100 messages to customers an hour.
@@ -180,7 +181,8 @@ For the people tools: person ids, the relationship, field names (`fields`, `remo
 `movedFiles`, and for a merge `previous` (file ids and their former `personSource`), `rekeyed`, `addedFields`; never names, phones or values; for the send tools: `personId` or `fileId`, the
 phone's last 4 digits, the text or caption length and its SHA-256 (`textSha256` / `captionSha256`), never the text; for the job tools: job and
 person ids, the service, the status and the previous one, the notes length; for
-`hub_make_print_doc`: the input file ids, the options, the new file id and the page count. A refusal still records what
+`hub_make_print_doc`: the input file ids, the options, the new file id and the page count; for
+`hub_edit_image`: the input file id, the edits, the new file id, its size in pixels and KB. A refusal still records what
 was asked. No other arguments, no values, no images, no tokens. Rows are kept for 90 days. Settings → AI apps shows
 the workspace's rows.
 

@@ -114,7 +114,7 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
     },
 
     /**
-     * Save a generated file (Print Doc) as a new file of the phone, as POST /api/customers/upload
+     * Save a generated file (Print Doc, an edited image) as a new file of the phone, as POST /api/customers/upload
      * does (provenance in source / source_metadata), filed to the person as the operator's choice
      * when one was found. If the Hub row can't be written, the uploaded Drive file is removed, so
      * no file with a shared link is left without a Hub row.
@@ -123,7 +123,7 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
       if (!d.upload) throw new Error('not_available');
       const drive = await d.drive(workspaceId);
       if (!drive) throw new Error('drive_not_connected');
-      const { fileId } = await d.upload(drive, file.buffer, file.fileName, file.mimeType, file.phone, 'Print Doc');
+      const { fileId } = await d.upload(drive, file.buffer, file.fileName, file.mimeType, file.phone, file.by || 'Print Doc');
       try {
         await d.q(
           `INSERT INTO drive_files(id, workspace_id, file_name, customer_id, customer_name, file_url, uploaded_at, source, source_metadata, mime_type, drive_file_id, person_id, person_source)
