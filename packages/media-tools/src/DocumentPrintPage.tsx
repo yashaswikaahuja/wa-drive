@@ -38,6 +38,8 @@ import { applyDocFilter, type DocScanFilter } from './docScanFilters';
 import { applyRgbAdjust, isRgbZero, RGB_ZERO, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
 import { detectDocumentQuad, warpQuad } from './docEdgeDetect';
+import PrintDocStart from './PrintDocStart';
+import { localFiles } from './printDocLocalFiles';
 
 const MARGIN_MM = 10;
 
@@ -125,6 +127,10 @@ export default function DocumentPrintPage() {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  /** Files from this computer or the camera, handed over by the start screen (printDocLocalFiles). */
+  const localToken = params.get('local') || '';
+  /** No document and no blank page asked for: the start screen. */
+  const showStart = !fileId && !localToken && params.get('blank') !== '1';
   const phone = params.get('phone') || '';
   const name = params.get('name') || '';
   /** Identified document type (label or key); card IDs auto-place small at the top. */
@@ -304,7 +310,16 @@ export default function DocumentPrintPage() {
     let cancelled = false;
     (async () => {
       const p = DOC_PAPERS[paperId];
-      if (!fileId) {
+      const local = localToken ? localFiles(localToken) : null;
+      if (localToken && !local) {
+        // A refresh loses files that are not in Drive: back to the start screen.
+        toast.info('Files from this computer are not kept after a refresh. Pick them again.');
+        const q = new URLSearchParams(params);
+        q.delete('local');
+        navigate(`?${q}`, { replace: true });
+        return;
+      }
+      if (!fileId && !local) {
         setPages([blankPage(p)]);
         setSheetRev(0);
         layoutKeyRef.current = '';
@@ -313,16 +328,20 @@ export default function DocumentPrintPage() {
       }
       setLoading(true);
       try {
-        const ids = [fileId, ...extraIds.filter((id) => id !== fileId)];
+        const ids = fileId ? [fileId, ...extraIds.filter((id) => id !== fileId)] : [];
+        const sources: Array<() => Promise<Blob>> = [
+          ...ids.map((id) => () => loadDriveBlob(id)),
+          ...(local || []).map((file) => async () => file as Blob),
+        ];
         const built: DocPage[] = [];
         let firstPdfUrl = '';
         let firstPdfPages = 0;
         let autoCropped = 0;
         /** Card-ID images gathered to lay out together on one top-stacked page. */
         const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement }[] = [];
-        for (let i = 0; i < ids.length; i++) {
+        for (let i = 0; i < sources.length; i++) {
           try {
-            const blob = await loadDriveBlob(ids[i]);
+            const blob = await sources[i]!();
             const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
             if (isPdfBlob(blob, head)) {
               const data = await blob.arrayBuffer();
@@ -461,7 +480,7 @@ export default function DocumentPrintPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileId]);
+  }, [fileId, localToken]);
 
   useEffect(() => {
     return () => {
@@ -1188,6 +1207,10 @@ export default function DocumentPrintPage() {
   }, [name, phone]);
   const paperSizeLabel = `${paper.label} · ${paper.wMm.toFixed(0)}×${paper.hMm.toFixed(0)} mm`;
 
+
+  if (showStart) {
+    return <PrintDocStart phone={phone} name={name} from={from} paper={paperId} />;
+  }
 
   if (loading) {
     return (
