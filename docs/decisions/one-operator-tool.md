@@ -1,6 +1,8 @@
-# One tool for the operator's document work (Desk)
+# One tool for the operator's document work (Print Doc)
 
-Status: proposed, Dec 2026. Built in steps (below), each one a pull request.
+Status: accepted, Dec 2026. Built in steps (below), each one a pull request. The tool keeps the
+name **Print Doc** and its route `/app/photos/printdoc`; it grows to cover the other screens.
+`packages/media-tools` is changed for this project.
 
 ## Why
 
@@ -23,12 +25,12 @@ has to know which screen does what.
 
 ## The tool
 
-One screen, **Desk**, used left to right: **Bring in -> Fix -> Output**. Everything is a page of
+One screen, **Print Doc**, used left to right: **Bring in -> Fix -> Output**. Everything is a page of
 one document: a photo is one page, a PDF brings all its pages.
 
 ### Start
-- The customer comes from where the operator opened Desk (File Manager, WhatsApp, a profile) or is
-  picked; Desk also works with no customer (a walk-in print).
+- The customer comes from where the operator opened Print Doc (File Manager, WhatsApp, a profile) or
+  is picked; Print Doc also works with no customer (a walk-in print).
 - Job shortcuts set the output in one tap: **Xerox / Print**, **Aadhaar both sides**, **Passport
   photo sheet**, **Form photo / signature**, **PDF for a portal**, **Scan**.
 
@@ -60,14 +62,14 @@ card number (or, if no number was read, the same name), and only the opposite si
 what was read (an address means back). File Manager and WhatsApp use it when "Open in Print Doc"
 is pressed on a card, and Print Doc places cards at real size at the top of the sheet, two per row.
 
-Rule in Desk:
+Rule in Print Doc:
 1. When a card page (Aadhaar, PAN, voter ID, driving licence, Ayushman) is in the document and
-   the operator presses **Print**, Desk asks for its other side if it is not already in the
+   the operator presses **Print**, Print Doc asks for its other side if it is not already in the
    document, and adds it.
 2. The two sides are put **front first, then back**, next to each other on one sheet at real size.
    Today the order is "the opened file first", so opening the back prints the back first; the
-   endpoint already returns each file's side, and Desk orders by it.
-3. If the other side is not found, the card prints alone and Desk says "Back side not found" (the
+   endpoint already returns each file's side, and Print Doc orders by it.
+3. If the other side is not found, the card prints alone and Print Doc says "Back side not found" (the
    operator can add it from WhatsApp). A wrong pair is worse than none: same-side images are never
    paired, as today.
 4. The operator can undo the pairing (remove the added side) before printing.
@@ -83,16 +85,17 @@ and `hub_edit_image`. It uses the same card pairing.
 Each step is one pull request with Playwright tests on phone sizes, and the old screens keep
 working until the step that removes them.
 
-1. **Desk shell:** the new route, Start (customer, job shortcuts), Bring in from every source, the
-   page strip. Built on today's Print Doc (its editing and print code is reused, not rewritten).
+1. **Start and Bring in:** Print Doc opens on Start (customer, job shortcuts) when no file is given,
+   brings in from every source, and gets the page strip. Today's editing and print code is reused,
+   not rewritten.
 2. **Fix and Print:** page fixes (edge detection, filters, brightness and contrast, from today's
    shared `docEdgeDetect.ts` and `docScanFilters.ts`), the Print output, and the Aadhaar both-sides
    rule above.
 3. **PDF and image outputs:** page range, size limit, exact pixels and KB, form presets.
 4. **Photo tools:** background removal, colour, framing, signature mode (Photo Editor's).
-5. **Remove the old screens:** Photo Editor, Print Sheet, Print Doc, Scan, Aadhaar, PDF Tools and
-   its sub-screens; their routes redirect to Desk with the same query (`fileId`, `fileIds`,
-   `phone`, `name`, `docType`, `from`), and File Manager, WhatsApp and the Photos home link to Desk.
+5. **Remove the old screens:** Print Sheet, Scan, Aadhaar, PDF Tools and its sub-screens (and Photo
+   Editor if step 4 takes it in); their routes redirect to Print Doc with the same query (`fileId`,
+   `fileIds`, `phone`, `name`, `docType`, `from`), and the Photos home links to Print Doc.
 6. **AI tool:** `hub_print_doc`, removing the two old AI tools.
 
 ## Not changing
@@ -101,7 +104,5 @@ working until the step that removes them.
 - The print summary rules (`printJob.ts`: copies 1-99, the 60-page limit) stay as they are.
 
 ## Open questions
-- `packages/media-tools` has been off limits; this work needs it changed (and steps 5 removes most
-  of it).
-- Photo Editor was being redesigned separately: is it part of Desk (step 4) or does it stay?
-- The name and route: "Desk" at `/app/desk`, or keep "Print Doc".
+- Photo Editor was being redesigned separately: is it part of Print Doc (step 4) or does it stay?
+  Decided before step 4.
