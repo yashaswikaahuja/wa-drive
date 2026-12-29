@@ -17,12 +17,18 @@ const P1 = '44444444-4444-4444-4444-444444444444';
 const IMG = 'drivefile_imageaaaaa';
 const PDF = 'drivefile_pdfbbbbbbb';
 const NOPHONE = 'drivefile_nophonecc';
+const PINNED = 'drivefile_pinnedddd';
+const NOISY = 'drivefile_noisyeeee';
 
-const files: Record<string, { customer_id: string | null; person_id: string | null }> = {
-  [IMG]: { customer_id: '919000000001', person_id: P1 },
-  [PDF]: { customer_id: '919000000001', person_id: null },
-  [NOPHONE]: { customer_id: null, person_id: null },
+const files: Record<string, { customer_id: string | null; person_id: string | null; person_source: string | null }> = {
+  [IMG]: { customer_id: '919000000001', person_id: P1, person_source: 'name' },
+  [PDF]: { customer_id: '919000000001', person_id: null, person_source: null },
+  [NOPHONE]: { customer_id: null, person_id: null, person_source: null },
+  [PINNED]: { customer_id: '919000000001', person_id: P1, person_source: 'only_person' },
+  [NOISY]: { customer_id: '919000000001', person_id: null, person_source: null },
 };
+let earlierCopy: any = null;
+const dupQueries: any[][] = [];
 let writesEnabled = true;
 let grantCategories: string[] = ['file_changes'];
 const audits: any[][] = [];
@@ -32,7 +38,8 @@ async function q(sql: string, params: any[] = []) {
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: [{ tools_enabled: true, writes_enabled: writesEnabled, review_grants_enabled: true }] };
   if (/FROM operator_mcp_review_grants/.test(sql)) return { rows: grantCategories.length ? [{ categories: grantCategories }] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
-  if (/SELECT id, customer_id, person_id FROM drive_files/.test(sql)) {
+  if (/SELECT id, source_metadata FROM drive_files/.test(sql)) { dupQueries.push(params); return { rows: earlierCopy ? [earlierCopy] : [] }; }
+  if (/SELECT id, customer_id, person_id, person_source FROM drive_files/.test(sql)) {
     assert.equal(params[0], WS);
     const f = files[params[1]];
     return { rows: f ? [{ id: params[1], ...f }] : [] };
@@ -42,9 +49,13 @@ async function q(sql: string, params: any[] = []) {
 
 const saved: any[] = [];
 let photo: Buffer;
+let noisy: Buffer;
 let base = '';
 let server: any;
 before(async () => {
+  const raw = Buffer.alloc(300 * 300 * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761) >>> 24;
+  noisy = await sharp(raw, { raw: { width: 300, height: 300, channels: 3 } }).png().toBuffer();
   photo = await sharp({ create: { width: 600, height: 400, channels: 3, background: '#3366cc' } }).jpeg().toBuffer();
   const app = express();
   app.use('/api/operator-mcp', createOperatorMcpRouter({
@@ -55,7 +66,8 @@ before(async () => {
     services: {
       fileForSend: async (ws, id) => {
         assert.equal(ws, WS);
-        if (id === IMG) return { buffer: photo, fileName: 'photo.jpg', mimeType: 'image/jpeg' };
+        if (id === NOISY) return { buffer: noisy, fileName: 'noise.png', mimeType: 'image/png' };
+        if (id === IMG || id === PINNED) return { buffer: photo, fileName: 'photo.jpg', mimeType: 'image/jpeg' };
         if (id === PDF) return { buffer: Buffer.from('%PDF-1.7\n'), fileName: 'doc.pdf', mimeType: 'application/pdf' };
         return null;
       },
@@ -72,7 +84,7 @@ after(() => server.close());
 
 let sessionN = 0;
 let session = 'ei-0';
-const reset = () => { saved.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; session = `ei-${++sessionN}`; };
+const reset = () => { earlierCopy = null; dupQueries.length = 0; saved.length = 0; audits.length = 0; writesEnabled = true; grantCategories = ['file_changes']; session = `ei-${++sessionN}`; };
 async function call(args: any) {
   const token = jwt.sign({ userId: USER, workspaceId: WS, role: 'owner', mcpClientId: 'client-1', mcpClientName: 'Test AI', mcpSessionId: session }, JWT, { expiresIn: '15m' });
   const r = await fetch(`${base}/call`, {
@@ -95,7 +107,8 @@ test('a form photo: crop, exact size, size limit; saved as a new file of the sam
   assert.deepEqual([r.width, r.height, r.format, r.personId], [213, 213, 'jpeg', P1]);
   assert.ok(r.sizeKB > 0 && r.sizeKB <= 100);
   const s = saved[0];
-  assert.deepEqual([s.ws, s.phone, s.personId, s.source, s.by, s.mimeType], [WS, '919000000001', P1, 'photo-editor', 'Photo Editor', 'image/jpeg']);
+  assert.deepEqual([s.ws, s.phone, s.personId, s.personSource, s.source, s.by, s.mimeType], [WS, '919000000001', P1, 'name', 'photo-editor', 'Photo Editor', 'image/jpeg']);
+  assert.equal(s.metadata.sizeKB, r.sizeKB);
   assert.match(s.fileName, /^919000000001_\d{4}-\d{2}-\d{2}_edited\.jpg$/);
   assert.equal(s.metadata.fromFileId, IMG);
   assert.equal(s.metadata.by, 'ai');
@@ -112,6 +125,36 @@ test('a pasted Hub link works as the fileId; PNG gets a .png name', async () => 
   assert.deepEqual([r.width, r.height, r.format], [400, 600, 'png']);
   assert.match(saved[0].fileName, /_edited\.png$/);
   assert.equal(saved[0].mimeType, 'image/png');
+});
+
+test('a time-pinned original gives an Unsorted copy (a pin is not made firm)', async () => {
+  reset();
+  const r = await call({ fileId: PINNED, rotate: 180 });
+  assert.equal(r.personId, null);
+  assert.equal(saved[0].personId, null);
+  assert.equal(saved[0].personSource, undefined);
+});
+
+test('the same edit of the same file again within minutes returns the earlier copy, and makes no file', async () => {
+  reset();
+  earlierCopy = { id: 'drivefile_earliercopy', source_metadata: { width: 213, height: 213, sizeKB: 12.5, quality: 90 } };
+  const r = await call({ fileId: IMG, width: 213, height: 213, fit: 'cover' });
+  assert.equal(r.duplicate, true);
+  assert.equal(r.fileId, 'drivefile_earliercopy');
+  assert.match(r.link, /file=drivefile_earliercopy$/);
+  assert.equal(saved.length, 0);
+  const [ws, from, edits, minutes] = dupQueries[0]!;
+  assert.deepEqual([ws, from, minutes], [WS, IMG, 10]);
+  assert.equal(JSON.parse(edits).fit, 'cover');
+  assert.equal(lastDetails().duplicate, true);
+});
+
+test('PNG over maxKB says to use JPEG', async () => {
+  reset();
+  const r = await call({ fileId: NOISY, format: 'png', maxKB: 5 });
+  assert.equal(r.error, 'cannot_meet_size');
+  assert.match(r.hint, /format jpeg/);
+  assert.equal(saved.length, 0);
 });
 
 test('the gate: no file_changes grant, or writes off, saves nothing (and the refusal is audited)', async () => {

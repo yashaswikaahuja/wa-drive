@@ -1,11 +1,11 @@
 /**
  * hub_make_print_doc: Print Doc without hand edits. Puts 1-10 files of one customer phone on paper
  * as one PDF (print-doc.ts) and saves it as a new file of that customer (source "printdoc"),
- * filed to their person when every input is that person's. The PDF can then be sent with
+ * filed to their person when every input is firmly filed under that person (not a time pin). The PDF can then be sent with
  * hub_send_file or printed from the Hub. A write tool: the file_changes gate, the write limit,
  * and an audit row with the input file ids, the options and the new file id.
  */
-import { ToolError, ok, fileIdFrom, fileLink, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
+import { ToolError, ok, fileIdFrom, fileLink, firmFiling, writesAllowed, type ToolContext, type ToolResult } from './kit.js';
 
 export const MAX_PRINT_FILES = 10;
 const PAPERS = ['a4', '4x6'];
@@ -28,7 +28,7 @@ async function makePrintDoc(ctx: ToolContext, a: any): Promise<ToolResult> {
   writesAllowed(ctx);
   const unique = [...new Set(fileIds)];
   const { rows } = await ctx.q(
-    'SELECT id, customer_id, person_id FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[])',
+    'SELECT id, customer_id, person_id, person_source FROM drive_files WHERE workspace_id = $1 AND id = ANY($2::text[])',
     [ctx.op.workspaceId, unique],
   );
   if (rows.length !== unique.length) throw new ToolError('file_not_found');
@@ -36,8 +36,8 @@ async function makePrintDoc(ctx: ToolContext, a: any): Promise<ToolResult> {
   if (phones.size !== 1) throw new ToolError('mixed_phones');
   const phone = [...phones][0];
   if (!phone) throw new ToolError('no_phone');
-  const people = new Set(rows.map((r: any) => r.person_id ?? null));
-  const personId = people.size === 1 ? ([...people][0] as string | null) : null;
+  // Filed to the person only when every input is firmly filed there (a pin stays a guess).
+  const { personId, personSource } = firmFiling(rows);
   const make = ctx.services?.makePrintDoc;
   const save = ctx.services?.saveGeneratedFile;
   if (!make || !save) throw new ToolError('not_available');
@@ -47,7 +47,7 @@ async function makePrintDoc(ctx: ToolContext, a: any): Promise<ToolResult> {
   let saved;
   try {
     saved = await save(ctx.op.workspaceId, {
-      phone, personId, buffer: out.pdf, fileName: `${phone}_${stamp}_printdoc.pdf`, mimeType: 'application/pdf',
+      phone, personId, personSource, buffer: out.pdf, fileName: `${phone}_${stamp}_printdoc.pdf`, mimeType: 'application/pdf',
       source: 'printdoc', metadata: { fileIds, paper, layout, clean, pages: out.pages, by: 'ai' },
     });
   } catch (e: any) {

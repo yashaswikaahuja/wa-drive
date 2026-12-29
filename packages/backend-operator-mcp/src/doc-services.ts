@@ -115,8 +115,9 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
 
     /**
      * Save a generated file (Print Doc, an edited image) as a new file of the phone, as POST /api/customers/upload
-     * does (provenance in source / source_metadata), filed to the person as the operator's choice
-     * when one was found. If the Hub row can't be written, the uploaded Drive file is removed, so
+     * does (provenance in source / source_metadata), filed to the person with the given firm source
+     * (default operator). Callers pass a person only when their inputs are firmly filed there: a
+     * time pin is a guess and must not become a firm filing on a copy. If the Hub row can't be written, the uploaded Drive file is removed, so
      * no file with a shared link is left without a Hub row.
      */
     async saveGeneratedFile(workspaceId, file) {
@@ -129,7 +130,7 @@ export function createDocumentServices(d: DocumentDeps): Required<Pick<HubServic
           `INSERT INTO drive_files(id, workspace_id, file_name, customer_id, customer_name, file_url, uploaded_at, source, source_metadata, mime_type, drive_file_id, person_id, person_source)
            VALUES($1,$2,$3,$4,'',$5,now(),$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING`,
           [fileId, workspaceId, file.fileName, file.phone, `https://drive.google.com/thumbnail?id=${fileId}&sz=w200`, file.source,
-            JSON.stringify(file.metadata), file.mimeType, fileId, file.personId, file.personId ? 'operator' : null],
+            JSON.stringify(file.metadata), file.mimeType, fileId, file.personId, file.personId ? (file.personSource || 'operator') : null],
         );
       } catch (e) {
         await Promise.resolve(d.removeUpload?.(drive, fileId)).catch((err: any) => console.warn('[OperatorMcp] print doc upload left in Drive:', err?.message));

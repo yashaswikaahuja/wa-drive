@@ -135,8 +135,12 @@ Mounted by `apps/backend` at `/api/operator-mcp`. Only extension-service calls i
 - **Edit an image** (`src/edit-image.ts`, `src/edit-image-tools.ts`): `hub_edit_image` crops (a box in
   fractions of the image as `hub_view_file` shows it), rotates, resizes (`inside` / `cover` / `fill`) and
   shrinks (`maxKB`, by JPEG quality) one image, and saves the result as a **new** file of the same
-  phone and person (`source: photo-editor`, `source_metadata.fromFileId`, `by: ai`; Drive uploader
-  "Photo Editor"). The original is never changed. A write tool (file_changes grant, write limit,
+  phone (`source: photo-editor`, `source_metadata.fromFileId`, `by: ai`; Drive uploader "Photo
+  Editor"). The original is never changed. The copy is filed to the original's person only when the
+  original is firmly filed (`firmFiling` in `kit.ts`, also used by Print Doc): a time pin is a guess
+  and is never made firm on a copy. The same edit of the same file within 10 minutes returns the
+  earlier copy (`duplicate: true`). At most 2 edits run at once (8 waiting, then `busy`); steps hand
+  over raw pixels, and without a crop the image is shrunk to 4000 px first. A write tool (file_changes grant, write limit,
   audit with the input id, the edits and the new id). PDFs are refused (`not_an_image`); background
   removal, whiteout and drawing stay in the Hub's Photo Editor.
 - **Needs a type** (`needsTypeOf`, `NEEDS_TYPE_SQL`): the Hub's rule (frontend `hasStoredDocType`):

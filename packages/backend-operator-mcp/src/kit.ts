@@ -80,6 +80,17 @@ export function fileIdFrom(v: unknown): string | null {
   }
 }
 
+/** Firm filings (an operator move or a name match). Time pins ('nearby', 'only_person') are guesses. */
+export const FIRM_SOURCES = new Set(['operator', 'name']);
+/** The person a generated copy is filed to: only a firm filing carries over, with its source. */
+export function firmFiling(rows: Array<{ person_id?: string | null; person_source?: string | null }>): { personId: string | null; personSource?: 'operator' | 'name' } {
+  const people = new Set(rows.map((r) => r.person_id ?? null));
+  const personId = people.size === 1 ? ([...people][0] as string | null) : null;
+  if (!personId || !rows.every((r) => FIRM_SOURCES.has(String(r.person_source)))) return { personId: null };
+  const sources = new Set(rows.map((r) => String(r.person_source)));
+  return { personId, personSource: sources.size === 1 ? ([...sources][0] as 'operator' | 'name') : 'operator' };
+}
+
 export function argFileId(a: any): string {
   const v = fileIdFrom(a?.fileId);
   if (!v) throw new ToolError('invalid_arguments');

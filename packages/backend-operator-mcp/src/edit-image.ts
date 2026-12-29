@@ -41,17 +41,26 @@ const Q_MIN = 20;
 
 export class EditError extends Error {}
 
+type Raw = { data: Buffer; info: { width: number; height: number; channels: number } };
+const toRaw = async (img: sharp.Sharp): Promise<Raw> => {
+  const { data, info } = await img.raw().toBuffer({ resolveWithObject: true });
+  return { data, info: { width: info.width, height: info.height, channels: info.channels } };
+};
+const fromRaw = (r: Raw) => sharp(r.data, { raw: { width: r.info.width, height: r.info.height, channels: r.info.channels as 1 | 2 | 3 | 4 }, limitInputPixels: MAX_INPUT_PIXELS });
+
 export async function editImage(
   input: Buffer, o: EditOptions,
 ): Promise<{ data: Buffer; width: number; height: number; format: Format; quality: number | null }> {
   const meta = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata().catch(() => null);
   if (!meta?.format || !FORMATS.has(meta.format)) throw new EditError('not_an_image');
-  // Orientation first, into a lossless buffer, so the crop box and the size are of the upright image.
-  const upright = await sharp(input, { failOn: 'none', limitInputPixels: MAX_INPUT_PIXELS, pages: 1 })
-    .rotate().png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
-  let img = sharp(upright.data, { limitInputPixels: MAX_INPUT_PIXELS });
-  const W = upright.info.width;
-  const H = upright.info.height;
+  // Orientation first, so the crop box and the size are of the upright image. Steps hand over
+  // raw pixels (no encode in between); the last step shrinks to MAX_SIDE before any encode.
+  let first = sharp(input, { failOn: 'none', limitInputPixels: MAX_INPUT_PIXELS, pages: 1 }).rotate();
+  // Without a crop nothing needs the full resolution: shrink to MAX_SIDE right away (less memory).
+  if (!o.crop) first = first.resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true });
+  let cur = await toRaw(first);
+  const W = cur.info.width;
+  const H = cur.info.height;
 
   if (o.crop) {
     const left = Math.round(o.crop.left * W);
@@ -59,8 +68,9 @@ export async function editImage(
     const width = Math.min(Math.round(o.crop.width * W), W - left);
     const height = Math.min(Math.round(o.crop.height * H), H - top);
     if (width < MIN_SIDE || height < MIN_SIDE) throw new EditError('crop_too_small');
-    img = sharp(await img.extract({ left, top, width, height }).png({ compressionLevel: 1 }).toBuffer(), { limitInputPixels: MAX_INPUT_PIXELS });
+    cur = await toRaw(fromRaw(cur).extract({ left, top, width, height }));
   }
+  let img = fromRaw(cur);
   if (o.rotate) img = img.rotate(o.rotate);
   if (o.width || o.height) {
     img = img.resize({
@@ -71,24 +81,23 @@ export async function editImage(
       withoutEnlargement: (o.fit ?? 'inside') === 'inside',
     });
   }
-  img = img.flatten({ background: '#ffffff' });
-  const base = await img.png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
-  if (base.info.width > MAX_SIDE || base.info.height > MAX_SIDE) {
+  cur = await toRaw(img.flatten({ background: '#ffffff' }));
+  if (cur.info.width > MAX_SIDE || cur.info.height > MAX_SIDE) {
     // Too large for a form upload; bring the long side down to MAX_SIDE.
-    const shrunk = await sharp(base.data).resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside' }).png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
-    base.data = shrunk.data; base.info = shrunk.info;
+    cur = await toRaw(fromRaw(cur).resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside' }));
   }
+  const base = cur;
   const format = o.format ?? 'jpeg';
   if (format === 'png') {
-    const data = await sharp(base.data).png({ compressionLevel: 9 }).toBuffer();
+    const data = await fromRaw(base).png({ compressionLevel: 9 }).toBuffer();
     if (o.maxKB && data.length > o.maxKB * 1024) throw new EditError('cannot_meet_size');
     return { data, width: base.info.width, height: base.info.height, format, quality: null };
   }
-  const encode = (quality: number) => sharp(base.data).jpeg({ quality, mozjpeg: true }).toBuffer();
+  const encode = (quality: number) => fromRaw(base).jpeg({ quality, mozjpeg: true }).toBuffer();
   const result = (data: Buffer, quality: number) => ({ data, width: base.info.width, height: base.info.height, format, quality });
-  const first = await encode(Q_MAX);
+  const top = await encode(Q_MAX);
   const limit = o.maxKB ? o.maxKB * 1024 : Infinity;
-  if (first.length <= limit) return result(first, Q_MAX);
+  if (top.length <= limit) return result(top, Q_MAX);
   // Fail fast when even the lowest quality is too big.
   const floor = await encode(Q_MIN);
   if (floor.length > limit) throw new EditError('cannot_meet_size');
