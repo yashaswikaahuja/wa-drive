@@ -66,10 +66,14 @@ Only parts documented so far:
   customer phone (and per person when the phone has people, plus Unsorted), Recent, and Unassigned.
   Desktop has a folder pane and a breadcrumb; phones open the folders from the header menu. Every
   file tile and list row has a tick (select several to Download, Move to… or Delete) and a "⋯"
-  button with the same actions as a right-click: Open, Show in folder (Recent), Download, Open in
+  button with the same actions as a right-click: Open, Show in folder (Recent), Download, Copy link, Open in
   Photo Editor, Open in Print Doc, Move to…, Select, Delete. Ctrl/Shift+click, long-press on phones,
   arrow keys, Enter, Ctrl+A and Delete still work. Sources read "WhatsApp" / "Uploaded" (`sourceLabel`).
   Deep links: `?phone=` opens that customer's folder, `?view=recent` opens Recent.
+  A file's shared link is `/app/files?file=<file id>`. It opens the file's folder and the file, or says
+  the file is not there (deleted, or another cafe's). "Copy link" in the file menu copies it. The AI's
+  hub_* tools return the same link and accept it as a fileId, so the operator and the AI point at a
+  file the same way (e2e `file-link.spec.ts`).
 
 - **Settings** (`src/features/settings/Settings.tsx`, styles `settings.css`): Connections first
   (WhatsApp linked or not, from `/whatsapp/status`; the Chrome extension, from
