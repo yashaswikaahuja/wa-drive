@@ -148,8 +148,10 @@ Document extraction (classify, typed field read, cache, profile upsert) lives in
 - **A person's readings follow the filing** (`deriveProfile(..., { personId })`, `PERSON_READINGS_SQL`, Dec 2026):
   with the person's id, the profile reads every extraction of a file firmly filed under that person
   (`person_source` operator or name, `FIRM_FILING_SOURCES_SQL`), plus a phone + person-key match
-  for a file not firmly filed under anyone. A time pin is a guess and counts by key, the same rule
-  as `syncReadingKeys` and the extension, so the two agree on every reading. It used to match by key
+  for a file not firmly filed under anyone. A time pin is a guess: its reading counts for the pinned
+  person only when it has no person key (48 of one cafe's 60 unlinked readings, Dec 2026); a pinned
+  reading with a key counts by key, as in `syncReadingKeys` and the extension, so the two never
+  give one reading to different people (the extension still misses key-less pinned readings). It used to match by key
   alone, so readings of moved files, renamed people, or readings saved without a key or under
   another phone spelling were missing (about half the filed files in one cafe). Without personId
   the old rule applies. Callers: `GET /persons/:id` and `POST /share/:personId` (backend-customers),

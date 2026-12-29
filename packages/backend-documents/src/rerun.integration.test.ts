@@ -527,17 +527,20 @@ test('deriveProfile with personId: another workspace is never read; saved values
   assert.equal('religion' in bad, false, 'a bad id falls back to the old rule');
 });
 
-test('deriveProfile with personId: a time pin is a guess, so its reading counts by key (as the extension does)', { skip }, async () => {
+test('deriveProfile with personId: a pinned reading with a key counts by key (as the extension does); without a key, for the pinned person', { skip }, async () => {
   const PA = '00000000-0000-4000-8000-00000000a002';
   const PB = '00000000-0000-4000-8000-00000000b002';
   await reading('dp-pin', { person: PA, source: 'only_person', phone: DP_PHONE, key: 'testpinb', fields: { email: 'pin@example.test' } });
   await reading('dp-name', { person: PA, source: 'name', phone: DP_PHONE, key: 'testpinb', fields: { city: 'Test City' } });
+  await reading('dp-pin-nokey', { person: PA, source: 'nearby', phone: null, key: null, fields: { state: 'Test State' } });
   const a = await deriveProfile(WS, DP_PHONE, 'testpina', {}, { personId: PA });
   assert.equal('email' in a, false, 'pinned to A, but the reading says B');
   assert.equal(a.city?.value, 'Test City', 'a name filing is firm');
+  assert.equal(a.state?.value, 'Test State', 'a pinned reading without a key: no one else can claim it');
   const b = await deriveProfile(WS, DP_PHONE, 'testpinb', {}, { personId: PB });
   assert.equal(b.email?.value, 'pin@example.test', 'B gets it by key, as the extension does');
   assert.equal('city' in b, false, 'firmly filed under A');
+  assert.equal('state' in b, false, 'pinned to A');
 });
 
 // Reading keys follow the filing (reading-keys.ts, migration 034). Made-up names and numbers.

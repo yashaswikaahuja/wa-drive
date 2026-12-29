@@ -27,13 +27,16 @@ export function isOperatorConfirmed(source: unknown): boolean {
  * filed under anyone. Readings used to be found by key alone, so a moved file, a renamed person or
  * a reading saved without a key or under another phone spelling was missing from the profile
  * (about half the filed files in one cafe, Dec 2026). A time pin ('nearby', 'only_person') is a
- * guess and counts by key, the same rule as syncReadingKeys and the extension, so the backend and
- * the extension agree on every reading. Two disjoint branches (UNION ALL), so the first one can
- * use idx_drive_files_person. Exported for the DB tests.
+ * guess: its reading counts for the pinned person only when it has no person key (no one else's
+ * key can claim it; most pinned readings, Dec 2026). A pinned reading with a key counts by key,
+ * the same rule as syncReadingKeys and the extension, so the two never give one reading to
+ * different people. Two disjoint branches (UNION ALL), so the first one can use
+ * idx_drive_files_person. Exported for the DB tests.
  */
 export const PERSON_READINGS_SQL = `SELECT c.suggested, c.created_at FROM drive_files f
   JOIN extraction_cache c ON c.file_id = f.id AND c.workspace_id = f.workspace_id
-  WHERE f.workspace_id = $1 AND f.person_id = $4::uuid AND f.person_source IN ${FIRM_FILING_SOURCES_SQL}
+  WHERE f.workspace_id = $1 AND f.person_id = $4::uuid
+    AND (f.person_source IN ${FIRM_FILING_SOURCES_SQL} OR (f.person_source IN ('nearby', 'only_person') AND c.person_key IS NULL))
   UNION ALL
   SELECT c.suggested, c.created_at FROM extraction_cache c
   WHERE c.workspace_id = $1 AND c.phone = $2 AND c.person_key = $3 AND NOT EXISTS (
