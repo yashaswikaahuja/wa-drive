@@ -25,6 +25,7 @@ export const WRITE_TOOLS = new Set([
   'hub_move_files', 'hub_delete_person', 'hub_set_document_type', 'hub_set_tag', 'hub_reread_file',
   'hub_create_person', 'hub_update_person', 'hub_rename_person', 'hub_merge_people',
   'hub_send_whatsapp', 'hub_send_file', 'hub_create_job', 'hub_update_job', 'hub_make_print_doc',
+  'hub_edit_image',
 ]);
 
 export class RateLimiter {

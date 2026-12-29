@@ -17,9 +17,11 @@ const B = 'drivefile_bbbbbbbbbb';
 const C = 'drivefile_cccccccccc'; // another phone
 const D = 'drivefile_dddddddddd'; // same phone, unsorted
 
-const files: Record<string, { customer_id: string; person_id: string | null }> = {
-  [A]: { customer_id: '919000000001', person_id: P1 },
-  [B]: { customer_id: '919000000001', person_id: P1 },
+const E = 'drivefile_eeeeeeeeee'; // same phone and person, only a time pin
+const files: Record<string, { customer_id: string; person_id: string | null; person_source?: string | null }> = {
+  [A]: { customer_id: '919000000001', person_id: P1, person_source: 'operator' },
+  [B]: { customer_id: '919000000001', person_id: P1, person_source: 'name' },
+  [E]: { customer_id: '919000000001', person_id: P1, person_source: 'nearby' },
   [C]: { customer_id: '919000000002', person_id: null },
   [D]: { customer_id: '919000000001', person_id: null },
 };
@@ -32,7 +34,7 @@ async function q(sql: string, params: any[] = []) {
   if (/FROM operator_mcp_settings/.test(sql)) return { rows: [{ tools_enabled: true, writes_enabled: writesEnabled, review_grants_enabled: true }] };
   if (/FROM operator_mcp_review_grants/.test(sql)) return { rows: grantCategories.length ? [{ categories: grantCategories }] : [] };
   if (/INSERT INTO operator_mcp_audit/.test(sql)) { audits.push(params); return { rows: [] }; }
-  if (/SELECT id, customer_id, person_id FROM drive_files/.test(sql)) {
+  if (/SELECT id, customer_id, person_id, person_source FROM drive_files/.test(sql)) {
     assert.equal(params[0], WS);
     return { rows: (params[1] as string[]).filter((id) => files[id]).map((id) => ({ id, ...files[id] })) };
   }
@@ -90,11 +92,20 @@ test('a card sheet of one person: saved as printdoc for that phone, filed to the
   assert.equal(s.ws, WS);
   assert.equal(s.phone, '919000000001');
   assert.equal(s.personId, P1);
+  assert.equal(s.personSource, 'operator', 'firm inputs (operator and name): a firm filing');
   assert.equal(s.source, 'printdoc');
   assert.equal(s.mimeType, 'application/pdf');
   assert.match(s.fileName, /^919000000001_\d{4}-\d{2}-\d{2}_printdoc\.pdf$/);
   assert.deepEqual(s.metadata, { fileIds: [A, B, A], paper: 'a4', layout: 'cards', clean: true, pages: 3, by: 'ai' });
   assert.deepEqual(lastDetails(), { fileIds: [A, B, A], paper: 'a4', layout: 'cards', clean: true, newFileId: 'drivefile_newprintdoc', pages: 3 });
+});
+
+test('an input only pinned to the person by time: the sheet stays Unsorted (a pin is not made firm)', async () => {
+  reset();
+  const d = await call({ fileIds: [A, E] });
+  assert.equal(d.personId, null);
+  assert.equal(saved[0].personId, null);
+  assert.equal(saved[0].personSource, undefined);
 });
 
 test('files of two people on one phone: saved for the phone, not filed to a person', async () => {

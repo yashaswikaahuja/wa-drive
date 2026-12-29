@@ -24,9 +24,10 @@ export interface HubServices {
   /** Profile field names with a value for a person (deriveProfile: their documents, operator values win). */
   profileFieldKeys?: (workspaceId: string, phone: string, personName: string, savedData: Record<string, unknown>, personId?: string) => Promise<string[]>;
 
-  // Print Doc (print-doc.ts): compose files into one PDF, and save a generated file to Drive.
+  // Print Doc (print-doc.ts): compose files into one PDF, and save a generated file to Drive
+  // (also the edited image of hub_edit_image; `by` is the Drive uploader label, default "Print Doc").
   makePrintDoc?: (workspaceId: string, fileIds: string[], opts: { paper: 'a4' | '4x6'; layout: 'fit' | 'cards'; clean: boolean }) => Promise<{ ok: true; pdf: Buffer; pages: number } | { ok: false; code: string }>;
-  saveGeneratedFile?: (workspaceId: string, file: { phone: string; personId: string | null; buffer: Buffer; fileName: string; mimeType: string; source: string; metadata: Record<string, unknown> }) => Promise<{ fileId: string }>;
+  saveGeneratedFile?: (workspaceId: string, file: { phone: string; personId: string | null; buffer: Buffer; fileName: string; mimeType: string; source: string; by?: string; personSource?: 'operator' | 'name'; metadata: Record<string, unknown> }) => Promise<{ fileId: string }>;
 
   // Jobs (backend-jobs jobs.ts).
   listServices?: () => Promise<Array<{ id: string; label: string; executionType: string; requiresDocuments: boolean; requiresReview: boolean }>>;
