@@ -485,9 +485,10 @@ test('the re-queue write: new jobs inserted, finished ones reset, live ones and 
 const DP_PHONE = '919000000071';
 const A = '00000000-0000-4000-8000-00000000a001';
 const B = '00000000-0000-4000-8000-00000000b001';
-async function reading(id: string, opts: { person?: string | null; phone?: string | null; key?: string | null; ws?: string; fields: Record<string, string> }) {
+async function reading(id: string, opts: { person?: string | null; source?: string | null; phone?: string | null; key?: string | null; ws?: string; fields: Record<string, string> }) {
   const ws = opts.ws ?? WS;
-  await core.pool.query('INSERT INTO drive_files (id, workspace_id, person_id, customer_id) VALUES ($1, $2, $3, $4)', [id, ws, opts.person ?? null, DP_PHONE]);
+  const source = opts.source !== undefined ? opts.source : (opts.person ? 'operator' : null);
+  await core.pool.query('INSERT INTO drive_files (id, workspace_id, person_id, person_source, customer_id) VALUES ($1, $2, $3, $4, $5)', [id, ws, opts.person ?? null, source, DP_PHONE]);
   const suggested: any = { document_type: { value: 'aadhaar' } };
   for (const [k, v] of Object.entries(opts.fields)) suggested[k] = { value: v, confidence: 0.9, documentType: 'aadhaar', documentId: id };
   await core.pool.query('INSERT INTO extraction_cache (file_id, workspace_id, suggested, person_key, phone) VALUES ($1, $2, $3, $4, $5)',
@@ -515,12 +516,31 @@ test('deriveProfile with personId: a reading moved to another person leaves this
 });
 
 test('deriveProfile with personId: another workspace is never read; saved values still win', { skip }, async () => {
+  // Its own filed reading without a key, so the bad-id check means something when run alone.
+  await reading('dp-ws-nokey', { person: A, phone: null, key: null, fields: { religion: 'Test Religion' } });
   await reading('dp-other-ws', { person: A, phone: DP_PHONE, key: 'testa', ws: OTHER_WS, fields: { pincode: '000001' } });
   const a = await deriveProfile(WS, DP_PHONE, 'testa', { father_name: { value: 'Saved Father', source: 'manual' } }, { personId: A });
   assert.equal('pincode' in a, false);
   assert.equal(a.father_name.value, 'Saved Father');
+  assert.equal(a.religion?.value, 'Test Religion', 'the filed reading counts with the id');
   const bad = await deriveProfile(WS, DP_PHONE, 'testa', {}, { personId: 'not-a-uuid' });
-  assert.equal('father_name' in bad, false, 'a bad id falls back to the old rule');
+  assert.equal('religion' in bad, false, 'a bad id falls back to the old rule');
+});
+
+test('deriveProfile with personId: a pinned reading with a key counts by key (as the extension does); without a key, for the pinned person', { skip }, async () => {
+  const PA = '00000000-0000-4000-8000-00000000a002';
+  const PB = '00000000-0000-4000-8000-00000000b002';
+  await reading('dp-pin', { person: PA, source: 'only_person', phone: DP_PHONE, key: 'testpinb', fields: { email: 'pin@example.test' } });
+  await reading('dp-name', { person: PA, source: 'name', phone: DP_PHONE, key: 'testpinb', fields: { city: 'Test City' } });
+  await reading('dp-pin-nokey', { person: PA, source: 'nearby', phone: null, key: null, fields: { state: 'Test State' } });
+  const a = await deriveProfile(WS, DP_PHONE, 'testpina', {}, { personId: PA });
+  assert.equal('email' in a, false, 'pinned to A, but the reading says B');
+  assert.equal(a.city?.value, 'Test City', 'a name filing is firm');
+  assert.equal(a.state?.value, 'Test State', 'a pinned reading without a key: no one else can claim it');
+  const b = await deriveProfile(WS, DP_PHONE, 'testpinb', {}, { personId: PB });
+  assert.equal(b.email?.value, 'pin@example.test', 'B gets it by key, as the extension does');
+  assert.equal('city' in b, false, 'firmly filed under A');
+  assert.equal('state' in b, false, 'pinned to A');
 });
 
 // Reading keys follow the filing (reading-keys.ts, migration 034). Made-up names and numbers.
@@ -568,7 +588,24 @@ test('migration 034 fixes existing rows, keeps the old values, and runs twice wi
   await core.pool.query(sql);
   await core.pool.query(sql);
   assert.deepEqual(await keyOfFile('rk-mig'), { person_key: 'testkeystwo', phone: K_PHONE });
-  const b = (await core.pool.query('SELECT phone, person_key FROM extraction_cache_keys_before_034 WHERE file_id = $1', ['rk-mig'])).rows[0];
-  assert.deepEqual(b, { phone: '9000000081', person_key: 'wrongkey' }, 'the old values, for an undo');
+  const b = (await core.pool.query('SELECT phone, person_key, new_phone, new_person_key FROM extraction_cache_keys_before_034 WHERE file_id = $1', ['rk-mig'])).rows[0];
+  assert.deepEqual(b, { phone: '9000000081', person_key: 'wrongkey', new_phone: K_PHONE, new_person_key: 'testkeystwo' }, 'the old and new values, for an undo');
+});
+
+test('migration 034: the undo in its header restores only rows that still hold the 034 values', { skip }, async () => {
+  const p = await kperson('Test Keys Three');
+  await kfile('rk-undo', p, 'operator', 'oldkeyone', '9000000081');
+  await kfile('rk-later', p, 'operator', 'oldkeytwo', '9000000081');
+  const sql = readFileSync(new URL('../../../apps/backend/migrations/034_reading_keys_follow_filing.sql', import.meta.url), 'utf8');
+  await core.pool.query('DROP TABLE IF EXISTS extraction_cache_keys_before_034');
+  await core.pool.query(sql);
+  await core.pool.query("UPDATE extraction_cache SET person_key = 'renamedlater' WHERE file_id = 'rk-later'");
+  const lines = sql.replace(/\r\n/g, '\n').split('\n');
+  const from = lines.findIndex((l) => l.startsWith('--   UPDATE extraction_cache c SET phone = b.phone'));
+  const undo = lines.slice(from, lines.findIndex((l, i) => i > from && l.trimEnd().endsWith(';')) + 1).map((l) => l.replace(/^--/, '')).join('\n');
+  assert.ok(from > 0 && undo.includes('new_person_key'), 'the undo is in the header');
+  await core.pool.query(undo);
+  assert.deepEqual(await keyOfFile('rk-undo'), { person_key: 'oldkeyone', phone: '9000000081' }, 'restored');
+  assert.equal((await keyOfFile('rk-later')).person_key, 'renamedlater', 're-keyed after 034: kept');
   await core.pool.query('DROP TABLE extraction_cache_keys_before_034');
 });

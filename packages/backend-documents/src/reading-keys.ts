@@ -12,6 +12,9 @@
  */
 type Query = (text: string, params?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 
+/** Firm filings (an operator move or a name match). Time pins are guesses; deriveProfile uses the same list. */
+export const FIRM_FILING_SOURCES_SQL = "('operator', 'name')";
+
 /** The Hub's person key (personKeyOf / extraction norm) in SQL: lower case, a-z and Devanagari only. */
 export const PERSON_KEY_SQL = (alias: string) =>
   `regexp_replace(lower(coalesce(${alias}.display_label, ${alias}.name, '')), '[^a-z\\u0900-\\u097F]', '', 'g')`;
@@ -21,7 +24,7 @@ export const SYNC_READING_KEYS_SQL = `UPDATE extraction_cache c
    SET phone = p.primary_contact_phone, person_key = ${PERSON_KEY_SQL('p')}
   FROM drive_files f JOIN profiles p ON p.id = f.person_id AND p.workspace_id = f.workspace_id
  WHERE c.file_id = f.id AND c.workspace_id = f.workspace_id AND f.workspace_id = $1
-   AND f.person_source IN ('operator', 'name') AND p.deleted_at IS NULL
+   AND f.person_source IN ${FIRM_FILING_SOURCES_SQL} AND p.deleted_at IS NULL
    AND (f.id = ANY($2::text[]) OR f.person_id = ANY($3::uuid[]))
    AND (c.phone IS DISTINCT FROM p.primary_contact_phone OR c.person_key IS DISTINCT FROM ${PERSON_KEY_SQL('p')})
 RETURNING c.file_id`;

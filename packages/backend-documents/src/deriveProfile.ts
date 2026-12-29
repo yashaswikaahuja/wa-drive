@@ -1,4 +1,5 @@
 import { pool } from '@cybercontrol/backend-core';
+import { FIRM_FILING_SOURCES_SQL } from './reading-keys.js';
 
 // Authority for identity fields — higher wins (mirrors extraction.ts)
 const DOC_AUTHORITY: Record<string, number> = {
@@ -21,19 +22,27 @@ export function isOperatorConfirmed(source: unknown): boolean {
 
 /**
  * Which extraction rows are a person's. Without personId: by phone and person key (the old rule).
- * With personId the filing is the truth: every reading of a file filed under the person, plus a
- * phone + key match only for a file that is not filed under someone else. Readings used to be
- * found by key alone, so a moved file, a renamed person or a reading saved without a key or under
- * another phone spelling was missing from the profile (about half the filed files in one cafe,
- * Dec 2026). Exported for the DB tests.
+ * With personId a firm filing is the truth: every reading of a file firmly filed under the person
+ * (person_source 'operator' or 'name'), plus a phone + key match for a file that is not firmly
+ * filed under anyone. Readings used to be found by key alone, so a moved file, a renamed person or
+ * a reading saved without a key or under another phone spelling was missing from the profile
+ * (about half the filed files in one cafe, Dec 2026). A time pin ('nearby', 'only_person') is a
+ * guess: its reading counts for the pinned person only when it has no person key (no one else's
+ * key can claim it; most pinned readings, Dec 2026). A pinned reading with a key counts by key,
+ * the same rule as syncReadingKeys and the extension, so the two never give one reading to
+ * different people. Two disjoint branches (UNION ALL), so the first one can use
+ * idx_drive_files_person. Exported for the DB tests.
  */
-export const PERSON_READINGS_SQL = `SELECT c.suggested, c.created_at FROM extraction_cache c
-  WHERE c.workspace_id = $1 AND (
-    (c.phone = $2 AND c.person_key = $3 AND NOT EXISTS (
-       SELECT 1 FROM drive_files f WHERE f.id = c.file_id AND f.workspace_id = c.workspace_id
-          AND f.person_id IS NOT NULL AND f.person_id <> $4::uuid))
-    OR EXISTS (SELECT 1 FROM drive_files f WHERE f.id = c.file_id AND f.workspace_id = c.workspace_id AND f.person_id = $4::uuid))
-  ORDER BY c.created_at`;
+export const PERSON_READINGS_SQL = `SELECT c.suggested, c.created_at FROM drive_files f
+  JOIN extraction_cache c ON c.file_id = f.id AND c.workspace_id = f.workspace_id
+  WHERE f.workspace_id = $1 AND f.person_id = $4::uuid
+    AND (f.person_source IN ${FIRM_FILING_SOURCES_SQL} OR (f.person_source IN ('nearby', 'only_person') AND c.person_key IS NULL))
+  UNION ALL
+  SELECT c.suggested, c.created_at FROM extraction_cache c
+  WHERE c.workspace_id = $1 AND c.phone = $2 AND c.person_key = $3 AND NOT EXISTS (
+    SELECT 1 FROM drive_files f WHERE f.id = c.file_id AND f.workspace_id = c.workspace_id
+       AND f.person_id IS NOT NULL AND f.person_source IN ${FIRM_FILING_SOURCES_SQL})
+  ORDER BY created_at`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
