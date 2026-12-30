@@ -1,8 +1,8 @@
 /**
- * Photos home — Photo Editor, Print Doc, and PDF Tool.
+ * Photos home — Photo Editor and Print Doc (PDF Tools was removed; Print Doc is the document tool).
  */
 import { Link, useSearchParams } from 'react-router-dom';
-import { Images, FilePdf, Stack } from '@phosphor-icons/react';
+import { Images, FilePdf } from '@phosphor-icons/react';
 import { PageHeader, useReveal } from './hub';
 
 const JOBS = [
@@ -22,14 +22,6 @@ const JOBS = [
     icon: FilePdf,
     accent: 'hsl(var(--confidence))',
   },
-  {
-    to: 'pdf',
-    title: 'PDF Tools',
-    hindi: 'पीडीएफ',
-    desc: 'Organize, merge, split, compress, resize — Save to Drive or download',
-    icon: Stack,
-    accent: 'hsl(var(--marigold-deep))',
-  },
 ] as const;
 
 export default function MediaDeskHome() {
@@ -43,7 +35,7 @@ export default function MediaDeskHome() {
       <div style={reveal(0)}>
         <PageHeader
           title="Photos"
-          subtitle="Photo Editor, Print Doc, and PDF Tool. Files stay in File Manager / Drive."
+          subtitle="Photo Editor and Print Doc. Files stay in File Manager / Drive."
         />
       </div>
 

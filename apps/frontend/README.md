@@ -33,6 +33,10 @@ Only parts documented so far:
   `--ok-ink`, `--danger-ink`. Page stylesheets (`customers.css`, `today.css`, `forms.css`, `wa.css`,
   `files.css`, `settings.css`) keep only their own layout; add a new control here, not in a page file.
 
+- **Photo & Print routes** (`src/App.tsx`): Photo Editor (`/app/photos/portal`), Print Doc
+  (`/app/photos/printdoc`, the document tool), Print Sheet, Scan and Aadhaar. PDF Tools was removed
+  (Dec 2026): `/app/photos/pdf` and `/app/photos/pdf/*` redirect to Print Doc with the same query
+  (e2e `pdf-tools-removed.spec.ts`), and the demo (`/demo/tools`) no longer lists it.
 - **Shell** (`src/shared/Layout.tsx`, styles `src/shared/shell.css`): a menu with words: Today,
   WhatsApp (`/app/whatsapp`), Customers, Forms, Photo & Print (`/app/photos`), Files, Settings, and
   Operators for admins. From 768 px an icon strip on the left that opens over the page while the

@@ -4,6 +4,13 @@ Status: accepted when #593 merges, Dec 2026. Built in steps (below), each one a 
 name **Print Doc** and its route `/app/photos/printdoc`; it grows to cover the other screens.
 `packages/media-tools` is changed for this project.
 
+**PDF Tools removed (Dec 2026, owner's decision).** Rather than keep two document editors, PDF Tools
+(`/app/photos/pdf` and Organize, Merge, Split, Compress, Resize) was deleted and its routes redirect
+to Print Doc with the same query. What it did that Print Doc does not do yet, to be built into
+Print Doc's panels: saving a PDF to the customer's folder, merge (several files into one document),
+split (keep a page range), compress (a size limit) and resize (another paper size). The layout
+direction is one sheet in the middle with every tool in side panels (Canva-like), not toolbars.
+
 ## Why
 
 A customer walks in or sends files on WhatsApp, and the operator prints, fixes, shrinks or

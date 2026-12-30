@@ -80,7 +80,7 @@ test.describe('Print Doc start screen', () => {
     await dismissLater(page);
     await expect(page.locator('[data-print-doc-start="1"]')).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'Print Doc' })).toBeVisible();
-    for (const job of ['print', 'aadhaar', 'scan', 'photo', 'sheet', 'pdf']) {
+    for (const job of ['print', 'aadhaar', 'scan', 'photo', 'sheet']) {
       await expect(page.locator(`[data-print-doc-job="${job}"]`)).toBeVisible();
     }
     for (const src of ['files', 'upload', 'camera', 'blank']) {

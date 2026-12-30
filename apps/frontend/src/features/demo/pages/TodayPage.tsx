@@ -4,7 +4,7 @@
  */
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Camera, FilePdf, IdentificationCard, Printer, Scan, UserPlus } from '@phosphor-icons/react';
+import { ArrowRight, Camera, IdentificationCard, Printer, Scan, UserPlus } from '@phosphor-icons/react';
 import { ago, bestForms, chatSummary, files, initials, isReady, phoneLabel } from '../model';
 import { useDemo } from '../store';
 
@@ -13,7 +13,6 @@ const WALK_IN = [
   { label: 'Print / Xerox', hi: 'प्रिंट', to: '/demo/tools?tool=print', icon: Printer },
   { label: 'Aadhaar print', hi: 'आधार', to: '/demo/tools?tool=aadhaar', icon: IdentificationCard },
   { label: 'Scan to PDF', hi: 'स्कैन', to: '/demo/tools?tool=scan', icon: Scan },
-  { label: 'Compress PDF', hi: 'पीडीएफ', to: '/demo/tools?tool=pdf', icon: FilePdf },
   { label: 'New customer', hi: 'ग्राहक', to: '/demo/c?new=1', icon: UserPlus },
 ];
 
