@@ -1,4 +1,5 @@
 import { test, expect, type Page, type FrameLocator } from '@playwright/test';
+import { reveal } from './printDocPanels';
 import { crc32, deflateSync } from 'node:zlib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
@@ -116,14 +117,14 @@ async function clickTool(page: Page, selector: string) {
 /** Set the scan filter (control lives in the phone "More" sheet). */
 async function setFilter(page: Page, value: string) {
   await openMore(page);
-  await page.locator('select[aria-label="Filter"]').selectOption(value);
+  await (await reveal(page, 'select[aria-label="Filter"]')).selectOption(value);
   await closeMore(page);
 }
 
 /** Set the filter scope segmented control (in the phone "More" sheet). */
 async function setScope(page: Page, scope: 'selected' | 'all') {
   await openMore(page);
-  await page.locator(`[data-doc-print-filter-scope="${scope}"]`).click();
+  await (await reveal(page, `[data-doc-print-filter-scope="${scope}"]`)).click();
   await expect(page.locator(`[data-doc-print-filter-scope="${scope}"]`)).toHaveAttribute('aria-checked', 'true');
   await closeMore(page);
 }
@@ -131,7 +132,7 @@ async function setScope(page: Page, scope: 'selected' | 'all') {
 /** Set Copies (input lives in the phone "More" sheet). */
 async function setCopies(page: Page, n: number) {
   await openMore(page);
-  const input = page.locator('[data-doc-print-copies="1"]');
+  const input = await reveal(page, '[data-doc-print-copies="1"]');
   await input.fill(String(n));
   await input.dispatchEvent('input');
   await closeMore(page);
@@ -140,14 +141,14 @@ async function setCopies(page: Page, n: number) {
 /** Set documents-per-sheet (segmented control in the phone "More" sheet). */
 async function setNUp(page: Page, n: 1 | 2 | 4) {
   await openMore(page);
-  await page.locator(`[data-doc-print-nup="${n}"]`).click();
+  await (await reveal(page, `[data-doc-print-nup="${n}"]`)).click();
   await closeMore(page);
 }
 
 /** Add a blank page (+Page button lives in the phone "More" sheet). */
 async function addBlankPage(page: Page) {
   await openMore(page);
-  await page.locator('[data-doc-print-blank="1"]').click();
+  await (await reveal(page, '[data-doc-print-blank="1"]')).click();
   await closeMore(page);
 }
 
@@ -371,12 +372,12 @@ test.describe('Print editor keeps work (operator)', () => {
     // Text on the empty top margin.
     const pageBox = await frame.locator('.page').first().boundingBox();
     for (let attempt = 0; attempt < 3; attempt++) {
-      await page.locator('[data-doc-print-viewer-tool="text"]').click();
+      await (await reveal(page, '[data-doc-print-viewer-tool="text"]')).click();
       await expect(frame.locator('#editorFreeTextButton')).toHaveAttribute('aria-expanded', 'true', { timeout: 8000 });
       await page.mouse.click(pageBox!.x + pageBox!.width * 0.3, pageBox!.y + pageBox!.height * 0.03);
       await page.waitForTimeout(300);
       await page.keyboard.type('Self attested');
-      await page.locator('[data-doc-print-viewer-tool="select"]').click();
+      await (await reveal(page, '[data-doc-print-viewer-tool="select"]')).click();
       const ok = await page
         .waitForFunction(
           () => {
@@ -411,7 +412,7 @@ test.describe('Print editor keeps work (operator)', () => {
     await expect(page.locator('[data-doc-print-tool="undo"]')).toBeDisabled();
 
     // A filter change keeps them too.
-    await page.locator('select[aria-label="Filter"]').selectOption('gray');
+    await (await reveal(page, 'select[aria-label="Filter"]')).selectOption('gray');
     await page.waitForTimeout(2000);
     await expect.poll(async () => (await editors(page)).filter((e) => e.type === 'stamp').length, { timeout: 25000 }).toBe(3);
     await expect.poll(async () => (await editors(page)).some((e) => e.type === 'freetext' && e.text === 'Self attested'), { timeout: 15000 }).toBe(true);
@@ -433,7 +434,7 @@ test.describe('Print editor keeps work (operator)', () => {
     // Select the added (blue) document, then Crop → the cropper must show blue.
     await clickStamp(page, 'x');
     await expect.poll(async () => (await editors(page)).filter((e) => e.sel).map((e) => e.tag[0])).toEqual(['x']);
-    await page.locator('[data-doc-print-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-tool="crop"]')).click();
     await expect(page.locator('[data-image-crop="1"]')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(400);
     let [r, g, b] = await cropPreviewColor(page);
@@ -444,7 +445,7 @@ test.describe('Print editor keeps work (operator)', () => {
     // Select the parent (red) document at its top edge (clear of the blue doc), then Crop.
     await clickStamp(page, 'c', 0.5, 0.05);
     await expect.poll(async () => (await editors(page)).filter((e) => e.sel).map((e) => e.tag[0])).toEqual(['c']);
-    await page.locator('[data-doc-print-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-tool="crop"]')).click();
     await expect(page.locator('[data-image-crop="1"]')).toBeVisible({ timeout: 10000 });
     await page.waitForTimeout(400);
     [r, g, b] = await cropPreviewColor(page);
@@ -495,6 +496,62 @@ test.describe('Print editor keeps work (operator)', () => {
     blue = await stampColor(page, 'x');
     expect(Math.abs(red[0] - red[2]), `red parent now gray, got ${red}`).toBeLessThan(14);
     expect(Math.abs(blue[0] - blue[2]), `blue doc still gray, got ${blue}`).toBeLessThan(14);
+  });
+
+  test('a colour shift saved by the old Colour dialog is cleared by picking a filter', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openEditor(page);
+    // Seed a saved photo with a strong red shift, as the removed Colour dialog left it.
+    const grey = solidPng(200, 140, 128, 128, 128).toString('base64');
+    await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const extra = {
+        id: 'xseed', page: 0, x: 0.1, y: 0.1, w: 0.4, h: 0.25,
+        blob: new Blob([bytes], { type: 'image/png' }), filter: 'original', rgb: { r: 100, g: -100, b: -100 },
+      };
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('cc-doc-print', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('extras');
+        req.onsuccess = () => {
+          const tx = req.result.transaction('extras', 'readwrite');
+          tx.objectStore('extras').put([extra], 'drv-page');
+          tx.oncomplete = () => { req.result.close(); resolve(); };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }, grey);
+    await openEditor(page);
+    await expect.poll(async () => (await editors(page)).some((e) => e.tag === 'xseed'), { timeout: 15000 }).toBe(true);
+    const shifted = await stampColor(page, 'xseed');
+    expect(shifted[0], `seeded shift shows red, got ${shifted}`).toBeGreaterThan(shifted[2] + 30);
+
+    // Picking a filter starts from the clean photo: the shift is gone, and stays gone after a refresh.
+    await setScope(page, 'all');
+    await setFilter(page, 'original');
+    await expect.poll(async () => {
+      const c = await stampColor(page, 'xseed');
+      return Math.abs(c[0] - c[2]);
+    }, { timeout: 15000 }).toBeLessThan(14);
+    await page.waitForTimeout(1500);
+    await openEditor(page);
+    await expect.poll(async () => (await editors(page)).some((e) => e.tag === 'xseed'), { timeout: 15000 }).toBe(true);
+    const after = await stampColor(page, 'xseed');
+    expect(Math.abs(after[0] - after[2]), `no shift after refresh, got ${after}`).toBeLessThan(14);
+  });
+
+  test('the last side panel opens again after a reload, and so does a hidden one', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel="photo"]')).toBeVisible();
+    await page.locator('[data-doc-print-panel-tab="print"]').click();
+    await expect(page.locator('[data-doc-print-panel="print"]')).toBeVisible();
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel="print"]')).toBeVisible();
+    await page.locator('[data-doc-print-panel-close="1"]').click();
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel-tab="print"]')).toBeVisible();
+    await expect(page.locator('[data-doc-print-panel]')).toHaveCount(0);
   });
 
   test('Copies multiplies the job and N-up packs documents per sheet', async ({ page }) => {

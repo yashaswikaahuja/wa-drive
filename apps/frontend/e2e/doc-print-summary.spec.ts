@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { openPanel, reveal } from './printDocPanels';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
@@ -98,7 +99,7 @@ async function expectSummary(page: Page, place: 'bar' | 'strip' | 'sheet', job: 
 }
 
 async function setCopies(page: Page, n: number) {
-  const input = page.locator('[data-doc-print-copies="1"]');
+  const input = await reveal(page, '[data-doc-print-copies="1"]');
   await input.fill(String(n));
   await input.dispatchEvent('input');
 }
@@ -152,19 +153,19 @@ test.describe('Print Doc job summary (desktop)', () => {
 
     // 2 copies, 2 per sheet: each copy is [1|2] [3|empty], so 4 sheets.
     await setCopies(page, 2);
-    await page.locator('[data-doc-print-nup="2"]').click();
+    await (await reveal(page, '[data-doc-print-nup="2"]')).click();
     await expectSummary(page, 'bar', { pages: 3, copies: 2, perSheet: 2, sheets: 4 });
     await expect.poll(() => printedSheets(page), { timeout: 40000 }).toBe(4);
 
     // + Page makes 4 pages. 3 copies at 1 per sheet: 12 sheets (3 pages would give 9).
     const sheetPdf = page.locator('[data-doc-print-pdf="1"]');
     const builtBefore = (await sheetPdf.getAttribute('data-doc-print-ready')) || '';
-    await page.locator('[data-doc-print-blank="1"]').click();
+    await (await reveal(page, '[data-doc-print-blank="1"]')).click();
     await expect(subtitle).toHaveAttribute('data-doc-print-pages', '4');
     await expect(subtitle).toContainText('4 pages');
     await expect(sheetPdf).not.toHaveAttribute('data-doc-print-ready', builtBefore, { timeout: 20000 });
     await expect(page.frameLocator('iframe[title="PDF document"]').locator('.stampEditor').first()).toBeVisible({ timeout: 30000 });
-    await page.locator('[data-doc-print-nup="1"]').click();
+    await (await reveal(page, '[data-doc-print-nup="1"]')).click();
     await setCopies(page, 3);
     await expectSummary(page, 'bar', { pages: 4, copies: 3, perSheet: 1, sheets: 12 });
     await expect.poll(() => printedSheets(page), { timeout: 60000 }).toBe(12);
@@ -174,14 +175,15 @@ test.describe('Print Doc job summary (desktop)', () => {
     test.setTimeout(60_000);
     await setup(page, await makePdf(1));
     await openDoc(page);
+    await openPanel(page, 'edit');
     await page.mouse.move(640, 700);
 
     // Hover feedback on an inactive tool, none on a disabled one.
     expect(await toolBg(page, 'draw')).toBe('rgba(0, 0, 0, 0)');
-    await page.locator('[data-doc-print-tool="draw"]').hover();
+    await (await reveal(page, '[data-doc-print-tool="draw"]')).hover();
     await expect.poll(() => toolBg(page, 'draw')).not.toBe('rgba(0, 0, 0, 0)');
     await expect(page.locator('[data-doc-print-tool="undo"]')).toBeDisabled();
-    await page.locator('[data-doc-print-tool="undo"]').hover({ force: true });
+    await (await reveal(page, '[data-doc-print-tool="undo"]')).hover({ force: true });
     await page.waitForTimeout(300);
     expect(await toolBg(page, 'undo')).toBe('rgba(0, 0, 0, 0)');
 
@@ -201,6 +203,73 @@ test.describe('Print Doc job summary (desktop)', () => {
     await expect(select.locator('[data-doc-print-tool-on="1"]')).toHaveCount(0);
     // 11 px label on the active tint meets WCAG AA (4.5:1).
     expect(await labelContrast(page, 'text')).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('side panels: one open at a time beside the sheet, the open one hides, Pages opens a page', async ({ page }) => {
+    test.setTimeout(90_000);
+    await setup(page, await makePdf(3));
+    await openDoc(page);
+
+    // Photo is open at start; the rail lists every panel in the order of work.
+    const tabs = page.locator('[data-doc-print-panel-tab]');
+    await expect(tabs).toHaveCount(5);
+    expect(await tabs.evaluateAll((els) => els.map((e) => e.getAttribute('data-doc-print-panel-tab')))).toEqual([
+      'files', 'pages', 'photo', 'edit', 'print',
+    ]);
+    await expect(page.locator('[data-doc-print-panel]')).toHaveCount(1);
+    await expect(page.locator('[data-doc-print-panel="photo"]')).toBeVisible();
+    await expect(page.locator('[data-doc-print-tool="crop"]')).toBeVisible();
+
+    // Each panel holds its tools; only one is open.
+    const holds: [string, string[]][] = [
+      ['files', ['[data-doc-print-tool="files"]', '[data-doc-print-tool="image"]', '[data-doc-print-blank="1"]']],
+      ['edit', ['[data-doc-print-tool="select"]', '[data-doc-print-tool="text"]', '[data-doc-print-tool="draw"]', '[data-doc-print-tool="highlight"]', '[data-doc-print-tool="box"]']],
+      ['print', ['[data-doc-print-paper-pick="a4"]', '[data-doc-print-copies="1"]', '[data-doc-print-nup="2"]']],
+      ['photo', ['[data-doc-print-tool="crop"]', '[data-doc-print-tool="cleanup"]', 'select[aria-label="Filter"]', '[data-doc-print-filter-scope="all"]']],
+    ];
+    for (const [id, sels] of holds) {
+      await openPanel(page, id as 'files');
+      await expect(page.locator('[data-doc-print-panel]')).toHaveCount(1);
+      for (const sel of sels) await expect(page.locator(sel)).toBeVisible();
+    }
+    // Undo and Redo stay in the top bar whatever panel is open.
+    await expect(page.locator('[data-doc-print-tool="undo"]')).toBeVisible();
+    await expect(page.locator('[data-doc-print-tool="redo"]')).toBeVisible();
+
+    // Clicking the open rail item hides the panel; the sheet gets wider.
+    const sheet = page.locator('[data-doc-print-pdf="1"]');
+    const narrow = (await sheet.boundingBox())!.width;
+    await page.locator('[data-doc-print-panel-tab="photo"]').click();
+    await expect(page.locator('[data-doc-print-panel]')).toHaveCount(0);
+    await expect(page.locator('[data-doc-print-panel-tab="photo"]')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(async () => (await sheet.boundingBox())!.width).toBeGreaterThan(narrow + 200);
+
+    // Pages: one button per page, and a button opens that page in the sheet.
+    await openPanel(page, 'pages');
+    await expect(page.locator('[data-doc-print-page-list="3"] [data-doc-print-goto]')).toHaveCount(3);
+    await page.locator('[data-doc-print-goto="3"]').click();
+    const viewer = page.frames().find((fr) => fr.url().includes('viewer.html'))!;
+    await expect.poll(() => viewer.evaluate(() => (window as any).PDFViewerApplication?.page)).toBe(3);
+
+    // The panel close button hides it too.
+    await page.locator('[data-doc-print-panel-close="1"]').click();
+    await expect(page.locator('[data-doc-print-panel]')).toHaveCount(0);
+  });
+
+  test('tablet width: rail, open panel and sheet fit with no sideways scroll', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await setup(page, await makePdf(1));
+    await openDoc(page);
+    await expect(page.locator('[data-doc-print-panel="photo"]')).toBeVisible();
+    await expect(page.locator('[data-doc-print-more="1"]')).toHaveCount(0);
+    const { scrollW, clientW } = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+    }));
+    expect(scrollW, `tablet overflow: ${scrollW} > ${clientW}`).toBeLessThanOrEqual(clientW + 1);
+    const box = (await page.locator('[data-doc-print-pdf="1"]').boundingBox())!;
+    expect(box.width).toBeGreaterThan(380);
   });
 });
 
