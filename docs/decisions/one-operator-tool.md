@@ -1,6 +1,6 @@
 # One tool for the operator's document work (Print Doc)
 
-Status: accepted, Dec 2026. Built in steps (below), each one a pull request. The tool keeps the
+Status: accepted when #593 merges, Dec 2026. Built in steps (below), each one a pull request. The tool keeps the
 name **Print Doc** and its route `/app/photos/printdoc`; it grows to cover the other screens.
 `packages/media-tools` is changed for this project.
 
@@ -63,6 +63,9 @@ what was read (an address means back). File Manager and WhatsApp use it when "Op
 is pressed on a card, and Print Doc places cards at real size at the top of the sheet, two per row.
 
 Rule in Print Doc:
+0. **Per page, not per document.** A page is a card when its own file's type is a card; the
+   document's other pages keep their own layout. (Step 1 sets the cards layout for the whole
+   document only when every picked file is a card.)
 1. When a card page (Aadhaar, PAN, voter ID, driving licence, Ayushman) is in the document and
    the operator presses **Print**, Print Doc asks for its other side if it is not already in the
    document, and adds it.
@@ -73,29 +76,39 @@ Rule in Print Doc:
    operator can add it from WhatsApp). A wrong pair is worse than none: same-side images are never
    paired, as today.
 4. The operator can undo the pairing (remove the added side) before printing.
+5. **A pair found by name is shown for the operator to confirm** before it is added. With no card
+   number read, `card-siblings` pairs by name, and two people of one household on one phone can
+   have similar names. A pair by the same card number is added directly. Tested with two people
+   on one phone.
 
 ## The AI
 
 The AI tools (`backend-operator-mcp`) move to the same steps and names, in a later step: one tool,
 `hub_print_doc`, with the same inputs, per-page fixes and outputs, replacing `hub_make_print_doc`
-and `hub_edit_image`. It uses the same card pairing.
+and `hub_edit_image`. It uses the same card pairing, and keeps today's AI rules: the
+`file_changes` gate, the audit row with the inputs and the new file, the input limits,
+`firmFiling` (a pinned original gives an Unsorted copy) and the 10-minute duplicate check. The two
+old names stay as aliases for one release, so running AI sessions and their prompts keep working.
 
 ## Steps
 
 Each step is one pull request with Playwright tests on phone sizes, and the old screens keep
-working until the step that removes them.
+working until the step that removes them. `DocumentPrintPage.tsx` (over 1,200 lines) is split as
+it grows, starting with step 2: Bring in, Fix, Output and the page strip each get their own
+component, so every later pull request stays reviewable.
 
 1. **Start and Bring in:** Print Doc opens on Start (customer, job shortcuts) when no file is given,
    brings in from every source, and gets the page strip. Today's editing and print code is reused,
    not rewritten.
-2. **Fix and Print:** page fixes (edge detection, filters, brightness and contrast, from today's
+2. **Page strip, Fix and Print:** the page strip (reorder, delete, duplicate, rotate), page fixes (edge detection, filters, brightness and contrast, from today's
    shared `docEdgeDetect.ts` and `docScanFilters.ts`), the Print output, and the Aadhaar both-sides
    rule above.
 3. **PDF and image outputs:** page range, size limit, exact pixels and KB, form presets.
 4. **Photo tools:** background removal, colour, framing, signature mode (Photo Editor's).
 5. **Remove the old screens:** Print Sheet, Scan, Aadhaar, PDF Tools and its sub-screens (and Photo
    Editor if step 4 takes it in); their routes redirect to Print Doc with the same query (`fileId`,
-   `fileIds`, `phone`, `name`, `docType`, `from`), and the Photos home links to Print Doc.
+   `fileIds`, `phone`, `name`, `docType`, `from`), with a Playwright test for each old route, so
+   bookmarks and old links keep working; the Photos home links to Print Doc.
 6. **AI tool:** `hub_print_doc`, removing the two old AI tools.
 
 ## Not changing
