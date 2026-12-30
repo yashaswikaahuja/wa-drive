@@ -35,7 +35,7 @@ import {
 } from './documentPrintLayout';
 import { pdfBytesToPages, pdfPageCount } from './pdfPaper';
 import { applyDocFilter, type DocScanFilter } from './docScanFilters';
-import { applyRgbAdjust, isRgbZero, RGB_ZERO, type RgbAdjust } from './docRgbAdjust';
+import { applyRgbAdjust, isRgbZero, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
 import { detectDocumentQuad, warpQuad } from './docEdgeDetect';
 import PrintDocStart from './PrintDocStart';
@@ -89,9 +89,6 @@ function renderCell(base: HTMLCanvasElement, filter: DocScanFilter, rgb?: RgbAdj
   const filtered = applyDocFilter(base, filter);
   return isRgbZero(rgb) ? filtered : applyRgbAdjust(filtered, rgb);
 }
-
-const focusRingClass =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--marigold))] focus-visible:ring-offset-1 focus-visible:ring-offset-[hsl(var(--pt-card))]';
 
 
 function whiteCanvas(): HTMLCanvasElement {
@@ -166,9 +163,6 @@ export default function DocumentPrintPage() {
   const [docFilter, setDocFilter] = useState<DocScanFilter>('auto');
   /** Whether the Filter control changes only the selected photo or every page. */
   const [filterScope, setFilterScope] = useState<'selected' | 'all'>('all');
-  /** Live R/G/B slider values shown in the Color popover. */
-  const [rgb, setRgb] = useState<RgbAdjust>(RGB_ZERO);
-  const [colorOpen, setColorOpen] = useState(false);
   const [activeTool, setActiveTool] = useState<PdfEditorMode | 'whiteout'>('none');
   /** Paper of the PDF currently open in the viewer. Empty while a new sheet is building. */
   const [openSheet, setOpenSheet] = useState('');
@@ -196,22 +190,6 @@ export default function DocumentPrintPage() {
   const stampsLive = useRef('');
   /** Photos the operator added (cell id → unfiltered JPEG), saved for refresh. */
   const extraBlobs = useRef(new Map<string, Blob>());
-  /** Cache of the filtered-but-pre-RGB canvas, so RGB slider drags skip the heavy filter. */
-  const filteredCache = useRef(new Map<string, { filter: string; src: HTMLCanvasElement; out: HTMLCanvasElement }>());
-
-  /** Filter (cached) then RGB. Reuses the last filtered result when only RGB changed. */
-  const renderCellCached = (cellId: string, base: HTMLCanvasElement, filter: DocScanFilter, rgb?: RgbAdjust | null): HTMLCanvasElement => {
-    const hit = filteredCache.current.get(cellId);
-    let filtered: HTMLCanvasElement;
-    if (hit && hit.filter === filter && hit.src === base) {
-      filtered = hit.out;
-    } else {
-      filtered = applyDocFilter(base, filter);
-      filteredCache.current.set(cellId, { filter, src: base, out: filtered });
-    }
-    return isRgbZero(rgb) ? cloneCanvas(filtered) : applyRgbAdjust(filtered, rgb);
-  };
-
   const persistExtras = (list: DocPage[]) => {
     const sheet = paperRef.current;
     const saved: SavedExtra[] = [];
@@ -1067,123 +1045,6 @@ export default function DocumentPrintPage() {
     }
   };
 
-  /** Apply the R/G/B slider values, honouring the same Selected / All scope as Filter. */
-  const applyRgbToCells = async (next: RgbAdjust) => {
-    if (!pagesRef.current.some((p) => p.cells.some((c) => !c.plain))) return;
-    await syncStamps();
-    const pageDefault = filterRef.current;
-
-    if (filterScope === 'selected') {
-      // Use the photo captured when the popover opened, so clicking a slider
-      // (which deselects the pdf.js stamp) does not lose the target mid-drag.
-      const wantId = rgbTargetRef.current;
-      let target: { pageIndex: number; id: string } | null = null;
-      if (wantId) {
-        for (let i = 0; i < pagesRef.current.length; i++) {
-          const cell = pagesRef.current[i].cells.find((c) => c.id === wantId && !c.plain);
-          if (cell) {
-            target = { pageIndex: i, id: cell.id };
-            break;
-          }
-        }
-      }
-      if (!target) {
-        toast.error('Tap a photo first, then open Colour — or switch to All pages');
-        return;
-      }
-      const changed: DocCell[] = [];
-      const nextPages = pagesRef.current.map((pg, i) =>
-        i !== target!.pageIndex
-          ? pg
-          : {
-              ...pg,
-              cells: pg.cells.map((c) => {
-                if (c.id !== target!.id || c.plain) return c;
-                const base = c.baseCanvas || c.canvas;
-                const updated = { ...c, rgb: isRgbZero(next) ? undefined : next, canvas: renderCellCached(c.id, base, (c.filter as DocScanFilter) || pageDefault, next) };
-                changed.push(updated);
-                return updated;
-              }),
-            },
-      );
-      pagesRef.current = nextPages;
-      setPages(nextPages);
-      persistExtras(nextPages);
-      if (!(await liveUpdateCells(changed))) {
-        layoutKeyRef.current = '';
-        resumePage.current = target.pageIndex + 1;
-        touchSheet();
-      }
-      return;
-    }
-    const changedAll: DocCell[] = [];
-    const nextAll = pagesRef.current.map((pg) => ({
-      ...pg,
-      cells: pg.cells.map((c) => {
-        if (c.plain) return c;
-        const base = c.baseCanvas || c.canvas;
-        const updated = { ...c, rgb: isRgbZero(next) ? undefined : next, canvas: renderCellCached(c.id, base, (c.filter as DocScanFilter) || pageDefault, next) };
-        changedAll.push(updated);
-        return updated;
-      }),
-    }));
-    pagesRef.current = nextAll;
-    setPages(nextAll);
-    persistExtras(nextAll);
-    if (!(await liveUpdateCells(changedAll))) {
-      layoutKeyRef.current = '';
-      touchSheet();
-    }
-  };
-
-  /** Debounce slider drags so the sheet is not rebuilt on every pixel of movement. */
-  const rgbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Photo the Color popover is editing (captured on open so slider clicks keep it). */
-  const rgbTargetRef = useRef<string | null>(null);
-  const onRgbChange = (next: RgbAdjust) => {
-    setRgb(next);
-    if (rgbTimer.current) clearTimeout(rgbTimer.current);
-    rgbTimer.current = setTimeout(() => void applyRgbToCells(next), 180);
-  };
-
-  /** When the Color popover opens, show the selected photo's current R/G/B (or the first photo's). */
-  const openColor = async () => {
-    await syncStamps();
-    let found: RgbAdjust | undefined;
-    rgbTargetRef.current = null;
-    if (filterScope === 'selected') {
-      try {
-        const tag = (await pdfRef.current?.stampRects())?.find((r) => r.selected)?.tag;
-        if (tag) {
-          for (const pg of pagesRef.current) {
-            const c = pg.cells.find((x) => x.id === tag && !x.plain);
-            if (c) {
-              found = c.rgb;
-              rgbTargetRef.current = c.id;
-              break;
-            }
-          }
-        }
-      } catch {
-        /* fall through to default */
-      }
-      if (!rgbTargetRef.current) {
-        toast.error('Tap a photo first, then open Colour — or switch to All pages');
-        return;
-      }
-    } else {
-      for (const pg of pagesRef.current) {
-        const c = pg.cells.find((x) => !x.plain);
-        if (c) {
-          found = c.rgb;
-          break;
-        }
-      }
-    }
-    setRgb(found ? { ...found } : RGB_ZERO);
-    setColorOpen(true);
-  };
-
   const addBlankPage = async () => {
     setBusy(true);
     try {
@@ -1232,7 +1093,7 @@ export default function DocumentPrintPage() {
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0" data-doc-print="1">
+    <div className="h-full min-h-0" data-doc-print="1">
       <PrintToolbar
         title={subtitle}
         paperId={paperId}
@@ -1245,8 +1106,6 @@ export default function DocumentPrintPage() {
         cropOpen={cropOpen}
         cleanupOpen={!!cleanup}
         onCleanup={() => void openCleanup()}
-        colorOpen={colorOpen}
-        onColor={() => void openColor()}
         filter={docFilter}
         filterScope={filterScope}
         onFilterScope={setFilterScope}
@@ -1264,12 +1123,13 @@ export default function DocumentPrintPage() {
         onCrop={() => void openParentCrop()}
         onFilter={chooseFilter}
         onAddPage={() => void addBlankPage()}
+        onGoToPage={(n) => pdfRef.current?.goToPage(n)}
         onPaper={changePaper}
         copies={copies}
         onCopies={setCopies}
         nUp={nUp}
         onNUp={setNUp}
-      />
+      >
 
       <div
         className="flex-1 min-h-0 pb-[calc(60px+env(safe-area-inset-bottom))] md:pb-0"
@@ -1294,6 +1154,7 @@ export default function DocumentPrintPage() {
           </div>
         )}
       </div>
+      </PrintToolbar>
 
       <DrivePicker
         open={driveOpen}
@@ -1317,69 +1178,6 @@ export default function DocumentPrintPage() {
           if (file) void beginCrop(file);
         }}
       />
-      {colorOpen && (
-        <div
-          role="dialog"
-          aria-label="Adjust colour channels"
-          data-doc-print-color="1"
-          className="fixed z-50 left-1/2 -translate-x-1/2 top-24 w-[min(92vw,340px)] rounded-xl p-4 shadow-xl"
-          style={{ background: 'hsl(var(--pt-card))', border: '1px solid hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
-          onKeyDown={(e) => { if (e.key === 'Escape') setColorOpen(false); }}
-        >
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-sm font-semibold">Colour</span>
-              <span className="text-[11px]" style={{ color: 'hsl(var(--pt-muted))' }}>
-                {filterScope === 'selected' ? 'Selected photo' : 'All pages'}
-              </span>
-            </div>
-            <p className="text-[11px] mb-3" style={{ color: 'hsl(var(--pt-muted))' }}>
-              Shift each channel. Uses the Selected / All choice next to Filter.
-            </p>
-            {([
-              ['r', 'Red', '#d64545'],
-              ['g', 'Green', '#3b9c56'],
-              ['b', 'Blue', '#3b6fd6'],
-            ] as const).map(([key, label, color]) => (
-              <label key={key} className="block mb-3">
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-medium" style={{ color }}>{label}</span>
-                  <span className="tabular-nums" style={{ color: 'hsl(var(--pt-muted))' }}>{rgb[key] > 0 ? `+${rgb[key]}` : rgb[key]}</span>
-                </div>
-                <input
-                  type="range"
-                  min={-100}
-                  max={100}
-                  step={1}
-                  value={rgb[key]}
-                  aria-label={label}
-                  data-doc-print-rgb={key}
-                  onChange={(e) => onRgbChange({ ...rgb, [key]: Number(e.target.value) })}
-                  className={`w-full h-11 ${focusRingClass}`}
-                  style={{ accentColor: color }}
-                />
-              </label>
-            ))}
-            <div className="flex gap-2 justify-end mt-1">
-              <button
-                type="button"
-                data-doc-print-rgb-reset="1"
-                onClick={() => onRgbChange(RGB_ZERO)}
-                className={`min-h-[44px] px-4 rounded-md text-sm font-semibold ${focusRingClass}`}
-                style={{ background: 'hsl(var(--pt-secondary))', color: 'hsl(var(--pt-ink))', border: '1px solid hsl(var(--pt-border))' }}
-              >
-                Reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setColorOpen(false)}
-                className={`min-h-[44px] px-4 rounded-md text-sm font-semibold ${focusRingClass}`}
-                style={{ background: 'hsl(var(--pt-marigold))', color: 'hsl(var(--pt-marigold-ink, 24 30% 16%))' }}
-              >
-                Done
-              </button>
-            </div>
-        </div>
-      )}
       <DotCropModal
         open={cropOpen}
         source={cropSource}

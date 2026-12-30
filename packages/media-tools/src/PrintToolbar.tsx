@@ -1,17 +1,17 @@
 /**
- * Print editor chrome: a top action bar (Back / title / PDF / Print) plus the
- * editing tools. The tools adapt to the device so the operator never fights the
- * UI:
- *   - Tablet/desktop (>=768px): one grouped row that WRAPS (never a hidden
- *     sideways scroll), grouped in the operator's order of work.
+ * Print Doc editor chrome, laid out like Canva: the sheet in the middle and the
+ * tools in side panels. It wraps the sheet (`children`).
+ *   - Top bar (all widths): Back, title with the page count, the print-job
+ *     summary, Undo / Redo (tablet and desktop), PDF and Print.
+ *   - Tablet/desktop (>=768px): a left rail (Files, Pages, Photo, Edit, Print).
+ *     One panel is open beside the sheet; clicking the open rail item hides it
+ *     so the sheet gets the room.
  *   - Phone (<768px): a thumb-reachable bottom bar with the most-used tools and
- *     a "More" button that opens a bottom sheet with the full grouped set as a
- *     readable grid — no sideways scrolling, every tool visible with a label.
+ *     a "More" bottom sheet with the same sections as the panels.
  * Every control is a real button with a visible label, a 44px touch target,
- * aria-pressed for toggles, and a focus ring. All data-* hooks are preserved.
+ * aria-pressed for toggles, and a focus ring. All data-doc-print-* hooks are kept.
  * Inactive tools tint under the mouse; the active tool is tinted, outlined and
- * underlined. The top bar shows the page count and a print-job summary (pages,
- * copies, per sheet, sheets); on phone it sits under the header and in "More".
+ * underlined.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -23,11 +23,14 @@ import {
   DotsThree,
   DownloadSimple,
   FilePlus,
+  Files as FilesIcon,
   FolderOpen,
   Highlighter,
   Eraser,
   Image as ImageIcon,
+  MagicWand,
   PencilSimple,
+  PencilSimpleLine,
   Printer,
   SpinnerGap,
   Square,
@@ -43,6 +46,17 @@ import { PrintJobBar, PrintJobLine } from './PrintJobSummary';
 
 export type PrintTool = PdfEditorMode | 'whiteout';
 
+/** Side panels, in the operator's order of work. */
+export type PrintPanel = 'files' | 'pages' | 'photo' | 'edit' | 'print';
+
+const PANELS: { id: PrintPanel; label: string; icon: ReactNode; hint: string }[] = [
+  { id: 'files', label: 'Files', icon: <FolderOpen size={22} />, hint: 'Bring in photos and pages' },
+  { id: 'pages', label: 'Pages', icon: <FilesIcon size={22} />, hint: 'Go to a page, add a page' },
+  { id: 'photo', label: 'Photo', icon: <MagicWand size={22} />, hint: 'Crop, clean and filter photos' },
+  { id: 'edit', label: 'Edit', icon: <PencilSimpleLine size={22} />, hint: 'Text, drawing, highlight, whiteout' },
+  { id: 'print', label: 'Print', icon: <Printer size={22} />, hint: 'Paper, copies, per sheet' },
+];
+
 const PAPER_LABEL: Record<DocPaperId, string> = { a4: 'A4', 'a4-landscape': 'A4 wide', '4x6': '4×6' };
 // A4 wide (landscape) is rare for documents; keep the code, hide it from the bar.
 const PAPERS: DocPaperId[] = ['a4', '4x6'];
@@ -57,6 +71,14 @@ const focusRing =
 const idleTool =
   '[@media(hover:hover){&:hover}]:bg-[hsl(var(--pt-secondary))] active:bg-[hsl(var(--pt-secondary))] disabled:!bg-transparent';
 
+const activeStyle = {
+  // Ink label stays readable on the tint; the icon, outline and bar carry the colour.
+  color: 'hsl(var(--pt-ink))',
+  background: 'hsl(var(--marigold) / 0.16)',
+  outline: '1px solid hsl(var(--marigold) / 0.55)',
+  outlineOffset: '-1px',
+};
+
 type ToolProps = {
   label: string;
   icon: ReactNode;
@@ -66,7 +88,7 @@ type ToolProps = {
   data: string;
   viewer: string;
   disabled?: boolean;
-  /** Stretch to fill a grid cell (used in the phone "More" sheet). */
+  /** Stretch to fill a grid cell (panels and the phone "More" sheet). */
   block?: boolean;
 };
 
@@ -85,17 +107,7 @@ function Tool({ label, icon, active, onClick, title, data, viewer, disabled, blo
       } h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
         active ? '' : idleTool
       } ${focusRing}`}
-      style={
-        active
-          ? {
-              // Ink label stays readable on the tint; the icon, outline and bar carry the colour.
-              color: 'hsl(var(--pt-ink))',
-              background: 'hsl(var(--marigold) / 0.16)',
-              outline: '1px solid hsl(var(--marigold) / 0.55)',
-              outlineOffset: '-1px',
-            }
-          : { color: 'hsl(var(--pt-ink))' }
-      }
+      style={active ? activeStyle : { color: 'hsl(var(--pt-ink))' }}
     >
       <span className="flex" style={active ? { color: 'hsl(var(--marigold-deep))' } : undefined}>
         {icon}
@@ -113,23 +125,8 @@ function Tool({ label, icon, active, onClick, title, data, viewer, disabled, blo
   );
 }
 
-function Group({ label, children, wrap = false }: { label: string; children: ReactNode; wrap?: boolean }) {
-  return (
-    <div role="group" aria-label={label} className={`flex items-center gap-0.5 ${wrap ? 'flex-wrap min-w-0 max-w-full' : 'shrink-0'}`}>
-      <span
-        className="hidden lg:block text-[10px] font-semibold uppercase tracking-[0.06em] px-1.5 select-none"
-        style={{ color: 'hsl(var(--pt-muted))' }}
-        aria-hidden="true"
-      >
-        {label}
-      </span>
-      {children}
-    </div>
-  );
-}
-
-/** Group header used inside the phone "More" sheet (always visible there). */
-function SheetGroup({ label, children }: { label: string; children: ReactNode }) {
+/** A titled block inside a panel or the phone "More" sheet. */
+function Section({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2" role="group" aria-label={label}>
       <h3
@@ -141,10 +138,6 @@ function SheetGroup({ label, children }: { label: string; children: ReactNode })
       {children}
     </section>
   );
-}
-
-function Divider() {
-  return <span aria-hidden="true" className="w-px h-8 mx-1.5 shrink-0" style={{ background: 'hsl(var(--pt-border))' }} />;
 }
 
 export type PrintToolbarProps = {
@@ -168,25 +161,25 @@ export type PrintToolbarProps = {
   onCrop: () => void;
   cleanupOpen: boolean;
   onCleanup: () => void;
-  colorOpen: boolean;
-  onColor: () => void;
   onFilter: (id: DocScanFilter) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
   onAddPage: () => void;
+  /** Open page N (1-based) in the sheet. */
+  onGoToPage: (page: number) => void;
   onPaper: (id: DocPaperId) => void;
   copies: number;
   onCopies: (n: number) => void;
   nUp: 1 | 2 | 4;
   onNUp: (n: 1 | 2 | 4) => void;
-  /** PDF Tool already has its own title and Print / Download. Keep the tools. */
-  embedded?: boolean;
   /** Paper name without the size, for the phone subtitle (e.g. "A4 Portrait"). */
   paperLabel: string;
   /** Pages in the document that prints, at one per sheet. */
   pageCount: number;
+  /** The sheet (PDF viewer). */
+  children: ReactNode;
 };
 
 const ICON = 20;
@@ -211,7 +204,7 @@ function Segmented({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className="flex items-center rounded-md p-0.5 shrink-0"
+      className="flex items-center rounded-md p-0.5 shrink-0 w-fit"
       style={{ background: 'hsl(var(--pt-secondary))', border: '1px solid hsl(var(--pt-border))' }}
     >
       {options.map((o) => {
@@ -243,6 +236,8 @@ function Segmented({
 export default function PrintToolbar(p: PrintToolbarProps) {
   const isNarrow = useIsNarrow();
   const [moreOpen, setMoreOpen] = useState(false);
+  /** Open side panel on tablet/desktop; null when the operator hid it. */
+  const [panel, setPanel] = useState<PrintPanel | null>('photo');
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const job = printJob(p.pageCount, p.copies, p.nUp);
   const paperShort = PAPER_LABEL[p.paperId];
@@ -263,27 +258,33 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [moreOpen]);
 
-  // ---- Reusable control blocks (shared by desktop row and phone sheet) ----
+  /** Run a tool; on the phone the "More" sheet closes so the sheet is in view. */
+  const run = (fn: () => void) => () => {
+    fn();
+    setMoreOpen(false);
+  };
 
-  const filterBlock = (stacked?: boolean) => (
-    <label
-      className={`flex ${stacked ? 'flex-col items-start' : 'flex-col items-start'} justify-center h-12 px-1.5 shrink-0 text-[11px] font-medium gap-0.5`}
-      style={{ color: 'hsl(var(--pt-ink))' }}
-    >
-      <span>Filter</span>
-      <div className="flex items-center gap-1">
+  // ---- Controls (shared by the panels and the phone sheet) ----
+
+  const filterBlock = (
+    <div className="flex flex-col gap-2 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
+      <label className="flex flex-col gap-1">
+        <span>Filter</span>
         <select
           aria-label="Filter"
           data-doc-print-filter={p.filter}
           value={p.filter}
           onChange={(e) => p.onFilter(e.target.value as DocScanFilter)}
-          className={`h-9 text-xs rounded-md border pl-1.5 pr-6 font-medium ${focusRing}`}
+          className={`h-9 w-full max-w-[220px] text-xs rounded-md border pl-1.5 pr-6 font-medium ${focusRing}`}
           style={{ borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))', background: 'hsl(var(--pt-card))' }}
         >
           {DOC_SCAN_FILTERS.map((f) => (
             <option key={f.id} value={f.id}>{f.label}</option>
           ))}
         </select>
+      </label>
+      <div className="flex flex-col gap-1">
+        <span>Apply to</span>
         <Segmented
           ariaLabel="Apply filter to"
           value={p.filterScope}
@@ -293,26 +294,29 @@ export default function PrintToolbar(p: PrintToolbarProps) {
           getTitle={(k) => (k === 'selected' ? 'Apply to the selected photo only' : 'Apply to every page')}
         />
       </div>
-    </label>
+    </div>
   );
 
   const paperBlock = (
-    <Segmented
-      ariaLabel="Paper size"
-      value={p.paperId}
-      onChange={(k) => p.onPaper(k as DocPaperId)}
-      options={PAPERS.map((id) => ({ key: id, label: PAPER_LABEL[id] }))}
-      getData={(k) => ({ 'data-doc-print-paper-pick': k })}
-    />
+    <label className="flex flex-col gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
+      <span>Paper</span>
+      <Segmented
+        ariaLabel="Paper size"
+        value={p.paperId}
+        onChange={(k) => p.onPaper(k as DocPaperId)}
+        options={PAPERS.map((id) => ({ key: id, label: PAPER_LABEL[id] }))}
+        getData={(k) => ({ 'data-doc-print-paper-pick': k })}
+      />
+    </label>
   );
 
   const addPageBtn = (
     <button
       type="button"
-      onClick={p.onAddPage}
+      onClick={run(p.onAddPage)}
       data-doc-print-blank="1"
       title="Add a blank page"
-      className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] h-12 px-1.5 shrink-0 rounded-lg text-[11px] font-medium transition-colors ${idleTool} ${focusRing}`}
+      className={`flex flex-col items-center justify-center gap-0.5 w-full h-12 px-1.5 rounded-lg text-[11px] font-medium transition-colors ${idleTool} ${focusRing}`}
       style={{ color: 'hsl(var(--pt-ink))' }}
     >
       <FilePlus size={ICON} />
@@ -321,10 +325,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
   );
 
   const copiesBlock = (
-    <label
-      className="flex flex-col items-start justify-center h-12 px-1.5 shrink-0 text-[11px] font-medium gap-0.5"
-      style={{ color: 'hsl(var(--pt-ink))' }}
-    >
+    <label className="flex flex-col gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
       <span>Copies</span>
       <input
         type="number"
@@ -338,17 +339,14 @@ export default function PrintToolbar(p: PrintToolbarProps) {
           const n = Math.max(1, Math.min(99, Math.floor(Number(e.target.value) || 1)));
           p.onCopies(n);
         }}
-        className={`h-9 w-16 text-xs rounded-md border px-2 font-medium tabular-nums ${focusRing}`}
+        className={`h-9 w-20 text-xs rounded-md border px-2 font-medium tabular-nums ${focusRing}`}
         style={{ borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))', background: 'hsl(var(--pt-card))' }}
       />
     </label>
   );
 
   const perSheetBlock = (
-    <label
-      className="flex flex-col items-start justify-center h-12 px-1.5 shrink-0 text-[11px] font-medium gap-0.5"
-      style={{ color: 'hsl(var(--pt-ink))' }}
-    >
+    <label className="flex flex-col gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
       <span>Per sheet</span>
       <Segmented
         ariaLabel="Documents per sheet"
@@ -361,19 +359,92 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     </label>
   );
 
-  // ---- Individual tools (reused across layouts) ----
+  /** One button per page; opens that page in the sheet. */
+  const pageList = (
+    <ol className="grid grid-cols-4 gap-1.5" aria-label="Pages" data-doc-print-page-list={p.pageCount}>
+      {Array.from({ length: p.pageCount }, (_, i) => (
+        <li key={i}>
+          <button
+            type="button"
+            onClick={run(() => p.onGoToPage(i + 1))}
+            data-doc-print-goto={i + 1}
+            title={`Open page ${i + 1}`}
+            className={`flex flex-col items-center justify-center w-full h-14 rounded-md border text-xs font-semibold tabular-nums transition-colors ${idleTool} ${focusRing}`}
+            style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))', color: 'hsl(var(--pt-ink))' }}
+          >
+            {i + 1}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+
+  // ---- Individual tools ----
   const tools = {
-    crop: (block?: boolean) => <Tool block={block} label="Crop" data="crop" viewer="crop" icon={<Crop size={ICON} />} active={p.cropOpen} onClick={() => { p.onCrop(); setMoreOpen(false); }} title="Crop and straighten the photo" />,
-    clean: (block?: boolean) => <Tool block={block} label="Clean" data="cleanup" viewer="cleanup" icon={<Eraser size={ICON} />} active={p.cleanupOpen} onClick={() => { p.onCleanup(); setMoreOpen(false); }} title="Remove stains, marks and fingers by painting over them" />,
-    undo: (block?: boolean) => <Tool block={block} label="Undo" data="undo" viewer="undo" icon={<ArrowCounterClockwise size={ICON} />} disabled={!p.canUndo} onClick={p.onUndo} title="Undo (Ctrl+Z)" />,
-    redo: (block?: boolean) => <Tool block={block} label="Redo" data="redo" viewer="redo" icon={<ArrowClockwise size={ICON} />} disabled={!p.canRedo} onClick={p.onRedo} title="Redo (Ctrl+Y)" />,
-    select: (block?: boolean) => <Tool block={block} label="Select" data="select" viewer="select" icon={<Cursor size={ICON} />} active={p.activeTool === 'none'} onClick={() => { p.onTool('none'); setMoreOpen(false); }} title="Select, move and resize" />,
-    text: (block?: boolean) => <Tool block={block} label="Text" data="text" viewer="text" icon={<TextT size={ICON} />} active={p.activeTool === 'text'} onClick={() => { p.onTool('text'); setMoreOpen(false); }} />,
-    draw: (block?: boolean) => <Tool block={block} label="Draw" data="draw" viewer="draw" icon={<PencilSimple size={ICON} />} active={p.activeTool === 'draw'} onClick={() => { p.onTool('draw'); setMoreOpen(false); }} title="Draw on the page" />,
-    highlight: (block?: boolean) => <Tool block={block} label="Highlight" data="highlight" viewer="highlight" icon={<Highlighter size={ICON} />} active={p.activeTool === 'highlight'} onClick={() => { p.onTool('highlight'); setMoreOpen(false); }} title="Highlight part of the page" />,
-    whiteout: (block?: boolean) => <Tool block={block} label="Whiteout" data="box" viewer="whiteout" icon={<Square size={ICON} />} active={p.activeTool === 'whiteout'} onClick={() => { p.onWhiteout(); setMoreOpen(false); }} title="Cover part of the page with white" />,
-    image: (block?: boolean) => <Tool block={block} label="Image" data="image" viewer="image" icon={<ImageIcon size={ICON} />} active={p.activeTool === 'image'} onClick={() => { p.onImage(); setMoreOpen(false); }} title="Add an image from this computer" />,
-    files: (block?: boolean) => <Tool block={block} label="Files" data="files" viewer="files" icon={<FolderOpen size={ICON} />} onClick={() => { p.onFiles(); setMoreOpen(false); }} title="Add an image from File Manager" />,
+    crop: (block = true) => <Tool block={block} label="Crop" data="crop" viewer="crop" icon={<Crop size={ICON} />} active={p.cropOpen} onClick={run(p.onCrop)} title="Crop and straighten the photo" />,
+    clean: () => <Tool block label="Clean" data="cleanup" viewer="cleanup" icon={<Eraser size={ICON} />} active={p.cleanupOpen} onClick={run(p.onCleanup)} title="Remove stains, marks and fingers by painting over them" />,
+    undo: (block = true) => <Tool block={block} label="Undo" data="undo" viewer="undo" icon={<ArrowCounterClockwise size={ICON} />} disabled={!p.canUndo} onClick={p.onUndo} title="Undo (Ctrl+Z)" />,
+    redo: (block = true) => <Tool block={block} label="Redo" data="redo" viewer="redo" icon={<ArrowClockwise size={ICON} />} disabled={!p.canRedo} onClick={p.onRedo} title="Redo (Ctrl+Y)" />,
+    select: (block = true) => <Tool block={block} label="Select" data="select" viewer="select" icon={<Cursor size={ICON} />} active={p.activeTool === 'none'} onClick={run(() => p.onTool('none'))} title="Select, move and resize" />,
+    text: (block = true) => <Tool block={block} label="Text" data="text" viewer="text" icon={<TextT size={ICON} />} active={p.activeTool === 'text'} onClick={run(() => p.onTool('text'))} />,
+    draw: (block = true) => <Tool block={block} label="Draw" data="draw" viewer="draw" icon={<PencilSimple size={ICON} />} active={p.activeTool === 'draw'} onClick={run(() => p.onTool('draw'))} title="Draw on the page" />,
+    highlight: () => <Tool block label="Highlight" data="highlight" viewer="highlight" icon={<Highlighter size={ICON} />} active={p.activeTool === 'highlight'} onClick={run(() => p.onTool('highlight'))} title="Highlight part of the page" />,
+    whiteout: () => <Tool block label="Whiteout" data="box" viewer="whiteout" icon={<Square size={ICON} />} active={p.activeTool === 'whiteout'} onClick={run(p.onWhiteout)} title="Cover part of the page with white" />,
+    image: (block = true) => <Tool block={block} label="Image" data="image" viewer="image" icon={<ImageIcon size={ICON} />} active={p.activeTool === 'image'} onClick={run(p.onImage)} title="Add an image from this computer" />,
+    files: () => <Tool block label="Files" data="files" viewer="files" icon={<FolderOpen size={ICON} />} onClick={run(p.onFiles)} title="Add an image from File Manager" />,
+  };
+
+  // ---- Panel contents. `phone` drops what the phone bar or another section already shows. ----
+  const panelBody = (id: PrintPanel, phone: boolean): ReactNode => {
+    switch (id) {
+      case 'files':
+        return (
+          <div className="grid grid-cols-3 gap-1">
+            {tools.files()}
+            {!phone && tools.image()}
+            {addPageBtn}
+          </div>
+        );
+      case 'pages':
+        return (
+          <>
+            {pageList}
+            {!phone && <div className="grid grid-cols-3 gap-1">{addPageBtn}</div>}
+          </>
+        );
+      case 'photo':
+        return (
+          <>
+            <div className="grid grid-cols-3 gap-1">
+              {tools.crop()}
+              {tools.clean()}
+            </div>
+            {filterBlock}
+          </>
+        );
+      case 'edit':
+        return (
+          <div className="grid grid-cols-3 gap-1">
+            {phone && tools.undo()}
+            {phone && tools.redo()}
+            {tools.select()}
+            {tools.text()}
+            {tools.draw()}
+            {tools.highlight()}
+            {tools.whiteout()}
+            {!phone && tools.image()}
+          </div>
+        );
+      case 'print':
+        return (
+          <div className="flex flex-col gap-3">
+            {paperBlock}
+            {copiesBlock}
+            {perSheetBlock}
+            {phone && <PrintJobLine job={job} paper={paperShort} place="sheet" />}
+          </div>
+        );
+    }
   };
 
   const topBar = (
@@ -406,6 +477,12 @@ export default function PrintToolbar(p: PrintToolbarProps) {
       </div>
       <span className="sr-only" data-doc-print-paper={p.paperId}>{p.paperSizeLabel}</span>
       {!isNarrow && <PrintJobBar job={job} paper={paperShort} />}
+      {!isNarrow && (
+        <div className="flex items-center shrink-0" role="group" aria-label="History">
+          {tools.undo(false)}
+          {tools.redo(false)}
+        </div>
+      )}
       <button
         type="button"
         onClick={p.onDownload}
@@ -429,76 +506,95 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     </div>
   );
 
-  // ---- Desktop / tablet: grouped row that WRAPS (no hidden sideways scroll) ----
+  const chrome = { background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' };
+
+  // ---- Tablet / desktop: rail + one open panel + the sheet ----
   if (!isNarrow) {
+    const open = PANELS.find((x) => x.id === panel);
     return (
-      <header
-        className="shrink-0 border-b"
-        style={{ background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
-      >
-        {topBar}
-        <div
-          className="flex flex-wrap items-center gap-y-1 px-1.5 sm:px-2 py-1 border-t"
-          style={{ borderColor: 'hsl(var(--pt-border))' }}
-          data-doc-print-pdf-tools="1"
-          role="toolbar"
-          aria-label="Edit document"
-        >
-          <Group label="Photo" wrap={!p.embedded}>
-            {tools.crop()}
-            {tools.clean()}
-            {filterBlock()}
-          </Group>
-          <Divider />
-          <Group label="Edit" wrap={!p.embedded}>
-            {tools.undo()}
-            {tools.redo()}
-            {tools.select()}
-          </Group>
-          <Divider />
-          <Group label="Add" wrap={!p.embedded}>
-            {tools.text()}
-            {tools.draw()}
-            {tools.highlight()}
-            {tools.whiteout()}
-            {tools.image()}
-            {tools.files()}
-          </Group>
-          <Divider />
-          <Group label="Paper" wrap={!p.embedded}>
-            {paperBlock}
-            {addPageBtn}
-            {copiesBlock}
-            {perSheetBlock}
-          </Group>
+      <div className="flex flex-col h-full min-h-0">
+        <header className="shrink-0 border-b" style={chrome}>
+          {topBar}
+        </header>
+        <div className="flex flex-1 min-h-0">
+          <nav
+            className="shrink-0 w-[72px] border-r flex flex-col items-stretch gap-1 p-1.5 overflow-y-auto"
+            style={chrome}
+            data-doc-print-pdf-tools="1"
+            aria-label="Tool panels"
+          >
+            {PANELS.map((x) => {
+              const on = panel === x.id;
+              return (
+                <button
+                  key={x.id}
+                  type="button"
+                  onClick={() => setPanel(on ? null : x.id)}
+                  aria-pressed={on}
+                  aria-controls={on ? `doc-print-panel-${x.id}` : undefined}
+                  title={on ? `Hide ${x.label}` : x.hint}
+                  data-doc-print-panel-tab={x.id}
+                  className={`flex flex-col items-center justify-center gap-1 h-16 rounded-lg text-[11px] font-medium transition-colors ${on ? '' : idleTool} ${focusRing}`}
+                  style={on ? activeStyle : { color: 'hsl(var(--pt-ink))' }}
+                >
+                  <span className="flex" style={on ? { color: 'hsl(var(--marigold-deep))' } : undefined}>{x.icon}</span>
+                  <span className={on ? 'font-semibold' : undefined}>{x.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          {open && (
+            <aside
+              id={`doc-print-panel-${open.id}`}
+              role="region"
+              aria-label={`${open.label} tools`}
+              data-doc-print-panel={open.id}
+              className="shrink-0 w-[240px] lg:w-[264px] border-r flex flex-col min-h-0"
+              style={chrome}
+            >
+              <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold">{open.label}</h2>
+                  <p className="text-[11px] truncate" style={{ color: 'hsl(var(--pt-muted))' }}>{open.hint}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPanel(null)}
+                  aria-label={`Hide ${open.label}`}
+                  data-doc-print-panel-close="1"
+                  className={`flex items-center justify-center min-h-[36px] min-w-[36px] rounded-lg ${idleTool} ${focusRing}`}
+                >
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-4 pt-2 flex flex-col gap-4" role="toolbar" aria-label={`${open.label} tools`} aria-orientation="vertical">
+                {panelBody(open.id, false)}
+              </div>
+            </aside>
+          )}
+          <div className="flex-1 min-w-0 min-h-0 flex flex-col">{p.children}</div>
         </div>
-      </header>
+      </div>
     );
   }
 
   // ---- Phone: compact bottom bar + "More" bottom sheet ----
-  const primary = [tools.select(), tools.crop(), tools.text(), tools.draw(), tools.image()];
+  const primary = [tools.select(false), tools.crop(false), tools.text(false), tools.draw(false), tools.image(false)];
 
   return (
-    <>
-      <header
-        className="shrink-0 border-b"
-        style={{ background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
-      >
+    <div className="flex flex-col h-full min-h-0">
+      <header className="shrink-0 border-b" style={chrome}>
         {topBar}
         {/* Copies and Per sheet live in "More"; this keeps what Print will do in view. */}
         <PrintJobLine job={job} paper={paperShort} place="strip" />
       </header>
 
+      <div className="flex-1 min-h-0 flex flex-col">{p.children}</div>
+
       {/* Bottom tool bar — thumb-reachable, no sideways scrolling. */}
       <nav
         className="fixed bottom-0 inset-x-0 z-30 border-t flex items-stretch justify-between gap-0.5 px-1 pt-1"
-        style={{
-          background: 'hsl(var(--pt-card))',
-          borderColor: 'hsl(var(--pt-border))',
-          color: 'hsl(var(--pt-ink))',
-          paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))',
-        }}
+        style={{ ...chrome, paddingBottom: 'max(0.25rem, env(safe-area-inset-bottom))' }}
         data-doc-print-pdf-tools="1"
         role="toolbar"
         aria-label="Edit document"
@@ -523,7 +619,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
         </div>
       </nav>
 
-      {/* More sheet: the full grouped set as a readable grid. */}
+      {/* More sheet: the same sections as the desktop panels. */}
       {moreOpen && (
         <div className="fixed inset-0 z-40" role="presentation">
           <button
@@ -540,7 +636,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
             aria-label="All tools"
             data-doc-print-more-sheet="1"
             className="absolute bottom-0 inset-x-0 rounded-t-2xl border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-4 max-h-[80vh] overflow-y-auto"
-            style={{ background: 'hsl(var(--pt-card))', borderColor: 'hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
+            style={chrome}
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">All tools</h2>
@@ -556,44 +652,14 @@ export default function PrintToolbar(p: PrintToolbarProps) {
                 <X size={20} weight="bold" />
               </button>
             </div>
-
-            <SheetGroup label="Photo">
-              <div className="grid grid-cols-4 gap-1">
-                {tools.crop(true)}
-                {tools.clean(true)}
-                {tools.undo(true)}
-                {tools.redo(true)}
-              </div>
-              {filterBlock(true)}
-            </SheetGroup>
-
-            <SheetGroup label="Add">
-              <div className="grid grid-cols-4 gap-1">
-                {tools.text(true)}
-                {tools.draw(true)}
-                {tools.highlight(true)}
-                {tools.whiteout(true)}
-                {tools.image(true)}
-                {tools.files(true)}
-                {tools.select(true)}
-              </div>
-            </SheetGroup>
-
-            <SheetGroup label="Paper">
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="flex flex-col gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
-                  <span>Size</span>
-                  {paperBlock}
-                </label>
-                {copiesBlock}
-                {perSheetBlock}
-                {addPageBtn}
-              </div>
-              <PrintJobLine job={job} paper={paperShort} place="sheet" />
-            </SheetGroup>
+            {PANELS.map((x) => (
+              <Section key={x.id} label={x.label}>
+                {panelBody(x.id, true)}
+              </Section>
+            ))}
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

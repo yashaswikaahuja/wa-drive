@@ -1,10 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
+import { reveal } from './printDocPanels';
 import { readFileSync } from 'fs';
 import { crc32, deflateSync } from 'node:zlib';
 
 /** Phone layout keeps Paper/Filter/+Page in a "More" bottom sheet; open it if needed. */
 async function ensureMore(page: Page, selector: string) {
-  const el = page.locator(selector).first();
+  // Tablet/desktop: open the side panel that holds it.
+  const el = await reveal(page, selector);
   if (await el.isVisible().catch(() => false)) return;
   const more = page.locator('[data-doc-print-more="1"]');
   if (await more.count()) {
@@ -130,7 +132,7 @@ test.describe('Document print layout (operator)', () => {
     // Operator picks 4×6. Wait until THAT sheet is the open PDF, not the previous A4.
     // Operator picks 4×6. Wait until THAT sheet is the open PDF, not the previous A4.
     await ensureMore(page, '[data-doc-print-paper-pick="4x6"]');
-    await page.locator('[data-doc-print-paper-pick="4x6"]').click();
+    await (await reveal(page, '[data-doc-print-paper-pick="4x6"]')).click();
     await closeMore(page);
     await expect(page.locator('[data-doc-print-paper]')).toHaveAttribute('data-doc-print-paper', '4x6');
     await expect(page.locator('[data-doc-print-paper]')).toContainText(/4×6/);
@@ -157,7 +159,7 @@ test.describe('Document print layout (operator)', () => {
     // Crop the photo already on the sheet. Wait until that rebuild is the open PDF, then move it.
     const stamp = frame.locator('.stampEditor[data-cyber-placed="1"]').first();
     await expect(stamp).toBeVisible({ timeout: 20000 });
-    await page.locator('[data-doc-print-viewer-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="crop"]')).click();
     await expect(page.locator('[data-image-crop="1"]')).toBeVisible();
     await expect(page.locator('[data-crop-handle]')).toHaveCount(4);
     const dot = page.locator('[data-crop-handle="br"]');
@@ -173,7 +175,7 @@ test.describe('Document print layout (operator)', () => {
     await expect(page.locator('[data-image-crop="1"]')).toHaveCount(0, { timeout: 15000 });
     await expect(stamp).toBeVisible({ timeout: 20000 });
     await ensureMore(page, 'select[aria-label="Filter"]');
-    await page.locator('select[aria-label="Filter"]').selectOption('whiteboard');
+    await (await reveal(page, 'select[aria-label="Filter"]')).selectOption('whiteboard');
     await closeMore(page);
     await expect(stamp).toBeVisible({ timeout: 20000 });
     const before = await stamp.boundingBox();
@@ -201,7 +203,7 @@ test.describe('Document print layout (operator)', () => {
 
     // One toolbar edits the PDF itself.
     await expect(frame.locator('#editorFreeTextButton')).toBeEnabled({ timeout: 20000 });
-    await page.locator('[data-doc-print-viewer-tool="text"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="text"]')).click();
     await expect(frame.locator('#editorFreeTextButton')).toHaveAttribute('aria-expanded', 'true', { timeout: 10000 });
     await page.screenshot({ path: 'C:/Users/yasha/AppData/Local/Temp/doc-print-op/02-4x6-selected.png', fullPage: true });
 
@@ -313,7 +315,7 @@ test.describe('Document print layout (operator)', () => {
     await expect(page.locator('[data-doc-print-pdf-tools="1"]')).toBeVisible();
     await expect(frame.locator('#editorModeButtons')).toBeHidden();
 
-    await ensureMore(page, '[data-doc-print-blank="1"]'); await page.locator('[data-doc-print-blank="1"]').click(); await closeMore(page);
+    await ensureMore(page, '[data-doc-print-blank="1"]'); await (await reveal(page, '[data-doc-print-blank="1"]')).click(); await closeMore(page);
     await expect(frame.locator('#numPages')).toContainText('2', { timeout: 30000 });
   });
 
@@ -376,7 +378,7 @@ test.describe('Document print layout (operator)', () => {
     };
 
     await show(1);
-    await page.locator('[data-doc-print-viewer-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="crop"]')).click();
     const onFirst = await sampleCrop();
     expect(onFirst?.[0], `page 1 rgb ${onFirst}`).toBeGreaterThan(180);
     expect(onFirst?.[2], `page 1 rgb ${onFirst}`).toBeLessThan(80);
@@ -384,7 +386,7 @@ test.describe('Document print layout (operator)', () => {
     await expect(page.locator('[data-image-crop="1"]')).toHaveCount(0);
 
     await show(2);
-    await page.locator('[data-doc-print-viewer-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="crop"]')).click();
     const onSecond = await sampleCrop();
     expect(onSecond?.[2], `page 2 rgb ${onSecond}`).toBeGreaterThan(180);
     expect(onSecond?.[0], `page 2 rgb ${onSecond}`).toBeLessThan(80);
@@ -393,11 +395,11 @@ test.describe('Document print layout (operator)', () => {
     await expect(page.locator('[data-image-crop="1"]')).toHaveCount(0);
     await expect(pageStamp(2)).toBeVisible({ timeout: 30000 });
 
-    await ensureMore(page, '[data-doc-print-blank="1"]'); await page.locator('[data-doc-print-blank="1"]').click(); await closeMore(page);
+    await ensureMore(page, '[data-doc-print-blank="1"]'); await (await reveal(page, '[data-doc-print-blank="1"]')).click(); await closeMore(page);
     await expect(frame.locator('#numPages')).toContainText('3', { timeout: 30000 });
     await expect(pageStamp(2)).toBeVisible({ timeout: 30000 });
     await show(3);
-    await page.locator('[data-doc-print-viewer-tool="crop"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="crop"]')).click();
     await expect(page.getByText('This page has no photo to crop')).toBeVisible({ timeout: 8000 });
     await expect(page.locator('[data-image-crop="1"]')).toHaveCount(0);
   });
@@ -418,7 +420,7 @@ test.describe('Document print layout (operator)', () => {
     const textBtn = frame.locator('#editorFreeTextButton');
     await expect(frame.locator('.page').first()).toBeVisible({ timeout: 20000 });
     await expect(textBtn).toBeEnabled({ timeout: 20000 });
-    await page.locator('[data-doc-print-viewer-tool="text"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="text"]')).click();
     await expect(textBtn).toHaveAttribute('aria-expanded', 'true', { timeout: 10000 });
 
     const many = Array.from({ length: 70 }, (_, i) => ({
@@ -441,7 +443,7 @@ test.describe('Document print layout (operator)', () => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     });
     const dialog = page.getByRole('dialog');
-    await page.locator('[data-doc-print-viewer-tool="files"]').click();
+    await (await reveal(page, '[data-doc-print-viewer-tool="files"]')).click();
     await expect(dialog).toHaveAttribute('data-drive-picker-folder', 'Shubham', { timeout: 15000 });
     await expect(dialog.locator('[data-drive-picker-list="1"] button')).toHaveCount(70);
     await expect(dialog.getByText('70 items')).toBeVisible();
