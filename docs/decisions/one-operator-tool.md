@@ -21,7 +21,7 @@ PDF sub-screens:
 |---|---|---|
 | Photo Editor | `/app/photos/portal` | Form photo and signature: background removal, colour, framing, exam presets, signature mode, KB target |
 | Print Sheet | `/app/photos/print` | Passport photo sheet, 4x6 or A4, copies |
-| Print Doc | `/app/photos/printdoc` | Photos and PDFs on paper; text, draw, highlight, whiteout, image; crop, filters, colour channels; paper, per sheet, copies, print summary; ID cards at the top |
+| Print Doc | `/app/photos/printdoc` | Photos and PDFs on paper; text, draw, highlight, whiteout, image; crop, filters (colour channels had no button; removed in #598); paper, per sheet, copies, print summary; ID cards at the top |
 | Scan | `/app/photos/scan` | Camera, files or Drive to a PDF |
 | Aadhaar layout | `/app/photos/aadhaar` | Front and back on one A4 |
 | PDF Tools | `/app/photos/pdf` | Bring in from upload, WhatsApp, Drive, camera, a blank page; crop, edge detection, rotate, brightness, contrast, enhance, clean up; delete and move pages |
@@ -46,7 +46,8 @@ WhatsApp files, Drive, File Manager, upload, camera scan, blank page. Any mix of
 
 ### 2. Fix
 - **Page:** auto-detect edges and straighten, crop, rotate, filters (scan, B&W, grey, none, on
-  this page or all), brightness, contrast, enhance, colour channels, clean up.
+  this page or all), brightness, contrast, enhance, clean up. No colour channels: the R/G/B dialog had
+  no button and was removed (#598); picking a filter clears an old shift.
 - **Edit on the page:** whiteout, text, draw, highlight, image, undo and redo.
 - **Page strip** (bottom): reorder, delete, duplicate, rotate, add a page. This replaces Organize
   and Merge, and choosing pages replaces Split.

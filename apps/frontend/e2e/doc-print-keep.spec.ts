@@ -498,6 +498,62 @@ test.describe('Print editor keeps work (operator)', () => {
     expect(Math.abs(blue[0] - blue[2]), `blue doc still gray, got ${blue}`).toBeLessThan(14);
   });
 
+  test('a colour shift saved by the old Colour dialog is cleared by picking a filter', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openEditor(page);
+    // Seed a saved photo with a strong red shift, as the removed Colour dialog left it.
+    const grey = solidPng(200, 140, 128, 128, 128).toString('base64');
+    await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+      const extra = {
+        id: 'xseed', page: 0, x: 0.1, y: 0.1, w: 0.4, h: 0.25,
+        blob: new Blob([bytes], { type: 'image/png' }), filter: 'original', rgb: { r: 100, g: -100, b: -100 },
+      };
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('cc-doc-print', 1);
+        req.onupgradeneeded = () => req.result.createObjectStore('extras');
+        req.onsuccess = () => {
+          const tx = req.result.transaction('extras', 'readwrite');
+          tx.objectStore('extras').put([extra], 'drv-page');
+          tx.oncomplete = () => { req.result.close(); resolve(); };
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }, grey);
+    await openEditor(page);
+    await expect.poll(async () => (await editors(page)).some((e) => e.tag === 'xseed'), { timeout: 15000 }).toBe(true);
+    const shifted = await stampColor(page, 'xseed');
+    expect(shifted[0], `seeded shift shows red, got ${shifted}`).toBeGreaterThan(shifted[2] + 30);
+
+    // Picking a filter starts from the clean photo: the shift is gone, and stays gone after a refresh.
+    await setScope(page, 'all');
+    await setFilter(page, 'original');
+    await expect.poll(async () => {
+      const c = await stampColor(page, 'xseed');
+      return Math.abs(c[0] - c[2]);
+    }, { timeout: 15000 }).toBeLessThan(14);
+    await page.waitForTimeout(1500);
+    await openEditor(page);
+    await expect.poll(async () => (await editors(page)).some((e) => e.tag === 'xseed'), { timeout: 15000 }).toBe(true);
+    const after = await stampColor(page, 'xseed');
+    expect(Math.abs(after[0] - after[2]), `no shift after refresh, got ${after}`).toBeLessThan(14);
+  });
+
+  test('the last side panel opens again after a reload, and so does a hidden one', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel="photo"]')).toBeVisible();
+    await page.locator('[data-doc-print-panel-tab="print"]').click();
+    await expect(page.locator('[data-doc-print-panel="print"]')).toBeVisible();
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel="print"]')).toBeVisible();
+    await page.locator('[data-doc-print-panel-close="1"]').click();
+    await openEditor(page);
+    await expect(page.locator('[data-doc-print-panel-tab="print"]')).toBeVisible();
+    await expect(page.locator('[data-doc-print-panel]')).toHaveCount(0);
+  });
+
   test('Copies multiplies the job and N-up packs documents per sheet', async ({ page }) => {
     test.setTimeout(140_000);
     await openEditor(page);

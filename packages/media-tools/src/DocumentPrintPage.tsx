@@ -959,6 +959,7 @@ export default function DocumentPrintPage() {
     }
   };
 
+  /** A filter starts from the clean photo, so it also clears a shift saved by the old Colour dialog. */
   const chooseFilter = async (id: DocScanFilter) => {
     if (!pagesRef.current.some((p) => p.cells.some((c) => !c.plain))) {
       toast.error('Add a photo, then choose a filter');
@@ -1004,7 +1005,7 @@ export default function DocumentPrintPage() {
               cells: pg.cells.map((c) => {
                 if (c.id !== targetId || c.plain) return c;
                 const base = c.baseCanvas || c.canvas;
-                const updated = { ...c, filter: id, baseCanvas: c.baseCanvas || cloneCanvas(base), canvas: renderCell(base, id, c.rgb) };
+                const updated = { ...c, filter: id, rgb: undefined, baseCanvas: c.baseCanvas || cloneCanvas(base), canvas: renderCell(base, id) };
                 changed.push(updated);
                 return updated;
               }),
@@ -1031,7 +1032,7 @@ export default function DocumentPrintPage() {
       cells: pg.cells.map((c) => {
         if (c.plain) return c;
         const base = c.baseCanvas || c.canvas;
-        const updated = { ...c, filter: id, baseCanvas: c.baseCanvas || cloneCanvas(base), canvas: renderCell(base, id, c.rgb) };
+        const updated = { ...c, filter: id, rgb: undefined, baseCanvas: c.baseCanvas || cloneCanvas(base), canvas: renderCell(base, id) };
         changedAll.push(updated);
         return updated;
       }),

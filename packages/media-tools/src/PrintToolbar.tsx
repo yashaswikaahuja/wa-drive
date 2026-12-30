@@ -5,7 +5,7 @@
  *     summary, Undo / Redo (tablet and desktop), PDF and Print.
  *   - Tablet/desktop (>=768px): a left rail (Files, Pages, Photo, Edit, Print).
  *     One panel is open beside the sheet; clicking the open rail item hides it
- *     so the sheet gets the room.
+ *     so the sheet gets the room. The last choice is kept in localStorage.
  *   - Phone (<768px): a thumb-reachable bottom bar with the most-used tools and
  *     a "More" bottom sheet with the same sections as the panels.
  * Every control is a real button with a visible label, a 44px touch target,
@@ -56,6 +56,20 @@ const PANELS: { id: PrintPanel; label: string; icon: ReactNode; hint: string }[]
   { id: 'edit', label: 'Edit', icon: <PencilSimpleLine size={22} />, hint: 'Text, drawing, highlight, whiteout' },
   { id: 'print', label: 'Print', icon: <Printer size={22} />, hint: 'Paper, copies, per sheet' },
 ];
+
+/** The last panel the operator had open (or 'none'), so a reload opens it again. */
+const PANEL_KEY = 'cc-print-doc-panel';
+
+function savedPanel(): PrintPanel | null {
+  try {
+    const v = localStorage.getItem(PANEL_KEY);
+    if (v === 'none') return null;
+    if (PANELS.some((x) => x.id === v)) return v as PrintPanel;
+  } catch {
+    /* storage blocked: use the default */
+  }
+  return 'photo';
+}
 
 const PAPER_LABEL: Record<DocPaperId, string> = { a4: 'A4', 'a4-landscape': 'A4 wide', '4x6': '4×6' };
 // A4 wide (landscape) is rare for documents; keep the code, hide it from the bar.
@@ -237,7 +251,15 @@ export default function PrintToolbar(p: PrintToolbarProps) {
   const isNarrow = useIsNarrow();
   const [moreOpen, setMoreOpen] = useState(false);
   /** Open side panel on tablet/desktop; null when the operator hid it. */
-  const [panel, setPanel] = useState<PrintPanel | null>('photo');
+  const [panel, setPanelState] = useState<PrintPanel | null>(savedPanel);
+  const setPanel = (next: PrintPanel | null) => {
+    setPanelState(next);
+    try {
+      localStorage.setItem(PANEL_KEY, next ?? 'none');
+    } catch {
+      /* storage blocked: the choice lasts until reload */
+    }
+  };
   const sheetCloseRef = useRef<HTMLButtonElement>(null);
   const job = printJob(p.pageCount, p.copies, p.nUp);
   const paperShort = PAPER_LABEL[p.paperId];
