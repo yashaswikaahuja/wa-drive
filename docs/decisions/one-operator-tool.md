@@ -40,6 +40,9 @@ one document: a photo is one page, a PDF brings all its pages.
   is picked; Print Doc also works with no customer (a walk-in print).
 - Job shortcuts set the output in one tap: **Xerox / Print**, **Aadhaar both sides**, **Passport
   photo sheet**, **Form photo / signature**, **PDF for a portal**, **Scan**.
+- **Changed (Files panel PR):** the start screen and its job tiles were dropped for the Canva-like
+  layout. Print Doc opens a blank page with the **Files** panel open; Aadhaar both sides is a Files
+  panel source, and files brought into a document that already has work go after the last page.
 
 ### 1. Bring in
 WhatsApp files, Drive, File Manager, upload, camera scan, blank page. Any mix of images and PDFs.

@@ -1,5 +1,5 @@
 /**
- * Print editor — one surface, the PDF itself (iLovePDF-style).
+ * Print Doc editor: one surface, the PDF itself, with the tools in side panels (PrintToolbar).
  * Photos are placed on the chosen paper, then text, drawing, highlight,
  * whiteout, and images are edited on that PDF. Print keeps the paper size.
  */
@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SpinnerGap } from '@phosphor-icons/react';
 import PrintToolbar from './PrintToolbar';
-import { api, getCachedBlob, printBlob, toast } from './hub';
+import { printBlob, toast } from './hub';
 import { downloadBlob, loadImageFromFile } from './imageOps';
 import { MozillaPdfEmbed, type MozillaPdfHandle, type PdfEditorMode, type StampRect } from '@cybercontrol/media-viewer';
 import { loadExtras, loadMarks, loadPageFilter, saveExtras, saveMarks, savePageFilter, type SavedExtra } from './docPrintExtrasStore';
@@ -26,36 +26,18 @@ import {
   type DocMark,
   type DocPage,
   type DocPaperId,
-  fitImageOnPage,
   imageToCanvas,
   makeId,
   pagesToPdfBlob,
   ptsToMm,
   readPdfMediaBoxPts,
 } from './documentPrintLayout';
-import { pdfBytesToPages, pdfPageCount } from './pdfPaper';
 import { applyDocFilter, type DocScanFilter } from './docScanFilters';
 import { applyRgbAdjust, isRgbZero, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
-import { detectDocumentQuad, warpQuad } from './docEdgeDetect';
-import PrintDocStart from './PrintDocStart';
-import { localFiles } from './printDocLocalFiles';
-
-const MARGIN_MM = 10;
-
-async function loadDriveBlob(fileId: string): Promise<Blob> {
-  return getCachedBlob(fileId, async () => {
-    const res = await api.get(`/drive/download/${fileId}`, { responseType: 'blob' });
-    return new Blob([res.data], {
-      type: String(res.headers['content-type'] ?? 'application/octet-stream'),
-    });
-  });
-}
-
-function isPdfBlob(blob: Blob, head: Uint8Array): boolean {
-  const sig = String.fromCharCode(head[0] || 0, head[1] || 0, head[2] || 0, head[3] || 0, head[4] || 0);
-  return blob.type.includes('pdf') || sig === '%PDF-';
-}
+import { holdLocalFiles, localFiles } from './printDocLocalFiles';
+import { buildDocPages, loadDriveBlob, MARGIN_MM } from './printDocBuild';
+import PrintDocFilesPanel, { type BringIn } from './PrintDocFilesPanel';
 
 function canvasFile(canvas: HTMLCanvasElement): Promise<File> {
   return new Promise((resolve, reject) => {
@@ -124,10 +106,12 @@ export default function DocumentPrintPage() {
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  /** Files from this computer or the camera, handed over by the start screen (printDocLocalFiles). */
+  /** Files from this computer or the camera, held in memory (printDocLocalFiles). */
   const localToken = params.get('local') || '';
-  /** No document and no blank page asked for: the start screen. */
-  const showStart = !fileId && !localToken && params.get('blank') !== '1';
+  /** Card-ID files added to a document that is not a card job (laid out as cards). */
+  const cardIds = (params.get('cardIds') || '').split(',').map((s) => s.trim()).filter(Boolean);
+  /** Opened with nothing to load: a blank page, with the Files panel open. */
+  const openedEmpty = !fileId && !localToken;
   const phone = params.get('phone') || '';
   const name = params.get('name') || '';
   /** Identified document type (label or key); card IDs auto-place small at the top. */
@@ -290,7 +274,7 @@ export default function DocumentPrintPage() {
       const p = DOC_PAPERS[paperId];
       const local = localToken ? localFiles(localToken) : null;
       if (localToken && !local) {
-        // A refresh loses files that are not in Drive: back to the start screen.
+        // A refresh loses files that are not in Drive: open empty, with the Files panel.
         toast.info('Files from this computer are not kept after a refresh. Pick them again.');
         const q = new URLSearchParams(params);
         q.delete('local');
@@ -307,69 +291,16 @@ export default function DocumentPrintPage() {
       setLoading(true);
       try {
         const ids = fileId ? [fileId, ...extraIds.filter((id) => id !== fileId)] : [];
-        const sources: Array<() => Promise<Blob>> = [
+        const sources = [
           ...ids.map((id) => () => loadDriveBlob(id)),
           ...(local || []).map((file) => async () => file as Blob),
         ];
-        const built: DocPage[] = [];
-        let firstPdfUrl = '';
-        let firstPdfPages = 0;
-        let autoCropped = 0;
-        /** Card-ID images gathered to lay out together on one top-stacked page. */
-        const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement }[] = [];
-        for (let i = 0; i < sources.length; i++) {
-          try {
-            const blob = await sources[i]!();
-            const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
-            if (isPdfBlob(blob, head)) {
-              const data = await blob.arrayBuffer();
-              const copy = data.slice(0);
-              const box = await readPdfMediaBoxPts(new Blob([copy], { type: 'application/pdf' }));
-              const fits =
-                !!box &&
-                Math.abs(ptsToMm(box.w) - p.wMm) <= 2 &&
-                Math.abs(ptsToMm(box.h) - p.hMm) <= 2;
-              built.push(...(await pdfBytesToPages(data, p)));
-              if (!firstPdfUrl && fits) {
-                firstPdfUrl = URL.createObjectURL(new Blob([copy], { type: 'application/pdf' }));
-                // The built sheets stop at 20 pages; the original keeps every page.
-                firstPdfPages = await pdfPageCount(copy).catch(() => 0);
-              }
-            } else {
-              const img = await loadImageFromFile(blob);
-              const photo = imageToCanvas(img);
-              // #346: find the page and straighten it, so the operator does not crop by hand.
-              const quad = detectDocumentQuad(photo);
-              const cropped = quad ? warpQuad(photo, quad) : photo;
-              if (quad) autoCropped++;
-              if (isCard) {
-                // Card IDs: collect now, lay out together in one top-stacked card page.
-                cardCanvases.push({ canvas: cropped, raw: quad ? photo : undefined });
-              } else {
-                const page = fitImageOnPage(cropped, p, MARGIN_MM, i === 0 ? name || undefined : undefined);
-                if (quad && page.cells[0]) page.cells[0].rawCanvas = photo;
-                built.push(page);
-              }
-            }
-          } catch {
-            /* skip missing */
-          }
-        }
-        // Card IDs land small at the top of one sheet, stacked, cut-out ready.
-        if (cardCanvases.length) {
-          const cells: DocCell[] = cardCanvases.map((cc, idx) => ({
-            id: makeId('c'),
-            ...cardBox(p, idx, MARGIN_MM),
-            canvas: cc.canvas,
-            baseCanvas: cloneCanvas(cc.canvas),
-            rawCanvas: cc.raw,
-            fitMode: 'contain',
-            brightness: 0,
-            contrast: 0,
-            label: name || undefined,
-          }));
-          built.unshift({ id: makeId('p'), cells, marks: [] });
-        }
+        const { pages: built, firstPdfUrl, firstPdfPages, autoCropped } = await buildDocPages(sources, p, {
+          isCard: isCard || ((i) => cardIds.includes(ids[i] || '')),
+          name,
+          keepOriginalPdf: true,
+          cancelled: () => cancelled,
+        });
         if (cancelled) {
           if (firstPdfUrl) URL.revokeObjectURL(firstPdfUrl);
           return;
@@ -1062,6 +993,83 @@ export default function DocumentPrintPage() {
     }
   };
 
+  /**
+   * Files panel: an untouched blank document opens the files as a new document (one way in, so
+   * the cards layout and refresh work as before). Otherwise they go after the last page.
+   */
+  const bringIn = async (what: BringIn) => {
+    if (busy) return;
+    const base = await syncStamps();
+    // Marks can only exist once the sheet is live; asking a viewer that is still opening waits for its timeout.
+    let marks: unknown[] = [];
+    if (viewerUrlRef.current && stampsLive.current === viewerUrlRef.current) {
+      try {
+        marks = (await pdfRef.current?.readMarks()) || [];
+      } catch {
+        /* treat as no marks */
+      }
+    }
+    const untouched = openedEmpty && !history.undo && base.length === 1 && !base[0]!.cells.length && !marks.length;
+    const q = new URLSearchParams(params);
+    if (untouched) {
+      q.delete('blank');
+      if (what.kind === 'drive') {
+        const [first, ...rest] = what.picked.driveIds;
+        q.set('fileId', first!);
+        if (rest.length) q.set('fileIds', rest.join(','));
+        else q.delete('fileIds');
+        if (what.picked.docType) q.set('docType', what.picked.docType);
+        else q.delete('docType');
+        if (what.picked.phone) q.set('phone', what.picked.phone);
+        if (what.picked.name || name) q.set('name', what.picked.name || name);
+      } else {
+        q.set('local', holdLocalFiles(what.files));
+      }
+      navigate(`?${q}`);
+      return;
+    }
+    const inDoc = new Set([fileId, ...extraIds]);
+    const newIds = what.kind === 'drive' ? what.picked.driveIds.filter((id) => !inDoc.has(id)) : [];
+    if (what.kind === 'drive' && !newIds.length) {
+      toast.info('Those files are already in the document');
+      return;
+    }
+    setBusy(true);
+    try {
+      const sources =
+        what.kind === 'drive'
+          ? newIds.map((id) => () => loadDriveBlob(id))
+          : what.files.map((file) => async () => file as Blob);
+      const cards = what.kind === 'drive' && isCardType(what.picked.docType);
+      const built = await buildDocPages(sources, paperRef.current, { isCard: cards, name });
+      if (!built.pages.length) {
+        toast.error('Could not open those files');
+        return;
+      }
+      const next = [...base, ...built.pages];
+      layoutKeyRef.current = '';
+      resumePage.current = base.length + 1;
+      pagesRef.current = next;
+      setPages(next);
+      touchSheet();
+      const n = built.pages.length;
+      toast.success(`Added ${n} ${n === 1 ? 'page' : 'pages'}${built.skipped ? ` · ${built.skipped} could not open` : ''}`);
+      // Drive files go in the URL too, so a refresh opens them again (fileId stays, so no reload).
+      if (what.kind === 'drive' && fileId) {
+        q.set('fileIds', [...extraIds, ...newIds].join(','));
+        // Cards added to a document that is not a card job: say which, so a refresh lays them out the same.
+        if (cards && !isCard) q.set('cardIds', [...cardIds, ...newIds].join(','));
+        if (!phone && what.picked.phone) q.set('phone', what.picked.phone);
+        if (!name && what.picked.name) q.set('name', what.picked.name);
+        navigate(`?${q}`, { replace: true });
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not add the files');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const backTo = from || '/app/whatsapp';
   const subtitle = useMemo(() => {
     const who = name || phone;
@@ -1070,9 +1078,6 @@ export default function DocumentPrintPage() {
   const paperSizeLabel = `${paper.label} · ${paper.wMm.toFixed(0)}×${paper.hMm.toFixed(0)} mm`;
 
 
-  if (showStart) {
-    return <PrintDocStart phone={phone} name={name} from={from} paper={paperId} />;
-  }
 
   if (loading) {
     return (
@@ -1120,7 +1125,6 @@ export default function DocumentPrintPage() {
         canRedo={history.redo}
         onUndo={() => pdfRef.current?.undo()}
         onRedo={() => pdfRef.current?.redo()}
-        onFiles={() => setDriveOpen(true)}
         onCrop={() => void openParentCrop()}
         onFilter={chooseFilter}
         onAddPage={() => void addBlankPage()}
@@ -1130,6 +1134,20 @@ export default function DocumentPrintPage() {
         onCopies={setCopies}
         nUp={nUp}
         onNUp={setNUp}
+        startPanel={openedEmpty ? 'files' : undefined}
+        filesPanel={(phoneLayout, done) => (
+          <PrintDocFilesPanel
+            phone={phone}
+            name={name}
+            busy={busy}
+            phoneLayout={phoneLayout}
+            onDone={done}
+            onBringIn={(what) => void bringIn(what)}
+            onAddPage={() => void addBlankPage()}
+            onImage={() => imageInputRef.current?.click()}
+            onFileManagerImage={() => setDriveOpen(true)}
+          />
+        )}
       >
 
       <div
