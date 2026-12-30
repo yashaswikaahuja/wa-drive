@@ -3,12 +3,12 @@
  * to bring files in (the customer's files, this computer, the camera, a blank page). Picked files
  * open in the editor through the URL (fileId / fileIds, or ?local= for files not in Drive), so the
  * editor has one way in. Jobs Print Doc does not do yet open their own screen (Photo Editor,
- * Print Sheet, PDF Tools) until the later steps move them in (docs/decisions/one-operator-tool.md).
+ * Print Sheet) until the later steps move them in (docs/decisions/one-operator-tool.md).
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeft, Camera, Copy, File as FileIcon, FilePdf, Folders, IdentificationCard, Image as ImageIcon,
+  ArrowLeft, Camera, Copy, File as FileIcon, Folders, IdentificationCard, Image as ImageIcon,
   Scan, Signature, UploadSimple,
 } from '@phosphor-icons/react';
 import PrintDocFilePicker, { type PickedFiles } from './PrintDocFilePicker';
@@ -95,7 +95,6 @@ export default function PrintDocStart({ phone, name, from, paper }: { phone: str
           <Tile data-print-doc-job="scan" icon={<Scan size={20} />} title="Scan" hint="Photograph a paper; its edges are found and straightened" onClick={() => cameraRef.current?.click()} />
           <Tile data-print-doc-job="photo" icon={<ImageIcon size={20} />} title="Form photo / signature" hint="Photo Editor: background, size and KB for a portal" onClick={() => screen('portal')} />
           <Tile data-print-doc-job="sheet" icon={<Folders size={20} />} title="Passport photo sheet" hint="Print Sheet: many photos on 4x6 or A4" onClick={() => screen('print')} />
-          <Tile data-print-doc-job="pdf" icon={<FilePdf size={20} />} title="PDF for a portal" hint="PDF Tools: merge, split, compress, resize" onClick={() => screen('pdf')} />
         </div>
 
         <h2 className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'hsl(var(--pt-muted))' }}>Bring in</h2>

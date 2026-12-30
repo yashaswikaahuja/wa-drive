@@ -15,7 +15,6 @@ const TOOLS = [
   { label: 'Print Doc (xerox, print)', to: '/demo/tools?tool=print' },
   { label: 'Aadhaar print', to: '/demo/tools?tool=aadhaar' },
   { label: 'Scan to PDF', to: '/demo/tools?tool=scan' },
-  { label: 'PDF Tool (compress, merge)', to: '/demo/tools?tool=pdf' },
   { label: 'Files', to: '/demo/files' },
 ];
 

@@ -41,12 +41,6 @@ const PassportEditor = lazy(() => import('@cybercontrol/media-tools/PassportEdit
 const PrintSheet = lazy(() => import('@cybercontrol/media-tools/PrintSheet'));
 const DocumentPrintPage = lazy(() => import('@cybercontrol/media-tools/DocumentPrintPage'));
 const PdfScan = lazy(() => import('@cybercontrol/media-tools/PdfScan'));
-const PdfToolsHome = lazy(() => import('@cybercontrol/media-tools/PdfToolsHome'));
-const PdfOrganize = lazy(() => import('@cybercontrol/media-tools/PdfOrganize'));
-const PdfMerge = lazy(() => import('@cybercontrol/media-tools/PdfMerge'));
-const PdfSplit = lazy(() => import('@cybercontrol/media-tools/PdfSplit'));
-const PdfCompress = lazy(() => import('@cybercontrol/media-tools/PdfCompress'));
-const PdfResize = lazy(() => import('@cybercontrol/media-tools/PdfResize'));
 const AadhaarLayout = lazy(() => import('@cybercontrol/media-tools/AadhaarLayout'));
 const SharedProfile = lazy(() => import('./features/customers/SharedProfile'));
 const Settings = lazy(() => import('./features/settings/Settings'));
@@ -137,7 +131,7 @@ export default function App() {
           <Route path="/app/whatsapp" element={<Suspense fallback={<PageLoader />}><WhatsApp /></Suspense>} />
           <Route path="/app/forms" element={<Suspense fallback={<PageLoader />}><FormDirectory /></Suspense>} />
           <Route path="/app/files" element={<Suspense fallback={<PageLoader />}><FileManager /></Suspense>} />
-          {/* Photos = Photo Editor, Print Doc, PDF Tool */}
+          {/* Photos = Photo Editor, Print Doc (the document tool; PDF Tools was removed into it) */}
           <Route path="/app/photos" element={<Suspense fallback={<PageLoader />}><PhotosHub /></Suspense>}>
             <Route index element={<Suspense fallback={<PageLoader />}><MediaDeskHome /></Suspense>} />
             <Route path="portal" element={<Suspense fallback={<PageLoader />}><PassportEditor /></Suspense>} />
@@ -147,12 +141,9 @@ export default function App() {
             <Route path="doc-print" element={<Suspense fallback={<PageLoader />}><DocumentPrintPage /></Suspense>} />
             <Route path="scan" element={<Suspense fallback={<PageLoader />}><PdfScan /></Suspense>} />
             <Route path="aadhaar" element={<Suspense fallback={<PageLoader />}><AadhaarLayout /></Suspense>} />
-            <Route path="pdf" element={<Suspense fallback={<PageLoader />}><PdfToolsHome /></Suspense>} />
-            <Route path="pdf/organize" element={<Suspense fallback={<PageLoader />}><PdfOrganize /></Suspense>} />
-            <Route path="pdf/merge" element={<Suspense fallback={<PageLoader />}><PdfMerge /></Suspense>} />
-            <Route path="pdf/split" element={<Suspense fallback={<PageLoader />}><PdfSplit /></Suspense>} />
-            <Route path="pdf/compress" element={<Suspense fallback={<PageLoader />}><PdfCompress /></Suspense>} />
-            <Route path="pdf/resize" element={<Suspense fallback={<PageLoader />}><PdfResize /></Suspense>} />
+            {/* PDF Tools was removed: old links and bookmarks open Print Doc with the same query. */}
+            <Route path="pdf" element={<RedirectWithSearch to="/app/photos/printdoc" />} />
+            <Route path="pdf/*" element={<RedirectWithSearch to="/app/photos/printdoc" />} />
           </Route>
           {/* Back-compat redirects */}
           <Route path="/app/photo" element={<RedirectWithSearch to="/app/photos/portal" />} />

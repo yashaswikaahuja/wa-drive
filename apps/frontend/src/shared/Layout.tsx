@@ -183,7 +183,7 @@ export default function Layout() {
     });
   }, []);
 
-  const fullBleed = FULL_BLEED.has(pathname) || pathname.startsWith('/app/photos/pdf');
+  const fullBleed = FULL_BLEED.has(pathname);
   const wide = WIDE_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const deep = isDeep(pathname);
   const nav = user?.role === 'admin' ? [...NAV, ...ADMIN_NAV] : NAV;
