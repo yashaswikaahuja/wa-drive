@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+﻿import { test, expect, type Page } from '@playwright/test';
 import { crc32, deflateSync } from 'node:zlib';
 
 /**
@@ -45,15 +45,24 @@ const FILES = [
   { id: 'f-front', driveFileId: 'drv-front', fileName: 'front.jpg', customerId: A, customerName: 'Test A', mimeType: 'image/jpeg', source: 'whatsapp', tag: 'Aadhaar', timestamp: '2026-12-29T10:02:00Z' },
   { id: 'f-back', driveFileId: 'drv-back', fileName: 'back.jpg', customerId: A, customerName: 'Test A', mimeType: 'image/jpeg', source: 'whatsapp', tag: 'Aadhaar', timestamp: '2026-12-29T10:01:00Z' },
   { id: 'f-mark', driveFileId: 'drv-mark', fileName: 'marksheet.pdf', customerId: A, customerName: 'Test A', mimeType: 'application/pdf', source: 'whatsapp', tag: '10th Marksheet', timestamp: '2026-12-29T10:00:00Z' },
+  { id: 'f-heic', driveFileId: 'drv-heic', fileName: 'IMG_0001.HEIC', customerId: A, customerName: 'Test A', mimeType: 'image/heic', source: 'whatsapp', tag: 'Photo', timestamp: '2026-12-29T09:30:00Z' },
   { id: 'f-other', driveFileId: 'drv-other', fileName: 'other.jpg', customerId: B, customerName: 'Test B', mimeType: 'image/jpeg', source: 'whatsapp', tag: 'Photo', timestamp: '2026-12-29T09:00:00Z' },
 ];
 
+const filesQueries: string[] = [];
 async function mockApi(page: Page) {
+  filesQueries.length = 0;
   await page.addInitScript((auth) => { localStorage.setItem('cc-auth', JSON.stringify(auth)); }, AUTH);
   await page.route('**/socket.io/**', (r) => r.abort());
   await page.route('**/api/**', async (route) => {
-    const path = new URL(route.request().url()).pathname.replace(/^.*\/api/, '');
-    if (path === '/drive/files/ws') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(FILES) });
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^.*\/api/, '');
+    if (path === '/drive/files/ws') {
+      const customerId = url.searchParams.get('customerId') || '';
+      filesQueries.push(customerId);
+      const rows = customerId ? FILES.filter((f) => f.customerId === customerId) : FILES;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+    }
     if (path.startsWith('/drive/thumb/') || path.startsWith('/drive/download/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PHOTO });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
@@ -119,6 +128,57 @@ test.describe('Print Doc start screen', () => {
     await page.locator('[data-print-doc-source="files"]').click();
     await expect(page.locator('[data-print-doc-pick="f-front"]')).toBeVisible();
     await expect(page.locator('[data-print-doc-pick="f-other"]')).toHaveCount(0);
+    expect(filesQueries).toEqual([A]);
+  });
+
+  test('one ID card among other papers does not turn every page into a card', async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/app/photos/printdoc?phone=${A}`, { waitUntil: 'domcontentloaded' });
+    await dismissLater(page);
+    await page.locator('[data-print-doc-job="print"]').click();
+    const picker = page.locator('[data-print-doc-picker="1"]');
+    await picker.locator('[data-print-doc-pick="f-front"]').click();
+    await picker.locator('[data-print-doc-pick="f-mark"]').click();
+    await picker.locator('[data-print-doc-pick-open="1"]').click();
+    await expect(page).toHaveURL(/fileId=drv-front/);
+    expect(new URL(page.url()).searchParams.get('docType')).toBeNull();
+  });
+
+  test('only ID cards picked for Xerox: the cards layout applies', async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/app/photos/printdoc?phone=${A}`, { waitUntil: 'domcontentloaded' });
+    await dismissLater(page);
+    await page.locator('[data-print-doc-job="print"]').click();
+    const picker = page.locator('[data-print-doc-picker="1"]');
+    await picker.locator('[data-print-doc-pick="f-front"]').click();
+    await picker.locator('[data-print-doc-pick="f-back"]').click();
+    await picker.locator('[data-print-doc-pick-open="1"]').click();
+    await expect(page).toHaveURL(/docType=Aadhaar/);
+  });
+
+  test('an iPhone HEIC photo shows but cannot be picked', async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/app/photos/printdoc?phone=${A}`, { waitUntil: 'domcontentloaded' });
+    await dismissLater(page);
+    await page.locator('[data-print-doc-source="files"]').click();
+    const heic = page.locator('[data-print-doc-pick="f-heic"]');
+    await expect(heic).toHaveAttribute('aria-disabled', 'true');
+    await heic.click({ force: true }); // aria-disabled: Playwright would wait forever
+    await expect(page.getByText(/HEIC\) cannot open here/)).toBeVisible();
+    await expect(heic).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('Tab stays inside the picker', async ({ page }) => {
+    await mockApi(page);
+    await page.goto(`/app/photos/printdoc?phone=${A}`, { waitUntil: 'domcontentloaded' });
+    await dismissLater(page);
+    await page.locator('[data-print-doc-source="files"]').click();
+    const picker = page.locator('[data-print-doc-picker="1"]');
+    await expect(picker.locator('[data-print-doc-pick="f-front"]')).toBeVisible();
+    for (let i = 0; i < 15; i++) {
+      await page.keyboard.press('Tab');
+      expect(await picker.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
   });
 
   test('Aadhaar both sides: only ID cards, and the card layout opens', async ({ page }) => {
@@ -127,6 +187,7 @@ test.describe('Print Doc start screen', () => {
     await dismissLater(page);
     await page.locator('[data-print-doc-job="aadhaar"]').click();
     const picker = page.locator('[data-print-doc-picker="1"]');
+    await expect(picker.getByText('Tap the front first, then the back')).toBeVisible();
     await expect(picker.locator('[data-print-doc-pick="f-front"]')).toBeVisible();
     await expect(picker.locator('[data-print-doc-pick="f-mark"]')).toHaveCount(0);
     await picker.locator('[data-print-doc-pick="f-front"]').click();

@@ -91,7 +91,7 @@ export default function PrintDocStart({ phone, name, from, paper }: { phone: str
         <h2 className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'hsl(var(--pt-muted))' }}>Job</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-6">
           <Tile data-print-doc-job="print" icon={<Copy size={20} />} title="Xerox / Print" hint="Documents on A4 or 4x6, copies, several per sheet" onClick={() => setPicker('files')} />
-          <Tile data-print-doc-job="aadhaar" icon={<IdentificationCard size={20} />} title="Aadhaar both sides" hint="Front and back of a card on one sheet, at real size" onClick={() => setPicker('cards')} />
+          <Tile data-print-doc-job="aadhaar" icon={<IdentificationCard size={20} />} title="Aadhaar both sides" hint="Front and back of a card on one sheet, at real size. Tap the front first" onClick={() => setPicker('cards')} />
           <Tile data-print-doc-job="scan" icon={<Scan size={20} />} title="Scan" hint="Photograph a paper; its edges are found and straightened" onClick={() => cameraRef.current?.click()} />
           <Tile data-print-doc-job="photo" icon={<ImageIcon size={20} />} title="Form photo / signature" hint="Photo Editor: background, size and KB for a portal" onClick={() => screen('portal')} />
           <Tile data-print-doc-job="sheet" icon={<Folders size={20} />} title="Passport photo sheet" hint="Print Sheet: many photos on 4x6 or A4" onClick={() => screen('print')} />

@@ -28,7 +28,9 @@ export const MAX_PICK = 10;
 
 export const driveIdOf = (f: HubFile) => f.driveFileId || f.id;
 const isPdf = (f: HubFile) => (f.mimeType || '').includes('pdf') || /\.pdf$/i.test(f.fileName || '');
-const isImage = (f: HubFile) => (f.mimeType || '').startsWith('image/') || /\.(jpe?g|png|webp|heic)$/i.test(f.fileName || '');
+/** HEIC/HEIF (iPhone photos): most browsers can't draw them, so they can't be placed here. */
+const isHeic = (f: HubFile) => /hei[cf]/i.test(f.mimeType || '') || /\.hei[cf]$/i.test(f.fileName || '');
+const isImage = (f: HubFile) => !isHeic(f) && ((f.mimeType || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.fileName || ''));
 const digits = (s?: string) => (s || '').replace(/\D/g, '').slice(-10);
 
 function when(ts?: string) {
@@ -74,16 +76,24 @@ export default function PrintDocFilePicker({
     setChosen([]);
     setQuery('');
     setFiles(null);
-    api.get('/drive/files/ws')
-      .then((r) => setFiles(Array.isArray(r.data) ? r.data : []))
-      .catch(() => { setFiles([]); toast.error('Could not load files'); });
+    // With a customer, ask the server for theirs only; it matches the stored spelling, so when
+    // nothing comes back (91 vs 10 digits) the full list is filtered here by the last 10 digits.
+    const load = async () => {
+      if (phone) {
+        const r = await api.get('/drive/files/ws', { params: { customerId: phone } });
+        if (Array.isArray(r.data) && r.data.length) return r.data as HubFile[];
+      }
+      const all = await api.get('/drive/files/ws');
+      return Array.isArray(all.data) ? (all.data as HubFile[]) : [];
+    };
+    load().then(setFiles).catch(() => { setFiles([]); toast.error('Could not load files'); });
     dialogRef.current?.focus();
-  }, [open]);
+  }, [open, phone]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (files || [])
-      .filter((f) => isImage(f) || isPdf(f))
+      .filter((f) => isImage(f) || isPdf(f) || isHeic(f))
       .filter((f) => !phone || digits(f.customerId) === digits(phone))
       .filter((f) => !cardsOnly || isCardType(f.tag))
       .filter((f) => !q || [f.customerName, f.customerId, f.tag, f.fileName].some((v) => (v || '').toLowerCase().includes(q)))
@@ -94,6 +104,7 @@ export default function PrintDocFilePicker({
   if (!open) return null;
   const byId = new Map((files || []).map((f) => [f.id, f]));
   const toggle = (f: HubFile) => {
+    if (isHeic(f)) { toast.error('This iPhone photo (HEIC) cannot open here. Open it in File Manager and save it as JPG.'); return; }
     setChosen((cur) => {
       if (cur.includes(f.id)) return cur.filter((id) => id !== f.id);
       if (cur.length >= MAX_PICK) { toast.error(`At most ${MAX_PICK} files at once`); return cur; }
@@ -108,12 +119,14 @@ export default function PrintDocFilePicker({
   const open_ = () => {
     const picked = chosen.map((id) => byId.get(id)).filter(Boolean) as HubFile[];
     if (!picked.length) return;
-    const card = picked.find((f) => isCardType(f.tag));
+    // The cards layout is for the whole document, so only when every page is a card (or the
+    // Aadhaar job): one Aadhaar among other papers must not shrink the papers to card size.
+    const allCards = picked.every((f) => isCardType(f.tag));
     onPick({
       driveIds: picked.map(driveIdOf),
       phone: picked[0]!.customerId || phone || '',
       name: picked[0]!.customerName || '',
-      docType: card?.tag || (picked.length === 1 ? picked[0]!.tag || '' : ''),
+      docType: cardsOnly || allCards ? picked.find((f) => isCardType(f.tag))?.tag || '' : (picked.length === 1 ? picked[0]!.tag || '' : ''),
     });
   };
 
@@ -129,7 +142,17 @@ export default function PrintDocFilePicker({
         className="w-full sm:w-[min(92vw,720px)] max-h-[85vh] flex flex-col rounded-t-xl sm:rounded-xl outline-none"
         style={{ background: 'hsl(var(--pt-card))', border: '1px solid hsl(var(--pt-border))', color: 'hsl(var(--pt-ink))' }}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { onClose(); return; }
+          if (e.key !== 'Tab') return;
+          // Keep Tab inside the dialog.
+          const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input') || []);
+          if (!items.length) return;
+          const first = items[0]!;
+          const last = items[items.length - 1]!;
+          if (e.shiftKey && (document.activeElement === first || document.activeElement === dialogRef.current)) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }}
       >
         <div className="flex items-center gap-2 p-3 border-b" style={{ borderColor: 'hsl(var(--pt-border))' }}>
           <h2 className="text-sm font-semibold flex-1">{cardsOnly ? 'Pick the front and back' : 'Pick files'}</h2>
@@ -152,7 +175,9 @@ export default function PrintDocFilePicker({
             </p>
           ) : shown.length === 0 ? (
             <p role="status" className="text-sm py-8 text-center" style={{ color: 'hsl(var(--pt-muted))' }}>
-              {cardsOnly ? 'No ID card photos for this customer yet.' : 'No photos or PDFs yet.'}
+              {cardsOnly
+                ? 'No ID card photos yet. A card photo still marked "Needs type" shows here once its type is set in File Manager.'
+                : 'No photos or PDFs yet.'}
             </p>
           ) : (
             <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2" role="list">
@@ -163,6 +188,7 @@ export default function PrintDocFilePicker({
                     <button
                       type="button"
                       aria-pressed={n >= 0}
+                      aria-disabled={isHeic(f) || undefined}
                       data-print-doc-pick={f.id}
                       onClick={() => toggle(f)}
                       className={`relative w-full text-left rounded-lg border-2 overflow-hidden ${FOCUS}`}
@@ -172,7 +198,7 @@ export default function PrintDocFilePicker({
                         <Thumb f={f} />
                       </span>
                       <span className="block px-1.5 py-1 text-[11px] leading-tight">
-                        <span className="block font-medium truncate">{f.tag || (isPdf(f) ? 'PDF' : 'Photo')}</span>
+                        <span className="block font-medium truncate">{f.tag || (isPdf(f) ? 'PDF' : 'Photo')}{isHeic(f) ? ' · HEIC, can’t open' : ''}</span>
                         <span className="block truncate" style={{ color: 'hsl(var(--pt-muted))' }}>
                           {phone ? when(f.timestamp) : `${f.customerName || f.customerId || 'No customer'} · ${when(f.timestamp)}`}
                         </span>
@@ -192,7 +218,9 @@ export default function PrintDocFilePicker({
         </div>
         <div className="flex items-center gap-2 p-3 border-t" style={{ borderColor: 'hsl(var(--pt-border))' }}>
           <span className="text-xs flex-1" style={{ color: 'hsl(var(--pt-muted))' }}>
-            {chosen.length ? `${chosen.length} picked · pages follow this order` : 'Tap files in the order they should print'}
+            {chosen.length
+              ? `${chosen.length} picked · pages follow this order`
+              : cardsOnly ? 'Tap the front first, then the back' : 'Tap files in the order they should print'}
           </span>
           <button type="button" className={`btn-secondary text-sm ${FOCUS}`} onClick={onClose}>Cancel</button>
           <button
