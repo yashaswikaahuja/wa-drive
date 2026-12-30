@@ -128,10 +128,10 @@ const BANDS: ProofBand[] = [
   },
   {
     id: "proof-photo",
-    eyebrow: "Photo & PDF Tools",
+    eyebrow: "Photo & Print",
     title: "Passport photos and scans that match counter rules",
-    body: "Pixel-exact Photos / Media Desk from the real Hub: Photo Editor and PDF Tool tiles operators open at the counter.",
-    bullets: ["Exact sizes (e.g. 4.5×3.5)", "Print-ready export", "PDF tools for scans"],
+    body: "Pixel-exact Photos / Media Desk from the real Hub: Photo Editor and Print Doc, the screens operators open at the counter.",
+    bullets: ["Exact sizes (e.g. 4.5×3.5)", "Print-ready export", "Print Doc for scans and PDFs"],
     cta: { href: `${APP_URL}/app/photos`, label: "Open photo tools" },
     clip: "photo",
     clipLabel: "Hub · Photos",

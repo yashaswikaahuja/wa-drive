@@ -698,7 +698,7 @@ const PRODUCTS: Product[] = [
   },
   {
     id: "media",
-    title: "Photo & PDF Tools",
+    title: "Photo & Print",
     blurb: "Passport photos, scans, print-ready files.",
     detail: "Crop, size, and prepare images and PDFs the way government counters actually ask for them.",
     icon: Camera,
