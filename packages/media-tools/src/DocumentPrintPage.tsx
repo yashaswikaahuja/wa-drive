@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SpinnerGap } from '@phosphor-icons/react';
 import PrintToolbar from './PrintToolbar';
-import { api, getCachedBlob, printBlob, toast } from './hub';
+import { printBlob, toast } from './hub';
 import { downloadBlob, loadImageFromFile } from './imageOps';
 import { MozillaPdfEmbed, type MozillaPdfHandle, type PdfEditorMode, type StampRect } from '@cybercontrol/media-viewer';
 import { loadExtras, loadMarks, loadPageFilter, saveExtras, saveMarks, savePageFilter, type SavedExtra } from './docPrintExtrasStore';
@@ -26,35 +26,35 @@ import {
   type DocMark,
   type DocPage,
   type DocPaperId,
-  fitImageOnPage,
   imageToCanvas,
   makeId,
   pagesToPdfBlob,
   ptsToMm,
   readPdfMediaBoxPts,
 } from './documentPrintLayout';
-import { pdfBytesToPages, pdfPageCount } from './pdfPaper';
 import { applyDocFilter, type DocScanFilter } from './docScanFilters';
 import { applyRgbAdjust, isRgbZero, RGB_ZERO, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
-import { detectDocumentQuad, warpQuad } from './docEdgeDetect';
+import { buildDocumentPages, loadDriveBlob } from './printDocLoad';
+import PageStrip from './PageStrip';
+import { deletePage, duplicatePage, movePage, type StripMark, type StripResult } from './pageStripOps';
 import PrintDocStart from './PrintDocStart';
 import { localFiles } from './printDocLocalFiles';
 
 const MARGIN_MM = 10;
 
-async function loadDriveBlob(fileId: string): Promise<Blob> {
-  return getCachedBlob(fileId, async () => {
-    const res = await api.get(`/drive/download/${fileId}`, { responseType: 'blob' });
-    return new Blob([res.data], {
-      type: String(res.headers['content-type'] ?? 'application/octet-stream'),
-    });
-  });
-}
-
-function isPdfBlob(blob: Blob, head: Uint8Array): boolean {
-  const sig = String.fromCharCode(head[0] || 0, head[1] || 0, head[2] || 0, head[3] || 0, head[4] || 0);
-  return blob.type.includes('pdf') || sig === '%PDF-';
+/** The bitmap turned 90° clockwise (page strip Rotate). */
+function rotate90(src: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.height;
+  out.height = src.width;
+  const g = out.getContext('2d');
+  if (g) {
+    g.translate(out.width, 0);
+    g.rotate(Math.PI / 2);
+    g.drawImage(src, 0, 0);
+  }
+  return out;
 }
 
 function canvasFile(canvas: HTMLCanvasElement): Promise<File> {
@@ -231,6 +231,9 @@ export default function DocumentPrintPage() {
   /** Photos the operator deleted, so Redo/Undo can bring them back. */
   const trashRef = useRef(new Map<string, DocCell>());
   const [history, setHistory] = useState({ undo: false, redo: false });
+  /** Page strip: the selected page (0-based), and what a delete can go back to. */
+  const [stripAt, setStripAt] = useState(0);
+  const [stripUndo, setStripUndo] = useState<{ label: string; pages: DocPage[]; marks: unknown[]; at: number } | null>(null);
 
   const readMarks = async () => {
     const url = viewerUrlRef.current;
@@ -333,65 +336,7 @@ export default function DocumentPrintPage() {
           ...ids.map((id) => () => loadDriveBlob(id)),
           ...(local || []).map((file) => async () => file as Blob),
         ];
-        const built: DocPage[] = [];
-        let firstPdfUrl = '';
-        let firstPdfPages = 0;
-        let autoCropped = 0;
-        /** Card-ID images gathered to lay out together on one top-stacked page. */
-        const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement }[] = [];
-        for (let i = 0; i < sources.length; i++) {
-          try {
-            const blob = await sources[i]!();
-            const head = new Uint8Array(await blob.slice(0, 5).arrayBuffer());
-            if (isPdfBlob(blob, head)) {
-              const data = await blob.arrayBuffer();
-              const copy = data.slice(0);
-              const box = await readPdfMediaBoxPts(new Blob([copy], { type: 'application/pdf' }));
-              const fits =
-                !!box &&
-                Math.abs(ptsToMm(box.w) - p.wMm) <= 2 &&
-                Math.abs(ptsToMm(box.h) - p.hMm) <= 2;
-              built.push(...(await pdfBytesToPages(data, p)));
-              if (!firstPdfUrl && fits) {
-                firstPdfUrl = URL.createObjectURL(new Blob([copy], { type: 'application/pdf' }));
-                // The built sheets stop at 20 pages; the original keeps every page.
-                firstPdfPages = await pdfPageCount(copy).catch(() => 0);
-              }
-            } else {
-              const img = await loadImageFromFile(blob);
-              const photo = imageToCanvas(img);
-              // #346: find the page and straighten it, so the operator does not crop by hand.
-              const quad = detectDocumentQuad(photo);
-              const cropped = quad ? warpQuad(photo, quad) : photo;
-              if (quad) autoCropped++;
-              if (isCard) {
-                // Card IDs: collect now, lay out together in one top-stacked card page.
-                cardCanvases.push({ canvas: cropped, raw: quad ? photo : undefined });
-              } else {
-                const page = fitImageOnPage(cropped, p, MARGIN_MM, i === 0 ? name || undefined : undefined);
-                if (quad && page.cells[0]) page.cells[0].rawCanvas = photo;
-                built.push(page);
-              }
-            }
-          } catch {
-            /* skip missing */
-          }
-        }
-        // Card IDs land small at the top of one sheet, stacked, cut-out ready.
-        if (cardCanvases.length) {
-          const cells: DocCell[] = cardCanvases.map((cc, idx) => ({
-            id: makeId('c'),
-            ...cardBox(p, idx, MARGIN_MM),
-            canvas: cc.canvas,
-            baseCanvas: cloneCanvas(cc.canvas),
-            rawCanvas: cc.raw,
-            fitMode: 'contain',
-            brightness: 0,
-            contrast: 0,
-            label: name || undefined,
-          }));
-          built.unshift({ id: makeId('p'), cells, marks: [] });
-        }
+        const { built, firstPdfUrl, firstPdfPages, autoCropped } = await buildDocumentPages(sources, p, { isCard, name, marginMm: MARGIN_MM });
         if (cancelled) {
           if (firstPdfUrl) URL.revokeObjectURL(firstPdfUrl);
           return;
@@ -1184,6 +1129,71 @@ export default function DocumentPrintPage() {
     setColorOpen(true);
   };
 
+  /**
+   * One page strip change: read the latest photo places and marks from the viewer, apply the
+   * change to the data, then rebuild the sheet (as + Page does) and reopen the chosen page.
+   */
+  const applyStrip = async (
+    change: (pages: DocPage[], marks: StripMark[]) => StripResult<DocPage>,
+    undoLabel?: string,
+  ) => {
+    setBusy(true);
+    try {
+      const base = await syncStamps();
+      const before = { pages: base, marks: marksRef.current };
+      const out = change(base, marksRef.current as StripMark[]);
+      if (out.pages === base) return;
+      for (const [from, to] of out.copiedCells || []) {
+        const blob = extraBlobs.current.get(from);
+        if (blob) extraBlobs.current.set(to, blob);
+      }
+      marksRef.current = out.marks;
+      void saveMarks(fileId, out.marks);
+      layoutKeyRef.current = '';
+      resumePage.current = out.select + 1;
+      setPages(out.pages);
+      persistExtras(out.pages);
+      setStripAt(out.select);
+      setStripUndo(undoLabel ? { label: undoLabel, pages: before.pages, marks: before.marks, at: stripAt } : null);
+      touchSheet();
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not change the pages');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undoStrip = () => {
+    const u = stripUndo;
+    if (!u) return;
+    setStripUndo(null);
+    marksRef.current = u.marks;
+    void saveMarks(fileId, u.marks);
+    layoutKeyRef.current = '';
+    resumePage.current = u.at + 1;
+    setPages(u.pages);
+    persistExtras(u.pages);
+    setStripAt(u.at);
+    touchSheet();
+  };
+  const rotateStripPage = (at: number) =>
+    applyStrip((list, marks) => ({
+      pages: list.map((pg, i) => (i !== at ? pg : {
+        ...pg,
+        cells: pg.cells.map((c) => (c.plain ? c : {
+          ...c,
+          canvas: rotate90(c.canvas),
+          baseCanvas: c.baseCanvas ? rotate90(c.baseCanvas) : undefined,
+          rawCanvas: c.rawCanvas ? rotate90(c.rawCanvas) : undefined,
+        })),
+      })),
+      marks,
+      select: at,
+    }));
+  const selectStripPage = (i: number) => {
+    setStripAt(i);
+    pdfRef.current?.goToPage(i + 1);
+  };
+
   const addBlankPage = async () => {
     setBusy(true);
     try {
@@ -1269,6 +1279,23 @@ export default function DocumentPrintPage() {
         onCopies={setCopies}
         nUp={nUp}
         onNUp={setNUp}
+      />
+
+      <PageStrip
+        pages={pages}
+        paper={paper}
+        selected={stripAt}
+        busy={busy}
+        undoLabel={stripUndo?.label}
+        onSelect={selectStripPage}
+        onMove={(i, to) => void applyStrip((list, marks) => movePage(list, marks, i, to))}
+        onRotate={(i) => void rotateStripPage(i)}
+        onDuplicate={(i) => void applyStrip((list, marks) => duplicatePage<DocCell, DocPage>(list, marks, i, {
+          newId: makeId,
+          copyCell: (c) => ({ ...c, canvas: cloneCanvas(c.canvas), baseCanvas: c.baseCanvas ? cloneCanvas(c.baseCanvas) : undefined }),
+        }))}
+        onDelete={(i) => void applyStrip((list, marks) => deletePage(list, marks, i), `Undo delete page ${i + 1}`)}
+        onUndo={undoStrip}
       />
 
       <div
