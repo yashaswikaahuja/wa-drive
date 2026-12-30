@@ -292,7 +292,7 @@ test.describe('Document print layout (operator)', () => {
 
   test('blank paper is the PDF editor and can add a page', async ({ page }) => {
     test.setTimeout(90_000);
-    await page.goto('/app/photos/doc-print?paper=a4&from=/app/whatsapp&name=Shubham', {
+    await page.goto('/app/photos/doc-print?blank=1&paper=a4&from=/app/whatsapp&name=Shubham', {
       waitUntil: 'domcontentloaded',
     });
     const later = page.getByRole('button', { name: /^Later$/i });
@@ -405,7 +405,7 @@ test.describe('Document print layout (operator)', () => {
   test('PDF viewer accepts text and a File Manager image, print stays A4', async ({ page }) => {
     test.setTimeout(90_000);
     await page.goto(
-      '/app/photos/doc-print?paper=a4&from=/app/whatsapp&name=Shubham&phone=cust-shubham',
+      '/app/photos/doc-print?blank=1&paper=a4&from=/app/whatsapp&name=Shubham&phone=cust-shubham',
       { waitUntil: 'domcontentloaded' },
     );
     const later = page.getByRole('button', { name: /^Later$/i });
