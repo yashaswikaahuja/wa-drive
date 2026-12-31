@@ -1143,8 +1143,21 @@ export default function DocumentPrintPage() {
     setPageAt(u.at);
     touchSheet();
   };
-  const rotatePage = (at: number) =>
-    applyPages((list, marks) => ({
+  /**
+   * Rotate turns the page's photos inside their boxes. A whiteout, text or drawing stays where it
+   * is, so the photo would move out from under it (a whiteout over an Aadhaar number would stop
+   * covering it). Such a page is not rotated.
+   */
+  const rotatePage = async (at: number) => {
+    if (busy) return;
+    const current = await syncStamps();
+    const pageOf = (m: unknown) => Math.max(0, Math.floor(Number((m as { pageIndex?: number })?.pageIndex) || 0));
+    const covered = !!current[at]?.cells.some((c) => c.plain) || marksRef.current.some((m) => pageOf(m) === at);
+    if (covered) {
+      toast.error('Rotate before adding whiteout, text or drawings: they would not turn with the photo.');
+      return;
+    }
+    await applyPages((list, marks) => ({
       pages: list.map((pg, i) => (i !== at ? pg : {
         ...pg,
         cells: pg.cells.map((c) => (c.plain ? c : {
@@ -1157,6 +1170,7 @@ export default function DocumentPrintPage() {
       marks,
       select: at,
     }));
+  };
   const selectPage = (i: number) => {
     setPageAt(i);
     pdfRef.current?.goToPage(i + 1);

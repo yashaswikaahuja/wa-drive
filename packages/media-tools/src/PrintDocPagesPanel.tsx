@@ -195,7 +195,7 @@ export default function PrintDocPagesPanel({
           )}
         </div>
         <p className="text-[11px] leading-snug" style={{ color: 'hsl(var(--pt-muted))' }}>
-          Rotate turns the photos on the page; text and drawings stay as they are.
+          Rotate turns the photos on the page. Rotate before adding whiteout, text or drawings: they do not turn.
         </p>
       </section>
     </div>

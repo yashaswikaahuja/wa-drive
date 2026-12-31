@@ -142,6 +142,28 @@ test.describe('Print Doc Pages panel', () => {
     expect(await thumbColour(page, 1, 0.5, 0.2)).toBe('white');
   });
 
+  test('a page with a whiteout is not rotated, so the whiteout keeps covering what it hides', async ({ page }) => {
+    await open(page);
+    await thumbs(page).nth(0).click();
+    await expect.poll(() => viewerPage(page)).toBe(1);
+    await openPanel(page, 'edit');
+    await page.locator('[data-doc-print-tool="box"]').click();
+    await expect(page.getByText('Whiteout added')).toBeVisible({ timeout: 15000 });
+    await openPanel(page, 'pages');
+    await thumbs(page).nth(0).click();
+    const before = await thumbColour(page, 0, 0.5, 0.2);
+    await act(page, 'rotate').click();
+    await expect(page.getByText(/they would not turn with the photo/)).toBeVisible();
+    await page.waitForTimeout(1500);
+    expect(await thumbColour(page, 0, 0.5, 0.2)).toBe(before);
+    // Left of the whiteout (it sits in the middle), the wide photo is still across the page.
+    expect(await thumbColour(page, 0, 0.1, 0.5)).toBe('red');
+    // The other page has no whiteout and still turns.
+    await thumbs(page).nth(1).click();
+    await act(page, 'rotate').click();
+    await expect.poll(() => thumbColour(page, 1, 0.5, 0.2), { timeout: 20000 }).toBe('blue');
+  });
+
   test('+ Page adds a blank page at the end', async ({ page }) => {
     await open(page);
     await page.locator('[data-doc-print-pages-panel="1"] [data-doc-print-blank="1"]').click();
