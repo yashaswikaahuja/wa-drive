@@ -312,12 +312,15 @@
   /** The tagged photo whose box holds this element, or null (blank page, text, toolbar). */
   function tagAt(target) {
     try {
+      // Only presses inside a stamp box need the editor list; every other press clears the pick.
+      const box = target instanceof Element ? target.closest(".stampEditor") : null;
+      if (!box) return null;
       const app = window.PDFViewerApplication;
       const ui = app?.pdfViewer?._layerProperties?.annotationEditorUIManager;
       const count = app?.pdfDocument?.numPages || 0;
       for (let p = 0; p < count; p++) {
         for (const ed of ui?.getEditors?.(p) || []) {
-          if (ed.__cyberTag && ed.div && target instanceof Node && ed.div.contains(target)) return ed.__cyberTag;
+          if (ed.__cyberTag && ed.div === box) return ed.__cyberTag;
         }
       }
     } catch {}
@@ -340,9 +343,11 @@
         rects.push({ tag: ed.__cyberTag, page: i + 1, x: ed.x, y: ed.y, w: ed.width, h: ed.height, selected: !!ed.isSelected });
       }
     }
+    // Only while the picked photo's page is the one in view: after scrolling elsewhere, the tools
+    // work on the page the operator is looking at.
     if (!rects.some((r) => r.selected) && lastPickedTag) {
       const kept = rects.find((r) => r.tag === lastPickedTag);
-      if (kept) kept.selected = true;
+      if (kept && kept.page === app.page) kept.selected = true;
     }
     return rects;
   }
