@@ -50,7 +50,7 @@ export type PrintTool = PdfEditorMode | 'whiteout';
 export type PrintPanel = 'files' | 'pages' | 'photo' | 'edit' | 'print';
 
 const PANELS: { id: PrintPanel; label: string; icon: ReactNode; hint: string }[] = [
-  { id: 'files', label: 'Files', icon: <FolderOpen size={22} />, hint: 'Bring in photos and pages' },
+  { id: 'files', label: 'Files', icon: <FolderOpen size={22} />, hint: 'Bring in files, add pages' },
   { id: 'pages', label: 'Pages', icon: <FilesIcon size={22} />, hint: 'Go to a page, add a page' },
   { id: 'photo', label: 'Photo', icon: <MagicWand size={22} />, hint: 'Crop, clean and filter photos' },
   { id: 'edit', label: 'Edit', icon: <PencilSimpleLine size={22} />, hint: 'Text, drawing, highlight, whiteout' },
@@ -171,7 +171,6 @@ export type PrintToolbarProps = {
   onTool: (mode: PdfEditorMode) => void;
   onWhiteout: () => void;
   onImage: () => void;
-  onFiles: () => void;
   onCrop: () => void;
   cleanupOpen: boolean;
   onCleanup: () => void;
@@ -194,6 +193,10 @@ export type PrintToolbarProps = {
   pageCount: number;
   /** The sheet (PDF viewer). */
   children: ReactNode;
+  /** Files panel body (PrintDocFilesPanel). `done` closes the phone "More" sheet. */
+  filesPanel: (phone: boolean, done: () => void) => ReactNode;
+  /** Panel to open on arrival, ahead of the remembered one (Files for an empty document). */
+  startPanel?: PrintPanel;
 };
 
 const ICON = 20;
@@ -251,7 +254,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
   const isNarrow = useIsNarrow();
   const [moreOpen, setMoreOpen] = useState(false);
   /** Open side panel on tablet/desktop; null when the operator hid it. */
-  const [panel, setPanelState] = useState<PrintPanel | null>(savedPanel);
+  const [panel, setPanelState] = useState<PrintPanel | null>(() => p.startPanel ?? savedPanel());
   const setPanel = (next: PrintPanel | null) => {
     setPanelState(next);
     try {
@@ -413,20 +416,13 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     highlight: () => <Tool block label="Highlight" data="highlight" viewer="highlight" icon={<Highlighter size={ICON} />} active={p.activeTool === 'highlight'} onClick={run(() => p.onTool('highlight'))} title="Highlight part of the page" />,
     whiteout: () => <Tool block label="Whiteout" data="box" viewer="whiteout" icon={<Square size={ICON} />} active={p.activeTool === 'whiteout'} onClick={run(p.onWhiteout)} title="Cover part of the page with white" />,
     image: (block = true) => <Tool block={block} label="Image" data="image" viewer="image" icon={<ImageIcon size={ICON} />} active={p.activeTool === 'image'} onClick={run(p.onImage)} title="Add an image from this computer" />,
-    files: () => <Tool block label="Files" data="files" viewer="files" icon={<FolderOpen size={ICON} />} onClick={run(p.onFiles)} title="Add an image from File Manager" />,
   };
 
   // ---- Panel contents. `phone` drops what the phone bar or another section already shows. ----
   const panelBody = (id: PrintPanel, phone: boolean): ReactNode => {
     switch (id) {
       case 'files':
-        return (
-          <div className="grid grid-cols-3 gap-1">
-            {tools.files()}
-            {!phone && tools.image()}
-            {addPageBtn}
-          </div>
-        );
+        return p.filesPanel(phone, () => setMoreOpen(false));
       case 'pages':
         return (
           <>

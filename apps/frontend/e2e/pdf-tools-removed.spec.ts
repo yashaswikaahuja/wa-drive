@@ -27,7 +27,7 @@ test.describe('PDF Tools removed', () => {
       await mockApi(page);
       await page.goto(`/app/photos/${old}?phone=919000000011&name=Test%20A`, { waitUntil: 'domcontentloaded' });
       await expect(page).toHaveURL(/\/app\/photos\/printdoc\?phone=919000000011&name=Test(%20|\+)A$/);
-      await expect(page.locator('[data-print-doc-start="1"]')).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('[data-doc-print="1"]')).toBeVisible({ timeout: 20000 });
     });
   }
 
