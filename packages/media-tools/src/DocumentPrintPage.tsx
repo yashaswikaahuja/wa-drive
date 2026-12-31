@@ -676,11 +676,13 @@ export default function DocumentPrintPage() {
       h: cell.h / sheet.h,
       tag: cell.id,
     });
-    extraBlobs.current.set(cell.id, plain ? await pngFile(base) : await canvasFile(base));
+    // Into the page state as soon as it is on the sheet, so Crop, Filter or Clean on it right away
+    // find it (encoding the saved copy below takes a moment).
     const next = pagesRef.current.map((pg, i) => (i === index ? { ...pg, cells: [...pg.cells, cell] } : pg));
     pagesRef.current = next;
     setPages(next);
-    persistExtras(next);
+    extraBlobs.current.set(cell.id, plain ? await pngFile(base) : await canvasFile(base));
+    persistExtras(pagesRef.current);
   };
 
   const placeWhiteout = async () => {
@@ -790,6 +792,9 @@ export default function DocumentPrintPage() {
           return;
         }
       }
+      // A photo is selected but not known yet: never crop a different one.
+      toast.error('That photo is still being added. Try Crop again.');
+      return;
     }
     // Nothing selected: use the photo on the page the operator is looking at.
     let pageNumber = 1;

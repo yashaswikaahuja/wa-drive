@@ -303,6 +303,31 @@
     rankStamps();
   }
 
+  /**
+   * The photo the operator last picked inside the viewer (or null when they clicked off it).
+   * pdf.js can drop the selection when focus moves to the Hub's toolbar (Crop, Filter, Clean),
+   * so when nothing is selected stampRects reports this one (if it is still on the sheet).
+   */
+  let lastPickedTag = null;
+  /** The tagged photo whose box holds this element, or null (blank page, text, toolbar). */
+  function tagAt(target) {
+    try {
+      const app = window.PDFViewerApplication;
+      const ui = app?.pdfViewer?._layerProperties?.annotationEditorUIManager;
+      const count = app?.pdfDocument?.numPages || 0;
+      for (let p = 0; p < count; p++) {
+        for (const ed of ui?.getEditors?.(p) || []) {
+          if (ed.__cyberTag && ed.div && target instanceof Node && ed.div.contains(target)) return ed.__cyberTag;
+        }
+      }
+    } catch {}
+    return null;
+  }
+  // A press on a photo picks it; a press anywhere else in the viewer (page, text) clears the pick.
+  document.addEventListener("pointerdown", (e) => { lastPickedTag = tagAt(e.target); }, true);
+  // Escape drops the selection in pdf.js; drop the pick with it.
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") lastPickedTag = null; }, true);
+
   async function stampRects() {
     const app = await appReady();
     const ui = app?.pdfViewer?._layerProperties?.annotationEditorUIManager;
@@ -314,6 +339,10 @@
         if (!ed.__cyberTag || ed.isEmpty?.()) continue;
         rects.push({ tag: ed.__cyberTag, page: i + 1, x: ed.x, y: ed.y, w: ed.width, h: ed.height, selected: !!ed.isSelected });
       }
+    }
+    if (!rects.some((r) => r.selected) && lastPickedTag) {
+      const kept = rects.find((r) => r.tag === lastPickedTag);
+      if (kept) kept.selected = true;
     }
     return rects;
   }

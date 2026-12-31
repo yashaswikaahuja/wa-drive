@@ -430,6 +430,8 @@ test.describe('Print editor keeps work (operator)', () => {
     });
     await page.locator('[data-crop-apply="1"]').click({ timeout: 15000 });
     await expect.poll(async () => (await editors(page)).filter((e) => e.type === 'stamp').length, { timeout: 15000 }).toBe(2);
+    // Placing a photo ends by clearing the selection; click only once both are placed.
+    await expect(page.frameLocator('iframe[title="PDF document"]').locator('.stampEditor[data-cyber-placed="1"]')).toHaveCount(2, { timeout: 15000 });
 
     // Select the added (blue) document, then Crop → the cropper must show blue.
     await clickStamp(page, 'x');
