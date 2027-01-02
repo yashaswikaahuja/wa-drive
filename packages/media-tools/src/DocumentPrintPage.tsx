@@ -38,6 +38,22 @@ import { composePrintPdf, type NUp } from './composePrintPdf';
 import { holdLocalFiles, localFiles } from './printDocLocalFiles';
 import { buildDocPages, loadDriveBlob, MARGIN_MM } from './printDocBuild';
 import PrintDocFilesPanel, { type BringIn } from './PrintDocFilesPanel';
+import PrintDocPagesPanel from './PrintDocPagesPanel';
+import { deletePage, duplicatePage, movePage, type StripMark, type StripResult } from './pageOps';
+
+/** The bitmap turned 90° clockwise (Pages panel Rotate). */
+function rotate90(src: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = src.height;
+  out.height = src.width;
+  const g = out.getContext('2d');
+  if (g) {
+    g.translate(out.width, 0);
+    g.rotate(Math.PI / 2);
+    g.drawImage(src, 0, 0);
+  }
+  return out;
+}
 
 function canvasFile(canvas: HTMLCanvasElement): Promise<File> {
   return new Promise((resolve, reject) => {
@@ -193,6 +209,9 @@ export default function DocumentPrintPage() {
   /** Photos the operator deleted, so Redo/Undo can bring them back. */
   const trashRef = useRef(new Map<string, DocCell>());
   const [history, setHistory] = useState({ undo: false, redo: false });
+  /** Pages panel: the selected page (0-based), and what a delete can go back to. */
+  const [pageAt, setPageAt] = useState(0);
+  const [pageUndo, setPageUndo] = useState<{ label: string; pages: DocPage[]; marks: unknown[]; at: number } | null>(null);
 
   const readMarks = async () => {
     const url = viewerUrlRef.current;
@@ -1075,6 +1094,92 @@ export default function DocumentPrintPage() {
     }
   };
 
+  /**
+   * One Pages panel change: read the latest photo places and marks from the viewer, apply the
+   * change to the data (pageOps.ts), then rebuild the sheet (as + Page does) and reopen the page.
+   */
+  const applyPages = async (
+    change: (pages: DocPage[], marks: StripMark[]) => StripResult<DocPage>,
+    undoLabel?: string,
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const base = await syncStamps();
+      const before = { pages: base, marks: marksRef.current, at: pageAt };
+      const out = change(base, marksRef.current as StripMark[]);
+      if (out.pages === base) return;
+      for (const [from, to] of out.copiedCells || []) {
+        const blob = extraBlobs.current.get(from);
+        if (blob) extraBlobs.current.set(to, blob);
+      }
+      marksRef.current = out.marks;
+      void saveMarks(fileId, out.marks);
+      layoutKeyRef.current = '';
+      resumePage.current = out.select + 1;
+      pagesRef.current = out.pages;
+      setPages(out.pages);
+      persistExtras(out.pages);
+      setPageAt(out.select);
+      setPageUndo(undoLabel ? { label: undoLabel, ...before } : null);
+      touchSheet();
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not change the pages');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const undoPages = () => {
+    const u = pageUndo;
+    if (!u || busy) return;
+    setPageUndo(null);
+    marksRef.current = u.marks;
+    void saveMarks(fileId, u.marks);
+    layoutKeyRef.current = '';
+    resumePage.current = u.at + 1;
+    pagesRef.current = u.pages;
+    setPages(u.pages);
+    persistExtras(u.pages);
+    setPageAt(u.at);
+    touchSheet();
+  };
+  /**
+   * Rotate turns the page's photos inside their boxes. A whiteout, text or drawing stays where it
+   * is, so the photo would move out from under it (a whiteout over an Aadhaar number would stop
+   * covering it). Such a page is not rotated.
+   */
+  const rotatePage = async (at: number) => {
+    if (busy) return;
+    const current = await syncStamps();
+    const pageOf = (m: unknown) => Math.max(0, Math.floor(Number((m as { pageIndex?: number })?.pageIndex) || 0));
+    const covered = !!current[at]?.cells.some((c) => c.plain) || marksRef.current.some((m) => pageOf(m) === at);
+    if (covered) {
+      toast.error('Rotate before adding whiteout, text or drawings: they would not turn with the photo.');
+      return;
+    }
+    await applyPages((list, marks) => ({
+      pages: list.map((pg, i) => (i !== at ? pg : {
+        ...pg,
+        cells: pg.cells.map((c) => (c.plain ? c : {
+          ...c,
+          canvas: rotate90(c.canvas),
+          baseCanvas: c.baseCanvas ? rotate90(c.baseCanvas) : undefined,
+          rawCanvas: c.rawCanvas ? rotate90(c.rawCanvas) : undefined,
+        })),
+      })),
+      marks,
+      select: at,
+    }));
+  };
+  const selectPage = (i: number) => {
+    setPageAt(i);
+    pdfRef.current?.goToPage(i + 1);
+  };
+  /** The Pages panel opened: select the page the sheet shows. */
+  const syncPageAt = () => {
+    void pdfRef.current?.currentPage().then((n) => setPageAt(Math.max(0, (n || 1) - 1))).catch(() => {});
+  };
+
   const backTo = from || '/app/whatsapp';
   const subtitle = useMemo(() => {
     const who = name || phone;
@@ -1133,13 +1238,38 @@ export default function DocumentPrintPage() {
         onCrop={() => void openParentCrop()}
         onFilter={chooseFilter}
         onAddPage={() => void addBlankPage()}
-        onGoToPage={(n) => pdfRef.current?.goToPage(n)}
         onPaper={changePaper}
         copies={copies}
         onCopies={setCopies}
         nUp={nUp}
         onNUp={setNUp}
         startPanel={openedEmpty ? 'files' : undefined}
+        pagesPanel={(phoneLayout, done) => (
+          <PrintDocPagesPanel
+            pages={pages}
+            paper={paper}
+            selected={pageAt}
+            busy={busy}
+            undoLabel={pageUndo?.label}
+            phoneLayout={phoneLayout}
+            onOpen={syncPageAt}
+            onSelect={(i) => { selectPage(i); done(); }}
+            onMove={(i, to) => void applyPages((list, marks) => movePage(list, marks, i, to))}
+            onRotate={(i) => void rotatePage(i)}
+            onDuplicate={(i) => void applyPages((list, marks) => duplicatePage<DocCell, DocPage>(list, marks, i, {
+              newId: makeId,
+              copyCell: (c) => ({
+                ...c,
+                canvas: cloneCanvas(c.canvas),
+                baseCanvas: c.baseCanvas ? cloneCanvas(c.baseCanvas) : undefined,
+                rawCanvas: c.rawCanvas ? cloneCanvas(c.rawCanvas) : undefined,
+              }),
+            }))}
+            onDelete={(i) => void applyPages((list, marks) => deletePage(list, marks, i), `Undo delete page ${i + 1}`)}
+            onUndo={undoPages}
+            onAddPage={() => void addBlankPage()}
+          />
+        )}
         filesPanel={(phoneLayout, done) => (
           <PrintDocFilesPanel
             phone={phone}

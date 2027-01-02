@@ -22,7 +22,6 @@ import {
   Cursor,
   DotsThree,
   DownloadSimple,
-  FilePlus,
   Files as FilesIcon,
   FolderOpen,
   Highlighter,
@@ -51,7 +50,7 @@ export type PrintPanel = 'files' | 'pages' | 'photo' | 'edit' | 'print';
 
 const PANELS: { id: PrintPanel; label: string; icon: ReactNode; hint: string }[] = [
   { id: 'files', label: 'Files', icon: <FolderOpen size={22} />, hint: 'Bring in files, add pages' },
-  { id: 'pages', label: 'Pages', icon: <FilesIcon size={22} />, hint: 'Go to a page, add a page' },
+  { id: 'pages', label: 'Pages', icon: <FilesIcon size={22} />, hint: 'Move, rotate, duplicate, delete' },
   { id: 'photo', label: 'Photo', icon: <MagicWand size={22} />, hint: 'Crop, clean and filter photos' },
   { id: 'edit', label: 'Edit', icon: <PencilSimpleLine size={22} />, hint: 'Text, drawing, highlight, whiteout' },
   { id: 'print', label: 'Print', icon: <Printer size={22} />, hint: 'Paper, copies, per sheet' },
@@ -180,8 +179,6 @@ export type PrintToolbarProps = {
   onUndo: () => void;
   onRedo: () => void;
   onAddPage: () => void;
-  /** Open page N (1-based) in the sheet. */
-  onGoToPage: (page: number) => void;
   onPaper: (id: DocPaperId) => void;
   copies: number;
   onCopies: (n: number) => void;
@@ -195,6 +192,8 @@ export type PrintToolbarProps = {
   children: ReactNode;
   /** Files panel body (PrintDocFilesPanel). `done` closes the phone "More" sheet. */
   filesPanel: (phone: boolean, done: () => void) => ReactNode;
+  /** Pages panel body (PrintDocPagesPanel). */
+  pagesPanel: (phone: boolean, done: () => void) => ReactNode;
   /** Panel to open on arrival, ahead of the remembered one (Files for an empty document). */
   startPanel?: PrintPanel;
 };
@@ -335,20 +334,6 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     </label>
   );
 
-  const addPageBtn = (
-    <button
-      type="button"
-      onClick={run(p.onAddPage)}
-      data-doc-print-blank="1"
-      title="Add a blank page"
-      className={`flex flex-col items-center justify-center gap-0.5 w-full h-12 px-1.5 rounded-lg text-[11px] font-medium transition-colors ${idleTool} ${focusRing}`}
-      style={{ color: 'hsl(var(--pt-ink))' }}
-    >
-      <FilePlus size={ICON} />
-      <span>+ Page</span>
-    </button>
-  );
-
   const copiesBlock = (
     <label className="flex flex-col gap-1 text-[11px] font-medium" style={{ color: 'hsl(var(--pt-ink))' }}>
       <span>Copies</span>
@@ -384,26 +369,6 @@ export default function PrintToolbar(p: PrintToolbarProps) {
     </label>
   );
 
-  /** One button per page; opens that page in the sheet. */
-  const pageList = (
-    <ol className="grid grid-cols-4 gap-1.5" aria-label="Pages" data-doc-print-page-list={p.pageCount}>
-      {Array.from({ length: p.pageCount }, (_, i) => (
-        <li key={i}>
-          <button
-            type="button"
-            onClick={run(() => p.onGoToPage(i + 1))}
-            data-doc-print-goto={i + 1}
-            title={`Open page ${i + 1}`}
-            className={`flex flex-col items-center justify-center w-full h-14 rounded-md border text-xs font-semibold tabular-nums transition-colors ${idleTool} ${focusRing}`}
-            style={{ borderColor: 'hsl(var(--pt-border))', background: 'hsl(var(--pt-card))', color: 'hsl(var(--pt-ink))' }}
-          >
-            {i + 1}
-          </button>
-        </li>
-      ))}
-    </ol>
-  );
-
   // ---- Individual tools ----
   const tools = {
     crop: (block = true) => <Tool block={block} label="Crop" data="crop" viewer="crop" icon={<Crop size={ICON} />} active={p.cropOpen} onClick={run(p.onCrop)} title="Crop and straighten the photo" />,
@@ -424,12 +389,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
       case 'files':
         return p.filesPanel(phone, () => setMoreOpen(false));
       case 'pages':
-        return (
-          <>
-            {pageList}
-            {!phone && <div className="grid grid-cols-3 gap-1">{addPageBtn}</div>}
-          </>
-        );
+        return p.pagesPanel(phone, () => setMoreOpen(false));
       case 'photo':
         return (
           <>
