@@ -18,6 +18,7 @@ import {
 } from '@phosphor-icons/react';
 import PrintDocFilePicker, { type PickedFiles } from './PrintDocFilePicker';
 import { printableFiles } from './printDocLocalFiles';
+import PrintDocCameraModal, { hasNativeCameraInput } from './PrintDocCameraModal';
 
 export type BringIn =
   | { kind: 'drive'; picked: PickedFiles }
@@ -90,6 +91,7 @@ export default function PrintDocFilesPanel({
   onDone?: () => void;
 }) {
   const [picker, setPicker] = useState<null | 'files' | 'cards'>(null);
+  const [webcam, setWebcam] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const who = name || phone;
@@ -125,9 +127,10 @@ export default function PrintDocFilesPanel({
       <Source
         icon={<Camera size={18} />}
         label="Camera"
-        hint="Photograph a paper; its edges are straightened"
+        hint="Photograph a paper with the phone or webcam; its edges are straightened"
         disabled={busy}
-        onClick={() => cameraRef.current?.click()}
+        // A phone opens its own camera app; a computer opens the webcam here.
+        onClick={() => (hasNativeCameraInput() ? cameraRef.current?.click() : setWebcam(true))}
         data={{ 'data-print-doc-source': 'camera' }}
       />
       <Source
@@ -185,6 +188,15 @@ export default function PrintDocFilesPanel({
         className="hidden"
         data-print-doc-camera-input="1"
         onChange={(e) => { local(e.target.files); e.target.value = ''; }}
+      />
+      <PrintDocCameraModal
+        open={webcam}
+        onClose={() => setWebcam(false)}
+        onDone={(files) => {
+          setWebcam(false);
+          onBringIn({ kind: 'local', files });
+          onDone?.();
+        }}
       />
       <PrintDocFilePicker
         open={picker !== null}
