@@ -63,7 +63,7 @@ WhatsApp files, Drive, File Manager, upload, camera scan, blank page. Any mix of
   Compress and Resize.
 - **Image for a form:** exact pixels, a KB limit, form and exam presets (from the form directory's
   photo and signature specs).
-- **Save to the customer**, **Download**, **Send on WhatsApp**.
+- **Save to the customer** (built): the document as a PDF, one copy, in the customer's files; a walk-in's mobile number is typed. **Download** (built: the PDF button). **Send on WhatsApp** (not built).
 
 ### Aadhaar (and other cards): both sides, automatically
 
