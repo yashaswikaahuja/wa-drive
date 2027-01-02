@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { SpinnerGap } from '@phosphor-icons/react';
 import PrintToolbar from './PrintToolbar';
-import { printBlob, toast } from './hub';
+import { api, printBlob, toast } from './hub';
 import { downloadBlob, loadImageFromFile } from './imageOps';
 import { MozillaPdfEmbed, type MozillaPdfHandle, type PdfEditorMode, type StampRect } from '@cybercontrol/media-viewer';
 import { loadExtras, loadMarks, loadPageFilter, saveExtras, saveMarks, savePageFilter, type SavedExtra } from './docPrintExtrasStore';
@@ -39,6 +39,7 @@ import { holdLocalFiles, localFiles } from './printDocLocalFiles';
 import { buildDocPages, loadDriveBlob, MARGIN_MM } from './printDocBuild';
 import PrintDocFilesPanel, { type BringIn } from './PrintDocFilesPanel';
 import PrintDocPagesPanel from './PrintDocPagesPanel';
+import PrintDocSave, { type SavedDoc } from './PrintDocSave';
 import { deletePage, duplicatePage, movePage, type StripMark, type StripResult } from './pageOps';
 
 /** The bitmap turned 90° clockwise (Pages panel Rotate). */
@@ -602,7 +603,8 @@ export default function DocumentPrintPage() {
 
   const buildPdf = async () => assertPaper(await pagesToPdfBlob(pages, paper));
 
-  const outputPdf = async () => {
+  /** The document as it is now, one copy, one per sheet: what Save keeps. */
+  const documentPdf = async () => {
     let base: Blob | null = null;
     if (pdfRef.current && viewerUrl) {
       try {
@@ -612,9 +614,42 @@ export default function DocumentPrintPage() {
       }
     }
     if (!base) base = await buildPdf();
+    return base;
+  };
+
+  const outputPdf = async () => {
+    const base = await documentPdf();
     // Re-emit only when copies/N-up need it; a plain single print stays fast and sharp.
     if (copies > 1 || nUp > 1) return composePrintPdf(base, { copies, nUp, paper });
     return base;
+  };
+
+  /** Keep the document as a PDF in the customer's files (Drive), as a new file. */
+  const saveToCustomer = async (who: { phone: string; name: string }): Promise<SavedDoc | null> => {
+    if (busy || !pages.length) return null;
+    setBusy(true);
+    try {
+      const pdf = await documentPdf();
+      const slug = (who.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const d = new Date();
+      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const fileName = `${slug ? `${slug}-` : ''}print-doc-${date}.pdf`;
+      const fd = new FormData();
+      fd.append('file', pdf, fileName);
+      fd.append('phone', who.phone);
+      fd.append('personName', who.name);
+      fd.append('source', 'printdoc');
+      fd.append('sourceMetadata', JSON.stringify({ type: 'print-doc', pages: printPages, paper: paperId }));
+      const res = await api.post('/customers/upload', fd);
+      const fileId = String(res.data?.fileId || '');
+      toast.success(`Saved ${fileName}`);
+      return { fileId, fileName: String(res.data?.fileName || fileName) };
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || e?.message || 'Could not save');
+      return null;
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handlePrint = async () => {
@@ -1244,6 +1279,9 @@ export default function DocumentPrintPage() {
         nUp={nUp}
         onNUp={setNUp}
         startPanel={openedEmpty ? 'files' : undefined}
+        savePanel={() => (
+          <PrintDocSave phone={phone} name={name} busy={busy} canSave={pages.length > 0} onSave={saveToCustomer} />
+        )}
         pagesPanel={(phoneLayout, done) => (
           <PrintDocPagesPanel
             pages={pages}

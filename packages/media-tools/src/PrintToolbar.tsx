@@ -53,7 +53,7 @@ const PANELS: { id: PrintPanel; label: string; icon: ReactNode; hint: string }[]
   { id: 'pages', label: 'Pages', icon: <FilesIcon size={22} />, hint: 'Move, rotate, duplicate, delete' },
   { id: 'photo', label: 'Photo', icon: <MagicWand size={22} />, hint: 'Crop, clean and filter photos' },
   { id: 'edit', label: 'Edit', icon: <PencilSimpleLine size={22} />, hint: 'Text, drawing, highlight, whiteout' },
-  { id: 'print', label: 'Print', icon: <Printer size={22} />, hint: 'Paper, copies, per sheet' },
+  { id: 'print', label: 'Print', icon: <Printer size={22} />, hint: 'Paper, copies, save' },
 ];
 
 /** The last panel the operator had open (or 'none'), so a reload opens it again. */
@@ -194,6 +194,8 @@ export type PrintToolbarProps = {
   filesPanel: (phone: boolean, done: () => void) => ReactNode;
   /** Pages panel body (PrintDocPagesPanel). */
   pagesPanel: (phone: boolean, done: () => void) => ReactNode;
+  /** Save to customer, shown at the end of the Print panel (PrintDocSave). */
+  savePanel: () => ReactNode;
   /** Panel to open on arrival, ahead of the remembered one (Files for an empty document). */
   startPanel?: PrintPanel;
 };
@@ -420,6 +422,7 @@ export default function PrintToolbar(p: PrintToolbarProps) {
             {copiesBlock}
             {perSheetBlock}
             {phone && <PrintJobLine job={job} paper={paperShort} place="sheet" />}
+            {p.savePanel()}
           </div>
         );
     }
