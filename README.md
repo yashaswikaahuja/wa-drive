@@ -82,6 +82,28 @@ cybercontrol/
 
 ## Quick Start
 
+### Run everything on this machine (Docker)
+The same code as the server, on one address. Only settings differ (`.env`); production keeps
+`deploy/compose/docker-compose.aws-mvp.yml` and the CI-built images.
+
+```bash
+bash scripts/local-up.sh      # on Windows: in WSL, with Docker in WSL or Docker Desktop
+```
+
+- Open **http://localhost:5173**. nginx serves the Hub, `/api`, Socket.IO, extension-service's routes
+  and the extension WebSocket `/ws`, like production. Keep port 5173 to use the Chrome extension:
+  it only accepts a Hub on `localhost:5173` (or `localhost:3000`, `app.cybercontrol.fun`).
+- The script creates `.env` from `.env.example` when missing and replaces placeholder secrets
+  (`JWT_SECRET`, `JWT_REFRESH_SECRET`, `WA_SECRET`) with random ones; the backend refuses placeholders.
+- It builds the images one package at a time (`BUILD_CONCURRENCY=1`), so a 4 GB WSL does not run out
+  of memory. The first build takes about 15 minutes; later ones reuse the cache.
+- A new database gets its schema by itself: `db-init` (`scripts/local-db-init.sh`) applies the baseline
+  and extension-service's migrations, which production got by hand, then the backend applies the rest.
+  Sign up with an email and password (leave the phone empty: it needs an SMS code).
+- WhatsApp: scan the QR in the Hub. That links this copy as one more device of the phone.
+- Stop with `docker compose stop`; logs with `docker compose logs -f backend`. Settings for this stack
+  (`HUB_PORT`, `APP_ORIGIN`, `LOCAL_AUTH`, `BUILD_CONCURRENCY`) are listed in `.env.example`.
+
 ### Deploy Hub (GCP VM)
 ```bash
 # Build locally (tsc OOMs on e2-micro)

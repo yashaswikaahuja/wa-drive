@@ -1,0 +1,28 @@
+# extension-service built inside Docker, for the local stack (docker-compose.yml). Build context:
+# the repo root. CI does not use this file: it builds dist/ with pnpm and packs it with
+# apps/extension-service/Dockerfile. Building the svc-* packages here first means dist/vendor never
+# picks up stale builds from a developer's checkout.
+FROM node:22-slim AS builder
+WORKDIR /repo
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY tooling ./tooling
+COPY packages ./packages
+COPY apps/extension-service ./apps/extension-service
+RUN pnpm install --frozen-lockfile --filter cybercontrol-extension-service...
+ARG PNPM_WORKSPACE_CONCURRENCY=4
+RUN NODE_OPTIONS=--max-old-space-size=1536 \
+    pnpm --workspace-concurrency=$PNPM_WORKSPACE_CONCURRENCY --filter cybercontrol-extension-service... build
+
+# The same runtime as apps/extension-service/Dockerfile.
+FROM node:20-alpine
+RUN apk add --no-cache git
+WORKDIR /app
+COPY --from=builder /repo/apps/extension-service/dist/ ./
+RUN npm install --omit=dev
+ARG BUILD_SHA=development
+ENV BUILD_SHA=$BUILD_SHA
+EXPOSE 3300
+CMD ["node", "index.js"]

@@ -11,7 +11,10 @@ COPY tooling ./tooling
 COPY packages ./packages
 COPY apps/backend ./apps/backend
 RUN pnpm install --frozen-lockfile --filter cybercontrol-backend...
-RUN pnpm --filter cybercontrol-backend... build
+# How many workspace packages compile at once. 4 is pnpm's default (CI); the local stack passes 1 so
+# a small machine (for example WSL with 4 GB) does not run out of memory.
+ARG PNPM_WORKSPACE_CONCURRENCY=4
+RUN pnpm --workspace-concurrency=$PNPM_WORKSPACE_CONCURRENCY --filter cybercontrol-backend... build
 # Deploy a production-like copy of the backend and its workspace deps
 RUN pnpm --filter cybercontrol-backend deploy --prod --legacy /out \
   && mkdir -p /out/owner-panel \
@@ -29,7 +32,8 @@ COPY --from=builder /out/ ./
 COPY apps/backend/migrations ./migrations
 COPY apps/backend/providers ./providers
 COPY apps/backend/entrypoint.sh /app/entrypoint.sh
-RUN chmod +x /app/entrypoint.sh
+# A Windows checkout can give the script CRLF line endings, which Linux cannot run ("no such file").
+RUN sed -i 's/\r$//' /app/entrypoint.sh && chmod +x /app/entrypoint.sh
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
   CMD node -e "require('http').get('http://localhost:3000/api/health', r => {if (r.statusCode !== 200) throw new Error(r.statusCode); process.exit(0)}).on('error', e => {console.error(e); process.exit(1)})"

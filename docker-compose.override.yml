@@ -1,4 +1,5 @@
-# Local overrides (optional). Backend monorepo build is in docker-compose.yml.
+# Local overrides (loaded with docker-compose.yml automatically). Direct ports for debugging;
+# the Hub itself is on nginx, http://localhost:5173 (HUB_PORT).
 # Postgres host port: set POSTGRES_HOST_PORT in .env (e.g. 5434).
 services:
   backend:
@@ -9,6 +10,10 @@ services:
     ports:
       - "3300:3300"
 
-  frontend:
+  whatsapp-service:
     ports:
-      - "5174:80"
+      - "3100:3100"
+
+  whatsapp-resolver:
+    ports:
+      - "3200:3200"
