@@ -303,6 +303,34 @@
     rankStamps();
   }
 
+  /**
+   * The photo the operator last picked inside the viewer (or null when they clicked off it).
+   * pdf.js can drop the selection when focus moves to the Hub's toolbar (Crop, Filter, Clean),
+   * so when nothing is selected stampRects reports this one (if it is still on the sheet).
+   */
+  let lastPickedTag = null;
+  /** The tagged photo whose box holds this element, or null (blank page, text, toolbar). */
+  function tagAt(target) {
+    try {
+      // Only presses inside a stamp box need the editor list; every other press clears the pick.
+      const box = target instanceof Element ? target.closest(".stampEditor") : null;
+      if (!box) return null;
+      const app = window.PDFViewerApplication;
+      const ui = app?.pdfViewer?._layerProperties?.annotationEditorUIManager;
+      const count = app?.pdfDocument?.numPages || 0;
+      for (let p = 0; p < count; p++) {
+        for (const ed of ui?.getEditors?.(p) || []) {
+          if (ed.__cyberTag && ed.div === box) return ed.__cyberTag;
+        }
+      }
+    } catch {}
+    return null;
+  }
+  // A press on a photo picks it; a press anywhere else in the viewer (page, text) clears the pick.
+  document.addEventListener("pointerdown", (e) => { lastPickedTag = tagAt(e.target); }, true);
+  // Escape drops the selection in pdf.js; drop the pick with it.
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") lastPickedTag = null; }, true);
+
   async function stampRects() {
     const app = await appReady();
     const ui = app?.pdfViewer?._layerProperties?.annotationEditorUIManager;
@@ -314,6 +342,12 @@
         if (!ed.__cyberTag || ed.isEmpty?.()) continue;
         rects.push({ tag: ed.__cyberTag, page: i + 1, x: ed.x, y: ed.y, w: ed.width, h: ed.height, selected: !!ed.isSelected });
       }
+    }
+    // Only while the picked photo's page is the one in view: after scrolling elsewhere, the tools
+    // work on the page the operator is looking at.
+    if (!rects.some((r) => r.selected) && lastPickedTag) {
+      const kept = rects.find((r) => r.tag === lastPickedTag);
+      if (kept && kept.page === app.page) kept.selected = true;
     }
     return rects;
   }
