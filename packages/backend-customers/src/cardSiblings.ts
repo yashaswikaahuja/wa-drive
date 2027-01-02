@@ -58,19 +58,25 @@ export interface PickResult {
   type: string | null;
   side: 'front' | 'back' | null;
   orderedFileIds: string[];
+  /**
+   * How the other side was found: 'number' (the same card number was read on both) or 'name' (no
+   * number was read on one of them, so only the name matched). null when there is no other side.
+   * A name match can be a different person on the same phone, so callers ask the operator first.
+   */
+  via: 'number' | 'name' | null;
 }
 
 /**
  * Given the opened file id and all of the customer's card rows, return the ordered
  * file ids to print: the opened file, then the opposite-side sibling of the same
- * card if one exists. Non-card → just the opened file. Never pairs two same-side
- * images (avoids duplicating one face). Caps the result at 4.
+ * card if one exists. Non-card: just the opened file. Never pairs two same-side
+ * images (avoids duplicating one face). `via` says how the sibling was found.
  */
 export function pickCardSiblings(fileId: string, rows: CardRow[]): PickResult {
   const opened = rows.find((r) => r.id === fileId);
   const openedType = opened ? cardTypeOf(opened) : '';
   if (!opened || !CARD_TYPES.has(openedType)) {
-    return { type: openedType || null, side: null, orderedFileIds: [fileId] };
+    return { type: openedType || null, side: null, orderedFileIds: [fileId], via: null };
   }
 
   const idKey = ID_FIELD[openedType];
@@ -78,23 +84,27 @@ export function pickCardSiblings(fileId: string, rows: CardRow[]): PickResult {
   const openedSide = cardSideOf(opened);
   const openedName = nameKey(fieldValue(opened.suggested, 'name'));
 
-  const candidates = rows.filter((r) => {
-    if (r.id === fileId || cardTypeOf(r) !== openedType) return false;
-    if (openedId && openedId.length >= 4 && digitsOnly(fieldValue(r.suggested, idKey)) === openedId) return true;
+  const matchOf = (r: CardRow): 'number' | 'name' | null => {
+    if (r.id === fileId || cardTypeOf(r) !== openedType) return null;
+    if (openedId && openedId.length >= 4 && digitsOnly(fieldValue(r.suggested, idKey)) === openedId) return 'number';
     if (openedName.length >= 4) {
       const n = nameKey(fieldValue(r.suggested, 'name'));
-      if (n.length >= 4 && (n === openedName || n.includes(openedName) || openedName.includes(n))) return true;
+      if (n.length >= 4 && (n === openedName || n.includes(openedName) || openedName.includes(n))) return 'name';
     }
-    return false;
-  });
+    return null;
+  };
 
-  // Only pair with the opposite side; same-side candidates are duplicate faces.
-  const opposite = candidates.filter((r) => cardSideOf(r) !== openedSide);
-  const siblings = opposite.slice(0, 1);
+  // Only pair with the opposite side; same-side candidates are duplicate faces. A same-number
+  // match wins over a name-only match, whichever is newer.
+  const opposite = rows
+    .map((r) => ({ r, via: matchOf(r) }))
+    .filter((c): c is { r: CardRow; via: 'number' | 'name' } => c.via !== null && cardSideOf(c.r) !== openedSide);
+  const pick = opposite.find((c) => c.via === 'number') || opposite[0];
 
   return {
     type: openedType,
     side: openedSide,
-    orderedFileIds: [fileId, ...siblings.map((s) => s.id)].slice(0, 4),
+    orderedFileIds: pick ? [fileId, pick.r.id] : [fileId],
+    via: pick ? pick.via : null,
   };
 }
