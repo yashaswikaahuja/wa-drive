@@ -22,6 +22,7 @@ import {
 } from './documentPrintLayout';
 import { pdfBytesToPages, pdfPageCount } from './pdfPaper';
 import { detectDocumentQuad, warpQuad } from './docEdgeDetect';
+import type { CardSide, SiblingsAnswer } from './cardSides';
 
 export const MARGIN_MM = 10;
 
@@ -37,6 +38,44 @@ export async function loadDriveBlob(fileId: string): Promise<Blob> {
 export function isPdfBlob(blob: Blob, head: Uint8Array): boolean {
   const sig = String.fromCharCode(head[0] || 0, head[1] || 0, head[2] || 0, head[3] || 0, head[4] || 0);
   return blob.type.includes('pdf') || sig === '%PDF-';
+}
+
+/**
+ * Which side of which card the Hub thinks a Drive file is, and the file's other side if it has one
+ * (`GET /api/customers/card-siblings/:phone/:fileId`). null when the answer cannot be had, so a
+ * failure here never stops a document from opening or printing.
+ */
+export async function fetchCardSiblings(phone: string, fileId: string): Promise<SiblingsAnswer | null> {
+  try {
+    const r = await api.get(
+      `/customers/card-siblings/${encodeURIComponent(phone)}/${encodeURIComponent(fileId)}`,
+      { skipErrorToast: true } as any,
+    );
+    const d = r.data || {};
+    return {
+      type: typeof d.type === 'string' ? d.type : null,
+      side: d.side === 'front' || d.side === 'back' ? d.side : null,
+      orderedFileIds: Array.isArray(d.orderedFileIds) ? d.orderedFileIds.map(String) : [],
+      via: d.via === 'number' || d.via === 'name' ? d.via : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Card cells in front-then-back order in the boxes a card page has, leaving other cells alone. */
+export function relayCards(page: DocPage, paper: DocPaperDef): DocPage {
+  const isCardCell = (c: DocCell) => !!c.fileId && !c.plain;
+  const cards = page.cells.filter(isCardCell);
+  const sides = cards.map((c) => c.side);
+  const ordered = sides.every((s) => s === 'front' || s === 'back')
+    ? cards
+        .map((c, i) => ({ c, rank: c.side === 'front' ? 0 : 1, i }))
+        .sort((a, b) => a.rank - b.rank || a.i - b.i)
+        .map((x) => x.c)
+    : cards;
+  const placed = new Map(ordered.map((c, idx) => [c.id, { ...c, ...cardBox(paper, idx, MARGIN_MM) }]));
+  return { ...page, cells: page.cells.map((c) => placed.get(c.id) || c) };
 }
 
 /** One file to bring in, read when its turn comes. */
@@ -64,6 +103,10 @@ export async function buildDocPages(
     name?: string;
     /** Make `firstPdfUrl` (only when the document opens). */
     keepOriginalPdf?: boolean;
+    /** The Drive id of each source (same order), kept on a card's cell so its other side can be found. */
+    ids?: (string | undefined)[];
+    /** The side of each card by Drive id, when known. */
+    sides?: Record<string, CardSide | undefined>;
     cancelled?: () => boolean;
   },
 ): Promise<BuiltPages> {
@@ -73,7 +116,7 @@ export async function buildDocPages(
   let autoCropped = 0;
   let skipped = 0;
   /** Card-ID images gathered to lay out together on one top-stacked page. */
-  const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement }[] = [];
+  const cardCanvases: { canvas: HTMLCanvasElement; raw?: HTMLCanvasElement; fileId?: string }[] = [];
   /** Where the card page goes: the place of the first card. */
   let cardAt = -1;
   const card = (i: number) => (typeof opts.isCard === 'function' ? opts.isCard(i) : opts.isCard);
@@ -103,7 +146,7 @@ export async function buildDocPages(
         if (quad) autoCropped++;
         if (card(i)) {
           if (cardAt < 0) cardAt = pages.length;
-          cardCanvases.push({ canvas: cropped, raw: quad ? photo : undefined });
+          cardCanvases.push({ canvas: cropped, raw: quad ? photo : undefined, fileId: opts.ids?.[i] });
         } else {
           const page = fitImageOnPage(cropped, paper, MARGIN_MM, i === 0 ? opts.name || undefined : undefined);
           if (quad && page.cells[0]) page.cells[0].rawCanvas = photo;
@@ -126,6 +169,8 @@ export async function buildDocPages(
       brightness: 0,
       contrast: 0,
       label: opts.name || undefined,
+      fileId: cc.fileId,
+      side: cc.fileId ? opts.sides?.[cc.fileId] : undefined,
     }));
     pages.splice(Math.max(0, cardAt), 0, { id: makeId('p'), cells, marks: [] });
   }

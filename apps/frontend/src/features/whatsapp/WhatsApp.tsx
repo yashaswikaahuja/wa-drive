@@ -113,7 +113,8 @@ async function resolveDocPrintPath(
       { skipErrorToast: true } as any,
     );
     const ids: string[] = Array.isArray(r.data?.orderedFileIds) ? r.data.orderedFileIds : [];
-    const rest = ids.filter((id) => id && id !== driveId);
+    // A side matched by name only is left for Print Doc to ask about when the operator presses Print.
+    const rest = r.data?.via === 'name' ? [] : ids.filter((id) => id && id !== driveId);
     if (!rest.length) return base;
     return `${base}&fileIds=${encodeURIComponent(rest.join(','))}`;
   } catch {
