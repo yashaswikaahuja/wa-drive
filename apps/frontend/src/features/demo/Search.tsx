@@ -14,7 +14,6 @@ const TOOLS = [
   { label: 'Photo Editor (passport photo)', to: '/demo/tools?tool=photo' },
   { label: 'Print Doc (xerox, print)', to: '/demo/tools?tool=print' },
   { label: 'Aadhaar print', to: '/demo/tools?tool=aadhaar' },
-  { label: 'Scan to PDF', to: '/demo/tools?tool=scan' },
   { label: 'Files', to: '/demo/files' },
 ];
 

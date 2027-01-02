@@ -56,7 +56,7 @@ Owner-only (never exported): `apps/owner-panel`, `apps/cyb-cli`, and `.github`, 
 | `packages/cc-plugins` | extension | CyberControl autofill plugins - keystroke, cascade-select, ng-dropdown, button-click |
 | `packages/cc-shared` | extension | CyberControl shared utilities - DOM utils, LLM client, option match, network idle |
 | `packages/cc-wss` | extension | CyberControl service-worker WSS client - reconnect, session, ws-client |
-| `packages/media-tools` | frontend | Photos desk: Photo Editor, Print Doc, PDF Tools, scan, and Aadhaar layout |
+| `packages/media-tools` | frontend | Photos desk: Photo Editor, Print Doc, and Aadhaar layout |
 | `packages/media-viewer` | frontend | Photos-style media viewer overlay (images + Mozilla PDF.js) for Hub File Manager and WhatsApp Documents |
 | `packages/svc-ai-mapper` | extension-service |  |
 | `packages/svc-fill-planner` | extension-service |  |

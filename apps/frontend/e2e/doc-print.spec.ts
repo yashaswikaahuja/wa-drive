@@ -178,6 +178,7 @@ test.describe('Document print layout (operator)', () => {
     await (await reveal(page, 'select[aria-label="Filter"]')).selectOption('whiteboard');
     await closeMore(page);
     await expect(stamp).toBeVisible({ timeout: 20000 });
+    await expect.poll(async () => !!(await stamp.boundingBox().catch(() => null)), { timeout: 20000 }).toBe(true);
     const before = await stamp.boundingBox();
     expect(before).toBeTruthy();
     await stamp.click();

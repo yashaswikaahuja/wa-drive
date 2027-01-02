@@ -31,10 +31,21 @@ test.describe('PDF Tools removed', () => {
     });
   }
 
-  test('the Photos home has no PDF Tools card', async ({ page }) => {
+  // Scan to PDF went the same way: the camera is in Print Doc's Files panel.
+  for (const old of ['scan', 'pdf-scan']) {
+    test(`/app/photos/${old} opens Print Doc with the same query`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(`/app/photos/${old}?phone=919000000011&name=Test%20A`, { waitUntil: 'domcontentloaded' });
+      await expect(page).toHaveURL(/\/app\/photos\/printdoc\?phone=919000000011&name=Test(%20|\+)A$/);
+      await expect(page.locator('[data-doc-print="1"]')).toBeVisible({ timeout: 20000 });
+    });
+  }
+
+  test('the Photos home has no PDF Tools or Scan to PDF card', async ({ page }) => {
     await mockApi(page);
     await page.goto('/app/photos', { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('Print Doc', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('PDF Tools', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Scan to PDF', { exact: true })).toHaveCount(0);
   });
 });
