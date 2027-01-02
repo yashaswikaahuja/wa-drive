@@ -40,7 +40,6 @@ const MediaDeskHome = lazy(() => import('@cybercontrol/media-tools/MediaDeskHome
 const PassportEditor = lazy(() => import('@cybercontrol/media-tools/PassportEditor'));
 const PrintSheet = lazy(() => import('@cybercontrol/media-tools/PrintSheet'));
 const DocumentPrintPage = lazy(() => import('@cybercontrol/media-tools/DocumentPrintPage'));
-const PdfScan = lazy(() => import('@cybercontrol/media-tools/PdfScan'));
 const AadhaarLayout = lazy(() => import('@cybercontrol/media-tools/AadhaarLayout'));
 const SharedProfile = lazy(() => import('./features/customers/SharedProfile'));
 const Settings = lazy(() => import('./features/settings/Settings'));
@@ -139,7 +138,8 @@ export default function App() {
             <Route path="print" element={<Suspense fallback={<PageLoader />}><PrintSheet /></Suspense>} />
             <Route path="printdoc" element={<Suspense fallback={<PageLoader />}><DocumentPrintPage /></Suspense>} />
             <Route path="doc-print" element={<Suspense fallback={<PageLoader />}><DocumentPrintPage /></Suspense>} />
-            <Route path="scan" element={<Suspense fallback={<PageLoader />}><PdfScan /></Suspense>} />
+            {/* Scan to PDF was removed too: the camera is in Print Doc's Files panel. */}
+            <Route path="scan" element={<RedirectWithSearch to="/app/photos/printdoc" />} />
             <Route path="aadhaar" element={<Suspense fallback={<PageLoader />}><AadhaarLayout /></Suspense>} />
             {/* PDF Tools was removed: old links and bookmarks open Print Doc with the same query. */}
             <Route path="pdf" element={<RedirectWithSearch to="/app/photos/printdoc" />} />
@@ -148,7 +148,7 @@ export default function App() {
           {/* Back-compat redirects */}
           <Route path="/app/photo" element={<RedirectWithSearch to="/app/photos/portal" />} />
           <Route path="/app/photos/passport" element={<RedirectWithSearch to="/app/photos/portal" />} />
-          <Route path="/app/photos/pdf-scan" element={<RedirectWithSearch to="/app/photos/scan" />} />
+          <Route path="/app/photos/pdf-scan" element={<RedirectWithSearch to="/app/photos/printdoc" />} />
           <Route path="/app/photos/prints" element={<RedirectWithSearch to="/app/photos/print" />} />
           <Route path="/app/photos/process" element={<RedirectWithSearch to="/app/photos/portal" />} />
           <Route path="/app/photos/form" element={<RedirectWithSearch to="/app/photos/portal" />} />

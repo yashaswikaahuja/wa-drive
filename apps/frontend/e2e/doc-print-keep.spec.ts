@@ -556,6 +556,22 @@ test.describe('Print editor keeps work (operator)', () => {
     await expect(page.locator('[data-doc-print-panel]')).toHaveCount(0);
   });
 
+  test('the Contrast filter pushes colours away from grey, and Original brings them back', async ({ page }) => {
+    test.setTimeout(90_000);
+    await openEditor(page);
+    await setScope(page, 'all');
+    await setFilter(page, 'original');
+    await page.waitForTimeout(2000);
+    const base = await stampColor(page, 'c'); // the customer's page: a red (200, 60, 60)
+    await setFilter(page, 'contrast');
+    await expect.poll(async () => (await stampColor(page, 'c'))[0], { timeout: 20000 }).toBeGreaterThan(base[0] + 10);
+    const punchy = await stampColor(page, 'c');
+    expect(punchy[1], `green falls, got ${punchy}`).toBeLessThan(base[1] - 10);
+    expect(punchy[2], `blue falls, got ${punchy}`).toBeLessThan(base[2] - 10);
+    await setFilter(page, 'original');
+    await expect.poll(async () => (await stampColor(page, 'c'))[0], { timeout: 20000 }).toBeLessThan(base[0] + 5);
+  });
+
   test('Copies multiplies the job and N-up packs documents per sheet', async ({ page }) => {
     test.setTimeout(140_000);
     await openEditor(page);

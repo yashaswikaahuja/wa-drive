@@ -250,8 +250,12 @@ test.describe('Print Doc Files panel (desktop)', () => {
     expect(url.searchParams.get('fileIds')).toBe('drv-front,drv-back');
     expect(url.searchParams.get('cardIds')).toBe('drv-front,drv-back');
     // The sheet opens on the first new page.
-    const viewer = page.frames().find((fr) => fr.url().includes('viewer.html'))!;
-    await expect.poll(() => viewer.evaluate(() => (window as any).PDFViewerApplication?.page), { timeout: 20000 }).toBe(2);
+    await expect
+      .poll(async () => {
+        const viewer = page.frames().find((fr) => fr.url().includes('viewer.html'));
+        return viewer ? viewer.evaluate(() => (window as any).PDFViewerApplication?.page).catch(() => 0) : 0;
+      }, { timeout: 20000 })
+      .toBe(2);
 
     // A refresh lays them out the same: the marksheet, then the two cards on one page.
     await page.reload({ waitUntil: 'domcontentloaded' });

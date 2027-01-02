@@ -34,8 +34,8 @@ Only parts documented so far:
   `files.css`, `settings.css`) keep only their own layout; add a new control here, not in a page file.
 
 - **Photo & Print routes** (`src/App.tsx`): Photo Editor (`/app/photos/portal`), Print Doc
-  (`/app/photos/printdoc`, the document tool), Print Sheet, Scan and Aadhaar. PDF Tools was removed
-  (Dec 2026): `/app/photos/pdf` and `/app/photos/pdf/*` redirect to Print Doc with the same query
+  (`/app/photos/printdoc`, the document tool), Print Sheet and Aadhaar. PDF Tools and Scan to PDF were removed
+  (Dec 2026, Jan 2027): `/app/photos/pdf`, `/app/photos/pdf/*`, `/app/photos/scan` and `/app/photos/pdf-scan` redirect to Print Doc with the same query
   (e2e `pdf-tools-removed.spec.ts`), and the demo (`/demo/tools`) no longer lists it.
 - **Shell** (`src/shared/Layout.tsx`, styles `src/shared/shell.css`): a menu with words: Today,
   WhatsApp (`/app/whatsapp`), Customers, Forms, Photo & Print (`/app/photos`), Files, Settings, and
@@ -105,7 +105,7 @@ Only parts documented so far:
   search (Ctrl+K or "/") over people, WhatsApp names, phone digits, forms and tools, plus WhatsApp
   and extension status.
   - Today: counts (new files, senders not named, files to sort, ready to fill), walk-in jobs that
-    need no customer (photo, print, Aadhaar, scan, PDF, new customer), new chats, ready people.
+    need no customer (photo, print, Aadhaar, new customer), new chats, ready people.
   - WhatsApp (`wa/`): chats named after the saved person, else the WhatsApp name, else the number;
     filters All / New / Not named / To sort. A chat shows one next step: "Name this sender",
     "Sort files" (`SortDialog`: one file at a time, pick type and person, the next opens by

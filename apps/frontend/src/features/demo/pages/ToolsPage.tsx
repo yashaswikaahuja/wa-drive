@@ -1,19 +1,18 @@
 /**
- * Photo & Print: the existing tools, unchanged inside (Photo Editor, Print Doc, Scan and Aadhaar
+ * Photo & Print: the existing tools, unchanged inside (Photo Editor, Print Doc and Aadhaar
  * layout; PDF Tools was removed, Print Doc is the document tool). Opened from a document (?doc=) or a form (?form=)
  * the file or the size rule comes along, and "Back" returns there. Walk-ins use them with no customer.
  */
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Camera, IdentificationCard, Printer, Scan } from '@phosphor-icons/react';
+import { ArrowLeft, Camera, IdentificationCard, Printer } from '@phosphor-icons/react';
 import { FORMS } from '../data';
 import { useDemo } from '../store';
 import { DocArt, docLabel } from '../ui';
 
 const TOOLS = [
   { id: 'photo', label: 'Photo Editor', hi: 'फोटो', sub: 'Background, frame, exam presets (Bihar RTPS, SSC, Passport, PAN), signature, print sheet', icon: Camera },
-  { id: 'print', label: 'Print Doc', hi: 'प्रिंट', sub: 'A4 or 4×6, crop, clean, whiteout, text, copies, 1 / 2 / 4 per sheet', icon: Printer },
+  { id: 'print', label: 'Print Doc', hi: 'प्रिंट', sub: 'A4 or 4×6, camera, crop, clean, filters, whiteout, text, copies, 1 / 2 / 4 per sheet', icon: Printer },
   { id: 'aadhaar', label: 'Aadhaar print', hi: 'आधार', sub: 'Front and back on one A4 page', icon: IdentificationCard },
-  { id: 'scan', label: 'Scan to PDF', hi: 'स्कैन', sub: 'Camera, files, Drive or latest WhatsApp; straighten and clean pages', icon: Scan },
 ];
 
 export default function ToolsPage() {

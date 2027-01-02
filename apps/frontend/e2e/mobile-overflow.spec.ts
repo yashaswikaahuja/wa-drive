@@ -29,7 +29,7 @@ const routes: { name: string; path: string }[] = [
   { name: 'Photos home', path: '/app/photos' },
   { name: 'Photos — portal', path: '/app/photos/portal' },
   { name: 'Photos — print', path: '/app/photos/print' },
-  { name: 'Photos — scan', path: '/app/photos/scan' },
+  { name: 'Photos — Print Doc', path: '/app/photos/printdoc' },
   { name: 'Settings', path: '/app/settings' },
   { name: 'Operators', path: '/admin/operators' },
   { name: 'Prepare Photo', path: `/app/photos/portal?form=SSC%20CHSL&photo=${photoSpec}&signature=${sigSpec}` },

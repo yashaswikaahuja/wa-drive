@@ -1,6 +1,9 @@
 /**
  * Document filters matching Adobe Scan: Original, Auto, Light text,
- * Grayscale, and Whiteboard. Each run starts from the unfiltered photo.
+ * Grayscale, Whiteboard and Contrast. Each run starts from the unfiltered photo.
+ *
+ * Contrast is the plain one: every channel is pushed away from mid-grey by a fixed factor, with no
+ * page finding. It is for faint prints that Auto leaves too pale, and for photos with no page in them.
  *
  * Auto estimates the page's slow illumination and lifts the paper toward
  * white with one capped gain. Writing, including faint ink and anti-aliased
@@ -11,7 +14,10 @@
 import { cloneCanvas } from './documentPrintLayout';
 import { paperMap } from './docPaperMap';
 
-export type DocScanFilter = 'original' | 'auto' | 'light' | 'gray' | 'whiteboard';
+export type DocScanFilter = 'original' | 'auto' | 'light' | 'gray' | 'whiteboard' | 'contrast';
+
+/** How far Contrast pushes each channel from mid-grey. */
+export const CONTRAST_GAIN = 1.3;
 
 export const DOC_SCAN_FILTERS: { id: DocScanFilter; label: string }[] = [
   { id: 'original', label: 'Original' },
@@ -19,6 +25,7 @@ export const DOC_SCAN_FILTERS: { id: DocScanFilter; label: string }[] = [
   { id: 'light', label: 'Light text' },
   { id: 'gray', label: 'Grayscale' },
   { id: 'whiteboard', label: 'Whiteboard' },
+  { id: 'contrast', label: 'Contrast' },
 ];
 
 function clamp(n: number, lo: number, hi: number) {
@@ -528,6 +535,15 @@ export function applyDocFilter(src: HTMLCanvasElement, filter: DocScanFilter): H
   if (!read) return cloneCanvas(src);
   const { out, ctx, img } = read;
   const d = img.data;
+  if (filter === 'contrast') {
+    for (let p = 0; p < d.length; p += 4) {
+      d[p] = clamp(Math.round((d[p] - 128) * CONTRAST_GAIN + 128), 0, 255);
+      d[p + 1] = clamp(Math.round((d[p + 1] - 128) * CONTRAST_GAIN + 128), 0, 255);
+      d[p + 2] = clamp(Math.round((d[p + 2] - 128) * CONTRAST_GAIN + 128), 0, 255);
+    }
+    ctx.putImageData(img, 0, 0);
+    return out;
+  }
   const w = out.width;
   const h = out.height;
   const nPix = w * h;

@@ -22,7 +22,7 @@ PDF sub-screens:
 | Photo Editor | `/app/photos/portal` | Form photo and signature: background removal, colour, framing, exam presets, signature mode, KB target |
 | Print Sheet | `/app/photos/print` | Passport photo sheet, 4x6 or A4, copies |
 | Print Doc | `/app/photos/printdoc` | Photos and PDFs on paper; text, draw, highlight, whiteout, image; crop, filters (colour channels had no button; removed in #598); paper, per sheet, copies, print summary; ID cards at the top |
-| Scan | `/app/photos/scan` | Camera, files or Drive to a PDF |
+| Scan | `/app/photos/scan` | Camera, files or Drive to a PDF. **Removed**: camera, Contrast filter and page moves are in Print Doc; the route redirects to it |
 | Aadhaar layout | `/app/photos/aadhaar` | Front and back on one A4 |
 | PDF Tools | `/app/photos/pdf` | Bring in from upload, WhatsApp, Drive, camera, a blank page; crop, edge detection, rotate, brightness, contrast, enhance, clean up; delete and move pages |
 | Organize, Merge, Split, Compress, Resize | `/app/photos/pdf/*` | Reorder, rotate and delete pages; combine files; page ranges; shrink; re-lay on a paper size |
