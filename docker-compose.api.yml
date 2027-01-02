@@ -32,7 +32,8 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
-      WA_SERVICE_URL: http://${WA_MACHINE_IP}:3100
+      # The backend reads WA_SERVICE (backend-core config), not WA_SERVICE_URL.
+      WA_SERVICE: http://${WA_MACHINE_IP}:3100
       RESOLVER_URL: http://${WA_MACHINE_IP}:3200
     ports:
       - "3000:3000"

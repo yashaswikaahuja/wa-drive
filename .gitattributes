@@ -1,0 +1,9 @@
+# Files that run inside Linux containers keep LF line endings on every checkout, including
+# Windows with core.autocrlf=true: a script whose first line ends in CR cannot be run
+# ("exec /app/entrypoint.sh: no such file or directory").
+*.sh            text eol=lf
+Dockerfile      text eol=lf
+Dockerfile.*    text eol=lf
+*.dockerignore  text eol=lf
+nginx/*.conf    text eol=lf
+nginx/proxy_params text eol=lf
