@@ -65,6 +65,10 @@ export type DocCell = {
   brightness?: number;
   contrast?: number;
   label?: string;
+  /** A card ID: the Drive file it came from, so its other side can be found. */
+  fileId?: string;
+  /** A card ID: which side of the card this is, when known (front goes first). */
+  side?: 'front' | 'back';
 };
 
 export type DocTextMark = {

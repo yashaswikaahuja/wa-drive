@@ -73,7 +73,7 @@ card number (or, if no number was read, the same name), and only the opposite si
 what was read (an address means back). File Manager and WhatsApp use it when "Open in Print Doc"
 is pressed on a card, and Print Doc places cards at real size at the top of the sheet, two per row.
 
-Rule in Print Doc:
+Rule in Print Doc (built; rule 4 only in part):
 0. **Per page, not per document.** A page is a card when its own file's type is a card; the
    document's other pages keep their own layout. (Step 1 sets the cards layout for the whole
    document only when every picked file is a card.)
@@ -86,7 +86,7 @@ Rule in Print Doc:
 3. If the other side is not found, the card prints alone and Print Doc says "Back side not found" (the
    operator can add it from WhatsApp). A wrong pair is worse than none: same-side images are never
    paired, as today.
-4. The operator can undo the pairing (remove the added side) before printing.
+4. The operator can undo the pairing (remove the added side) before printing. **Partly built:** there is no Remove button yet, but an added side can be deleted from the sheet (Select, then Delete, or Undo), and it is not asked for again in that session.
 5. **A pair found by name is shown for the operator to confirm** before it is added. With no card
    number read, `card-siblings` pairs by name, and two people of one household on one phone can
    have similar names. A pair by the same card number is added directly. Tested with two people

@@ -721,7 +721,8 @@ export default function FileManager() {
         q.set('from', '/app/files');
         q.set('paper', 'a4');
         if (f.tag) q.set('docType', f.tag);
-        // Card IDs: auto-pull the other side of the same physical card (same id-number).
+        // Card IDs: auto-pull the other side of the same physical card (same id-number). A side
+        // matched by name only is not added here: Print Doc asks the operator when they press Print.
         if (f.tag && f.customerId && isCardTag(f.tag)) {
           try {
             const r = await api.get(
@@ -729,7 +730,7 @@ export default function FileManager() {
               { skipErrorToast: true } as any,
             );
             const ids: string[] = Array.isArray(r.data?.orderedFileIds) ? r.data.orderedFileIds : [];
-            const rest = ids.filter((id) => id && id !== driveIdOf(f));
+            const rest = r.data?.via === 'name' ? [] : ids.filter((id) => id && id !== driveIdOf(f));
             if (rest.length) q.set('fileIds', rest.join(','));
           } catch { /* fall back to the single card */ }
         }

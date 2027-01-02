@@ -36,7 +36,9 @@ import { applyDocFilter, type DocScanFilter } from './docScanFilters';
 import { applyRgbAdjust, isRgbZero, type RgbAdjust } from './docRgbAdjust';
 import { composePrintPdf, type NUp } from './composePrintPdf';
 import { holdLocalFiles, localFiles } from './printDocLocalFiles';
-import { buildDocPages, loadDriveBlob, MARGIN_MM } from './printDocBuild';
+import { buildDocPages, fetchCardSiblings, loadDriveBlob, relayCards, MARGIN_MM } from './printDocBuild';
+import { frontFirstInSlots, planOtherSide, type CardSide, type PairPlan } from './cardSides';
+import PrintDocPairDialog from './PrintDocPairDialog';
 import PrintDocFilesPanel, { type BringIn } from './PrintDocFilesPanel';
 import PrintDocPagesPanel from './PrintDocPagesPanel';
 import PrintDocSave, { type SavedDoc } from './PrintDocSave';
@@ -210,6 +212,12 @@ export default function DocumentPrintPage() {
   /** Photos the operator deleted, so Redo/Undo can bring them back. */
   const trashRef = useRef(new Map<string, DocCell>());
   const [history, setHistory] = useState({ undo: false, redo: false });
+  /** A card's other side found by name only: waiting for the operator's answer. */
+  const [pairAsk, setPairAsk] = useState<{ plan: Extract<PairPlan, { kind: 'ask' }>; resolve: (add: boolean) => void } | null>(null);
+  /** Cards whose other side has been looked for, and photos the operator said no to. */
+  const checkedCards = useRef(new Set<string>());
+  const declinedSides = useRef(new Set<string>());
+  const pairingRef = useRef(false);
   /** Pages panel: the selected page (0-based), and what a delete can go back to. */
   const [pageAt, setPageAt] = useState(0);
   const [pageUndo, setPageUndo] = useState<{ label: string; pages: DocPage[]; marks: unknown[]; at: number } | null>(null);
@@ -288,6 +296,19 @@ export default function DocumentPrintPage() {
     return next;
   };
 
+  /**
+   * The cards among these Drive ids, front first (the cards keep the places cards had), and the side
+   * of each when the Hub knows it. With fewer than two cards, or no customer, the order is left as it is.
+   */
+  const orderCards = async (idList: string[], isCardId: (id: string) => boolean, who: string) => {
+    const cardList = idList.filter(isCardId);
+    const sides: Record<string, CardSide> = {};
+    if (!who || cardList.length < 2) return { order: idList, sides };
+    const answers = await Promise.all(cardList.map(async (id) => [id, await fetchCardSiblings(who, id)] as const));
+    for (const [id, a] of answers) if (a?.side) sides[id] = a.side;
+    return { order: frontFirstInSlots(idList, isCardId, (id) => sides[id] ?? null), sides };
+  };
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -310,7 +331,10 @@ export default function DocumentPrintPage() {
       }
       setLoading(true);
       try {
-        const ids = fileId ? [fileId, ...extraIds.filter((id) => id !== fileId)] : [];
+        const picked = fileId ? [fileId, ...extraIds.filter((id) => id !== fileId)] : [];
+        // Cards go front first, whichever was picked first (the side comes from the Hub).
+        const { order: ids, sides } = await orderCards(picked, (id) => isCard || cardIds.includes(id), phone);
+        if (cancelled) return;
         const sources = [
           ...ids.map((id) => () => loadDriveBlob(id)),
           ...(local || []).map((file) => async () => file as Blob),
@@ -319,6 +343,8 @@ export default function DocumentPrintPage() {
           isCard: isCard || ((i) => cardIds.includes(ids[i] || '')),
           name,
           keepOriginalPdf: true,
+          ids,
+          sides,
           cancelled: () => cancelled,
         });
         if (cancelled) {
@@ -601,7 +627,7 @@ export default function DocumentPrintPage() {
     return pdfBlob;
   };
 
-  const buildPdf = async () => assertPaper(await pagesToPdfBlob(pages, paper));
+  const buildPdf = async () => assertPaper(await pagesToPdfBlob(pagesRef.current, paper));
 
   /** The document as it is now, one copy, one per sheet: what Save keeps. */
   const documentPdf = async () => {
@@ -627,6 +653,7 @@ export default function DocumentPrintPage() {
   /** Keep the document as a PDF in the customer's files (Drive), as a new file. */
   const saveToCustomer = async (who: { phone: string; name: string }): Promise<SavedDoc | null> => {
     if (busy || !pages.length) return null;
+    if (!(await ensureOtherSides())) return null;
     setBusy(true);
     try {
       const pdf = await documentPdf();
@@ -654,6 +681,7 @@ export default function DocumentPrintPage() {
 
   const handlePrint = async () => {
     if (!pages.length) return;
+    if (!(await ensureOtherSides())) return;
     setBusy(true);
     try {
       const pdfBlob = await outputPdf();
@@ -672,6 +700,7 @@ export default function DocumentPrintPage() {
 
   const handleDownloadPdf = async () => {
     if (!pages.length) return;
+    if (!(await ensureOtherSides())) return;
     setBusy(true);
     try {
       const pdfBlob = await outputPdf();
@@ -1095,12 +1124,21 @@ export default function DocumentPrintPage() {
     }
     setBusy(true);
     try {
+      const cards = what.kind === 'drive' && isCardType(what.picked.docType);
+      const appended =
+        what.kind === 'drive'
+          ? await orderCards(newIds, () => cards, what.picked.phone || phone)
+          : { order: [] as string[], sides: {} as Record<string, CardSide> };
       const sources =
         what.kind === 'drive'
-          ? newIds.map((id) => () => loadDriveBlob(id))
+          ? appended.order.map((id) => () => loadDriveBlob(id))
           : what.files.map((file) => async () => file as Blob);
-      const cards = what.kind === 'drive' && isCardType(what.picked.docType);
-      const built = await buildDocPages(sources, paperRef.current, { isCard: cards, name });
+      const built = await buildDocPages(sources, paperRef.current, {
+        isCard: cards,
+        name,
+        ids: appended.order,
+        sides: appended.sides,
+      });
       if (!built.pages.length) {
         toast.error('Could not open those files');
         return;
@@ -1213,6 +1251,115 @@ export default function DocumentPrintPage() {
   /** The Pages panel opened: select the page the sheet shows. */
   const syncPageAt = () => {
     void pdfRef.current?.currentPage().then((n) => setPageAt(Math.max(0, (n || 1) - 1))).catch(() => {});
+  };
+
+  /** The operator's answer to "is this the other side of the same card?" */
+  const askPair = (plan: Extract<PairPlan, { kind: 'ask' }>) =>
+    new Promise<boolean>((resolve) => {
+      setPairAsk({
+        plan,
+        resolve: (add) => {
+          setPairAsk(null);
+          resolve(add);
+        },
+      });
+    });
+
+  /** Wait for the sheet that replaced `prevUrl` to be open with its photos placed. */
+  const waitForSheet = async (prevUrl: string) => {
+    const end = Date.now() + 25000;
+    while (Date.now() < end) {
+      const url = viewerUrlRef.current;
+      if (url && url !== prevUrl && stampsLive.current === url) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return false;
+  };
+
+  /** Put a card's other side on its sheet, front first, and keep it in the address so a refresh gives the same sheet. */
+  const addOtherSide = async (plan: Extract<PairPlan, { kind: 'add' | 'ask' }>, cardSide: CardSide): Promise<boolean> => {
+    setBusy(true);
+    try {
+      const built = await buildDocPages([() => loadDriveBlob(plan.siblingId)], paperRef.current, {
+        isCard: true,
+        name,
+        ids: [plan.siblingId],
+        sides: { [plan.siblingId]: plan.side },
+      });
+      const fresh = built.pages[0]?.cells[0];
+      if (!fresh) {
+        toast.error('Could not open the other side of the card');
+        return false;
+      }
+      const base = await syncStamps();
+      const at = base.findIndex((pg) => pg.cells.some((c) => c.fileId === plan.cardId));
+      const next =
+        at < 0
+          ? [...base, built.pages[0]!]
+          : base.map((pg, i) =>
+              i !== at
+                ? pg
+                : relayCards(
+                    { ...pg, cells: [...pg.cells.map((c) => (c.fileId === plan.cardId ? { ...c, side: cardSide } : c)), fresh] },
+                    paperRef.current,
+                  ),
+            );
+      layoutKeyRef.current = '';
+      resumePage.current = Math.max(0, at) + 1;
+      pagesRef.current = next;
+      setPages(next);
+      touchSheet();
+      // A refresh opens the same two cards: both go in the address, marked as cards.
+      const q = new URLSearchParams(params);
+      if (plan.siblingId !== fileId) q.set('fileIds', [...extraIds.filter((id) => id !== plan.siblingId), plan.siblingId].join(','));
+      if (!isCard) q.set('cardIds', [...new Set([...cardIds, plan.cardId, plan.siblingId])].join(','));
+      navigate(`?${q}`, { replace: true });
+      toast.success(`Added the ${plan.side} side of the card`);
+      return true;
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not add the other side of the card');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Before Print, PDF or Save: for each card in the document, look for its other side. The same card
+   * number: add it. Matched by name only: ask first. Not found: say so. The sheet then carries both
+   * sides, front first. Returns false only when another check is still running.
+   */
+  const ensureOtherSides = async (): Promise<boolean> => {
+    if (!phone) return true;
+    if (pairingRef.current) return false;
+    pairingRef.current = true;
+    try {
+      const cardsNow = () => pagesRef.current.flatMap((pg) => pg.cells).filter((c) => c.fileId && !c.plain);
+      const prevUrl = viewerUrlRef.current;
+      let changed = false;
+      for (const card of cardsNow()) {
+        const id = card.fileId!;
+        if (checkedCards.current.has(id)) continue;
+        checkedCards.current.add(id);
+        const answer = await fetchCardSiblings(phone, id);
+        const plan = planOtherSide(id, answer, new Set(cardsNow().map((c) => c.fileId!)), declinedSides.current);
+        if (plan.kind === 'missing') {
+          toast.info(`${plan.side === 'back' ? 'Back' : 'Front'} side not found. The card prints on its own.`);
+          continue;
+        }
+        if (plan.kind === 'none' || !answer?.side) continue;
+        if (plan.kind === 'ask' && !(await askPair(plan))) {
+          declinedSides.current.add(plan.siblingId);
+          continue;
+        }
+        checkedCards.current.add(plan.siblingId);
+        if (await addOtherSide(plan, answer.side)) changed = true;
+      }
+      if (changed) await waitForSheet(prevUrl);
+      return true;
+    } finally {
+      pairingRef.current = false;
+    }
   };
 
   const backTo = from || '/app/whatsapp';
@@ -1370,6 +1517,9 @@ export default function DocumentPrintPage() {
           if (file) void beginCrop(file);
         }}
       />
+      {pairAsk && (
+        <PrintDocPairDialog siblingId={pairAsk.plan.siblingId} side={pairAsk.plan.side} onAnswer={pairAsk.resolve} />
+      )}
       <DotCropModal
         open={cropOpen}
         source={cropSource}

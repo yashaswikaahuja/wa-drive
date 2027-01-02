@@ -18,7 +18,7 @@
   "scripts": {
     "build": "echo no-op",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --experimental-strip-types --test src/pageOps.test.ts"
+    "test": "node --experimental-strip-types --test src/pageOps.test.ts src/cardSides.test.ts"
   },
   "dependencies": {
     "@cybercontrol/media-viewer": "workspace:*",

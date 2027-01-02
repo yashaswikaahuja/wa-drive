@@ -564,12 +564,14 @@ test.describe('Print editor keeps work (operator)', () => {
     await page.waitForTimeout(2000);
     const base = await stampColor(page, 'c'); // the customer's page: a red (200, 60, 60)
     await setFilter(page, 'contrast');
-    await expect.poll(async () => (await stampColor(page, 'c'))[0], { timeout: 20000 }).toBeGreaterThan(base[0] + 10);
+    // The photo is swapped for the filtered one: reading it in that moment finds nothing, so read again.
+    const redOf = async () => (await stampColor(page, 'c').catch(() => [-1, -1, -1] as [number, number, number]))[0];
+    await expect.poll(redOf, { timeout: 20000 }).toBeGreaterThan(base[0] + 10);
     const punchy = await stampColor(page, 'c');
     expect(punchy[1], `green falls, got ${punchy}`).toBeLessThan(base[1] - 10);
     expect(punchy[2], `blue falls, got ${punchy}`).toBeLessThan(base[2] - 10);
     await setFilter(page, 'original');
-    await expect.poll(async () => (await stampColor(page, 'c'))[0], { timeout: 20000 }).toBeLessThan(base[0] + 5);
+    await expect.poll(async () => { const r = await redOf(); return r < 0 ? 999 : r; }, { timeout: 20000 }).toBeLessThan(base[0] + 5);
   });
 
   test('Copies multiplies the job and N-up packs documents per sheet', async ({ page }) => {
