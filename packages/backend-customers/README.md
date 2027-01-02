@@ -17,6 +17,13 @@ _Not written yet. Describe what this package owns, what it must not do, and how 
 
 - **Logging:** log profile ids and `maskPhone(phone)` from backend-core (`***2901`). Never log
   customer names, raw phones or document field values.
+- **Card sides** (`src/cardSiblings.ts`, `GET /api/customers/card-siblings/:phone/:fileId`):
+  `pickCardSiblings` pairs the opened card with the other side of the same card and answers
+  `{ type, side, orderedFileIds, via }`. `via` says how the other side was found: `number` (the same
+  card number read on both) or `name` (a number was not read on one of them, so only the name
+  matched) or `null` (no other side). A same-number match wins over a newer name-only one. A name
+  match can be a different person on the same phone, so callers ask the operator before adding it.
+  Never pairs two images of the same side. Tests: `src/cardSiblings.test.ts`.
 - **Move and delete as functions** (`src/personFolders.ts`, exported): `moveFilesToPerson(ws,
   fileIds, personId)` is the body of `PATCH /files/person` (same checks, the per-phone lock,
   `person_source = 'operator'`, pins re-run) and answers `{ ok, moved, previous }` (each file's

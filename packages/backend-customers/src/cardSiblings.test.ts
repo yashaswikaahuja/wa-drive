@@ -70,3 +70,46 @@ test('only one card uploaded → just that card', () => {
   const r = pickCardSiblings('f1', [front('f1')]);
   assert.deepEqual(r.orderedFileIds, ['f1']);
 });
+
+test('via says how the other side was found: the same card number', () => {
+  const r = pickCardSiblings('f1', [front('f1'), back('b1')]);
+  assert.equal(r.via, 'number');
+});
+
+test('via is name when a number was not read on the other side', () => {
+  const backNoNum: CardRow = {
+    id: 'b1', tag: 'Aadhaar',
+    suggested: { document_type: 'aadhaar', name: 'Aditya Raj', address: 'S/O Pappu Yadav', district: 'Nalanda' },
+  };
+  const r = pickCardSiblings('f1', [front('f1'), backNoNum]);
+  assert.deepEqual(r.orderedFileIds, ['f1', 'b1']);
+  assert.equal(r.via, 'name');
+});
+
+test('via is null when there is no other side, and for a non-card', () => {
+  assert.equal(pickCardSiblings('f1', [front('f1')]).via, null);
+  assert.equal(pickCardSiblings('f1', [front('f1', '111122223333'), back('b1', '999988887777')]).via, null);
+  const marksheet: CardRow = { id: 'm1', tag: '10th Marksheet', suggested: { document_type: 'marksheet_10th', name: 'Aditya Raj' } };
+  assert.equal(pickCardSiblings('m1', [marksheet]).via, null);
+});
+
+test('two people on one phone: a name-only back is offered by name, never as a number match', () => {
+  // Same family name on one phone. The front has a number; the other person's back has none.
+  const otherBackNoNum: CardRow = {
+    id: 'b9', tag: 'Aadhaar',
+    suggested: { document_type: 'aadhaar', name: 'Aditya Raj Kumar', address: 'S/O Someone, Rajgir', district: 'Nalanda' },
+  };
+  const r = pickCardSiblings('f1', [front('f1'), otherBackNoNum]);
+  assert.equal(r.via, 'name', 'the caller must ask the operator before adding it');
+});
+
+test('a same-number back wins over a newer name-only back', () => {
+  const newerNameOnly: CardRow = {
+    id: 'b-new', tag: 'Aadhaar',
+    suggested: { document_type: 'aadhaar', name: 'Aditya Raj', address: 'Other address', district: 'Nalanda' },
+  };
+  // Rows come newest first, so the name-only back is listed before the real one.
+  const r = pickCardSiblings('f1', [front('f1'), newerNameOnly, back('b-old')]);
+  assert.deepEqual(r.orderedFileIds, ['f1', 'b-old']);
+  assert.equal(r.via, 'number');
+});
