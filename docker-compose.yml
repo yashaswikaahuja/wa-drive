@@ -96,6 +96,8 @@ services:
       DATABASE_URL: postgresql://cybercontrol_app:${DB_PASSWORD:-cybercontrol123}@postgres:5432/cybercontrol
       JWT_SECRET: ${JWT_SECRET}
       DATA_DIR: /app/data
+      # No TLS on this machine: accept the extension's ws:// (production refuses it, 4005 plaintext_ws_forbidden).
+      ALLOW_WS_PLAINTEXT: ${ALLOW_WS_PLAINTEXT:-1}
     volumes:
       - ext_data:/app/data
 
